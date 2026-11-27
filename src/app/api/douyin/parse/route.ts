@@ -323,10 +323,10 @@ export async function GET(request: NextRequest) {
     }
 
     try {
-        const videoInfo = await parseDouyinVideo(url);
+        const videoInfo = await parseDouyinVideo(url, request.signal);
         return NextResponse.json(videoInfo);
     } catch (error) {
-        console.error('解析抖音视频失败:', error);
+        if (!request.signal.aborted) console.error('解析抖音视频失败:', error);
         return NextResponse.json(
             { error: error instanceof Error ? error.message : '解析失败' },
             { status: 500 }
