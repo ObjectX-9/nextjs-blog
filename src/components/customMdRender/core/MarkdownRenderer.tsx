@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { Viewer } from '@toast-ui/react-editor';
-import type { CustomHTMLRenderer } from '@toast-ui/editor';
+import type { CustomHTMLRenderer } from '@toast-ui/editor-types';
 import '@toast-ui/editor/dist/toastui-editor-viewer.css';
 import 'prismjs/themes/prism.css';
 import '@toast-ui/editor-plugin-code-syntax-highlight/dist/toastui-editor-plugin-code-syntax-highlight.css';
