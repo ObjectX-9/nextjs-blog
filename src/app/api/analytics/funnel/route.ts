@@ -114,7 +114,7 @@ async function analyzeFunnel(db: Db, funnel: any, startDate: Date) {
     const results: { name: string; eventName: string; count: number; conversionRate: number; overallRate: number }[] = [];
     const events = db.collection('analytics_events');
     const batchSize = 4;
-    let previousVisitors: Set<unknown> | null = null;
+    let previousVisitors = new Set<unknown>();
 
     for (let offset = 0; offset < steps.length; offset += batchSize) {
         const batch = steps.slice(offset, offset + batchSize);
@@ -132,8 +132,8 @@ async function analyzeFunnel(db: Db, funnel: any, startDate: Date) {
 
         for (const [index, step] of batch.entries()) {
             const visitors = visitorsByStep[index];
-            const preceding: Set<unknown> | null = previousVisitors;
-            previousVisitors = new Set(preceding ? visitors.filter((visitor) => preceding.has(visitor)) : visitors);
+            const isFirstStep = offset === 0 && index === 0;
+            previousVisitors = new Set(isFirstStep ? visitors : visitors.filter((visitor) => previousVisitors.has(visitor)));
             const count = previousVisitors.size;
             const firstStepCount = results[0]?.count || count;
             const prevStepCount = results.at(-1)?.count || count;
@@ -142,7 +142,7 @@ async function analyzeFunnel(db: Db, funnel: any, startDate: Date) {
                 name: step.name,
                 eventName: step.eventName,
                 count,
-                conversionRate: offset === 0 && index === 0 ? 100 : Math.round((count / prevStepCount) * 100),
+                conversionRate: isFirstStep ? 100 : Math.round((count / prevStepCount) * 100),
                 overallRate: Math.round((count / firstStepCount) * 100),
             });
         }
