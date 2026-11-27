@@ -1,13 +1,13 @@
 'use client';
 
 import { IExternalArticle, ExternalArticleCountByCategory } from '@/app/model/external-article';
-import { LinkOutlined } from '@ant-design/icons';
+import { Link2 } from 'lucide-react';
 
 interface MobileLayoutProps {
     categories: ExternalArticleCountByCategory[];
     articles: IExternalArticle[];
     selectedCategory: string | null;
-    categoryArticleCounts: Record<string, number>;
+    loading: boolean;
     showMobileList: boolean;
     onCategorySelect: (categoryId: string) => void;
     onShowMobileList: (show: boolean) => void;
@@ -18,7 +18,7 @@ export default function MobileLayout({
     categories,
     articles,
     selectedCategory,
-    categoryArticleCounts,
+    loading,
     showMobileList,
     onCategorySelect,
     onShowMobileList,
@@ -44,6 +44,7 @@ export default function MobileLayout({
                         </div>
                     </div>
                     <div className="p-4 space-y-4 overflow-y-auto">
+                        {loading && <p role="status" className="text-sm text-gray-500">正在加载文章…</p>}
                         {articles.map((article) => (
                             <div
                                 key={article._id}
@@ -55,7 +56,7 @@ export default function MobileLayout({
                                 }}
                             >
                                 <h3 className="font-medium flex items-center gap-2">
-                                    <LinkOutlined className="text-sm" />
+                                    <Link2 size={14} aria-hidden="true" />
                                     {article.title}
                                 </h3>
                                 <div className="flex items-center gap-4 text-sm text-gray-500 mt-2">
@@ -86,7 +87,7 @@ export default function MobileLayout({
                                 <div className="flex justify-between items-center">
                                     <span>{category.categoryName}</span>
                                     <span className="text-sm text-gray-500">
-                                        {categoryArticleCounts[category.categoryId] || 0} 篇文章
+                                        {category.count || 0} 篇文章
                                     </span>
                                 </div>
                             </button>

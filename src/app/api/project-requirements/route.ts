@@ -1,9 +1,10 @@
 import { IProjectRequirements, ProjectRequirementsStatus, ProjectRequirementsType } from "@/app/model/project-requirements";
+import type { ProjectRequirementsStats } from "@/app/model/types/project-requirements";
 import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../data";
 import { projectRequirementsDb } from "@/utils/db-instances";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 
-export const GET = withErrorHandler<[Request], { projectRequirements: IProjectRequirements[] }>(async (request: Request) => {
+export const GET = withErrorHandler<[Request], { projectRequirements: IProjectRequirements[] } | { stats: ProjectRequirementsStats }>(async (request: Request) => {
   const apiParams = createApiParams(request);
   const type = apiParams.getString("type");
   const status = apiParams.getString("status");
@@ -26,7 +27,66 @@ export const GET = withErrorHandler<[Request], { projectRequirements: IProjectRe
     filter.difficultyLevel = difficultyLevel;
   }
 
-  const projectRequirements = await projectRequirementsDb.find(filter, { sort: { createdAt: -1 } });
+  if (apiParams.getString("view") === "stats") {
+    const requirements = await projectRequirementsDb.find(filter, {
+      projection: { _id: 0, status: 1, type: 1, difficultyLevel: 1, endDate: 1 },
+    });
+
+    const stats: ProjectRequirementsStats = {
+      total: requirements.length,
+      byStatus: {
+        [ProjectRequirementsStatus.TODO]: 0,
+        [ProjectRequirementsStatus.IN_PROGRESS]: 0,
+        [ProjectRequirementsStatus.COMPLETED]: 0,
+        [ProjectRequirementsStatus.DELAYED]: 0,
+        [ProjectRequirementsStatus.CANCELLED]: 0,
+        [ProjectRequirementsStatus.DELETED]: 0,
+        [ProjectRequirementsStatus.ARCHIVED]: 0,
+      },
+      byType: {
+        [ProjectRequirementsType.work]: 0,
+        [ProjectRequirementsType.personal]: 0,
+      },
+      byDifficultyLevel: { 1: 0, 2: 0, 3: 0, 4: 0 },
+      inProgress: 0,
+      completed: 0,
+      overdue: 0,
+      completionRate: 0,
+    };
+
+    const now = new Date();
+
+    requirements.forEach(req => {
+      // 状态统计
+      stats.byStatus[req.status]++;
+
+      // 类型统计
+      stats.byType[req.type]++;
+
+      // 难度级别统计
+      const difficultyLevel = req.difficultyLevel || 2;
+      stats.byDifficultyLevel[difficultyLevel]++;
+
+      // 逾期统计
+      if (req.endDate) {
+        const endDate = new Date(req.endDate);
+        if (endDate < now && req.status !== ProjectRequirementsStatus.COMPLETED && req.status !== ProjectRequirementsStatus.CANCELLED) {
+          stats.overdue++;
+        }
+      }
+    });
+
+    stats.inProgress = stats.byStatus[ProjectRequirementsStatus.IN_PROGRESS];
+    stats.completed = stats.byStatus[ProjectRequirementsStatus.COMPLETED];
+    stats.completionRate = stats.total > 0 ? Math.round((stats.completed / stats.total) * 100) : 0;
+
+    return successResponse({ stats });
+  }
+
+  const projectRequirements = await projectRequirementsDb.find(filter, {
+    sort: { createdAt: -1 },
+    projection: apiParams.getString("view") === "options" ? { title: 1 } : undefined,
+  });
 
   return successResponse({ projectRequirements });
 });

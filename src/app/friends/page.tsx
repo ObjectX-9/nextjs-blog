@@ -1,11 +1,12 @@
 "use client";
 
-import { Friend } from "@/config/friends";
+import type { Friend } from "@/config/friends";
 import Image from "next/image";
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { memo, useState, useEffect, type CSSProperties } from "react";
 import "./styles.css";
 import ShareButton from "@/components/ShareButton";
+import { useDeviceDetection } from "@/hooks/useDeviceDetection";
 
 interface FriendWithId extends Friend {
   _id: string;
@@ -16,41 +17,50 @@ interface FriendWithId extends Friend {
 // Cache management
 const CACHE_KEYS = {
   FRIENDS: "friends_data",
-  LAST_FETCH: "friends_last_fetch",
   LAST_SUBMIT: "friends_last_submit",
   SUBMIT_COUNT: "friends_submit_count",
 };
 
-const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
+const CACHE_DURATION = 5 * 60 * 1000;
+const REFRESH_INTERVAL = 30_000;
 const SUBMIT_COOLDOWN = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_DAILY_SUBMISSIONS = 3; // 每天最多提交次数
 
-function getFromCache<T>(key: string): T | null {
-  if (typeof window === "undefined") return null;
-  const cached = localStorage.getItem(key);
-  if (!cached) return null;
+interface CachedFriends {
+  data: FriendWithId[];
+  timestamp: number;
+}
 
+function getCachedFriends(): CachedFriends | null {
   try {
-    const { data, timestamp } = JSON.parse(cached);
-    if (Date.now() - timestamp > CACHE_DURATION) {
-      localStorage.removeItem(key);
-      return null;
+    const entry = localStorage.getItem(CACHE_KEYS.FRIENDS);
+    if (!entry) return null;
+    const cached: CachedFriends = JSON.parse(entry);
+    if (Array.isArray(cached.data) && Number.isFinite(cached.timestamp) && Date.now() - cached.timestamp <= CACHE_DURATION) {
+      return cached;
     }
-    return data;
   } catch {
-    return null;
+    // Storage may be unavailable.
+  }
+  return null;
+}
+
+function cacheFriends(data: FriendWithId[]) {
+  try {
+    localStorage.setItem(CACHE_KEYS.FRIENDS, JSON.stringify({ data, timestamp: Date.now() }));
+  } catch {
+    // Keep the loaded list in React state.
   }
 }
 
-function setCache(key: string, data: any): void {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(
-    key,
-    JSON.stringify({
-      data,
-      timestamp: Date.now(),
-    })
-  );
+function sameFriendCards(previous: FriendWithId[], next: FriendWithId[]) {
+  return previous.length === next.length && previous.every((friend, index) => {
+    const nextFriend = next[index];
+    return friend._id === nextFriend._id && friend.name === nextFriend.name &&
+      friend.avatar === nextFriend.avatar && friend.link === nextFriend.link &&
+      friend.title === nextFriend.title && friend.description === nextFriend.description &&
+      friend.location === nextFriend.location;
+  });
 }
 
 // Mobile card view component
@@ -61,6 +71,7 @@ const MobileCard = ({ friend }: { friend: FriendWithId }) => (
         src={friend.avatar}
         alt={friend.name}
         fill
+        sizes="64px"
         className="object-cover rounded-full"
       />
     </Link>
@@ -84,92 +95,74 @@ const MobileCard = ({ friend }: { friend: FriendWithId }) => (
   </div>
 );
 
-// Desktop view component
-const DesktopView = ({
-  friends,
-  hoveredName,
-  setHoveredName,
-}: {
-  friends: FriendWithId[];
-  hoveredName: string | null;
-  setHoveredName: (name: string | null) => void;
-}) => (
-  <div className="container hidden md:block">
-    <ul className="avatars grid grid-cols-3 gap-3 relative">
-      {friends.map((friend, index) => (
-        <li
-          key={`avatar-${friend.name}-${index}`}
-          style={
-            {
-              "--for": `--${friend.name
-                .toLowerCase()
-                .replace(/\s+/g, "-")}-name`,
-            } as any
-          }
-          className="relative aspect-square overflow-hidden cursor-pointer"
-          onMouseEnter={() => setHoveredName(friend.name)}
-          onMouseLeave={() => setHoveredName(null)}
-        >
-          <Link href={friend.link} target="_blank">
-            <Image
-              key={`image-${friend.name}-${index}`}
-              src={friend.avatar}
-              alt={friend.name}
-              fill
-              className={`object-cover transition-transform duration-300 ${hoveredName === friend.name ? "scale-125 brightness-75" : ""
-                }`}
-              style={
-                {
-                  "--is": `--${friend.name
-                    .toLowerCase()
-                    .replace(/\s+/g, "-")}-avatar`,
-                } as any
-              }
-            />
-          </Link>
-        </li>
-      ))}
-    </ul>
+interface FriendHoverProps {
+  friend: FriendWithId;
+  hovered: boolean;
+  onHover: (name: string | null) => void;
+}
 
-    <ul className="links space-y-2">
-      {friends.map((friend, index) => (
-        <li
-          key={`link-${friend.name}-${index}`}
-          style={
-            {
-              "--for": `--${friend.name
-                .toLowerCase()
-                .replace(/\s+/g, "-")}-avatar`,
-              "--bg": `url('${friend.avatar}')`,
-            } as any
-          }
-          onMouseEnter={() => setHoveredName(friend.name)}
-          onMouseLeave={() => setHoveredName(null)}
-        >
-          <Link
-            key={`link-${friend.name}-${index}`}
-            href={friend.link}
-            target="_blank"
-            className={`transition-colors duration-300 ${hoveredName === friend.name ? "active" : ""
-              }`}
-            style={
-              {
-                "--is": `--${friend.name
-                  .toLowerCase()
-                  .replace(/\s+/g, "-")}-name`,
-              } as any
-            }
-          >
-            {friend.name}
-          </Link>
-          <span key={`span-${friend.name}-${index}`} className="text-gray-700">
-            : {friend.title} | {friend.description}
-          </span>
-        </li>
-      ))}
-    </ul>
-  </div>
-);
+const FriendAvatar = memo(function FriendAvatar({ friend, hovered, onHover }: FriendHoverProps) {
+  const anchor = `--${friend.name.toLowerCase().replace(/\s+/g, "-")}`;
+  return (
+    <li
+      style={{ "--for": `${anchor}-name` } as CSSProperties}
+      className="relative aspect-square overflow-hidden cursor-pointer"
+      onMouseEnter={() => onHover(friend.name)}
+      onMouseLeave={() => onHover(null)}
+    >
+      <Link href={friend.link} target="_blank">
+        <Image
+          src={friend.avatar}
+          alt={friend.name}
+          fill
+          sizes="(min-width: 1488px) 144px, (min-width: 1280px) 132px, (min-width: 1024px) 112px, 112px"
+          className={`object-cover transition-transform duration-300 ${hovered ? "scale-125 brightness-75" : ""}`}
+          style={{ "--is": `${anchor}-avatar` } as CSSProperties}
+        />
+      </Link>
+    </li>
+  );
+});
+
+const FriendLink = memo(function FriendLink({ friend, hovered, onHover }: FriendHoverProps) {
+  const anchor = `--${friend.name.toLowerCase().replace(/\s+/g, "-")}`;
+  return (
+    <li
+      style={{ "--for": `${anchor}-avatar`, "--bg": `url('${friend.avatar}')` } as CSSProperties}
+      onMouseEnter={() => onHover(friend.name)}
+      onMouseLeave={() => onHover(null)}
+    >
+      <Link
+        href={friend.link}
+        target="_blank"
+        className={`transition-colors duration-300 ${hovered ? "active" : ""}`}
+        style={{ "--is": `${anchor}-name` } as CSSProperties}
+      >
+        {friend.name}
+      </Link>
+      <span className="text-gray-700">: {friend.title} | {friend.description}</span>
+    </li>
+  );
+});
+
+const DesktopView = memo(function DesktopView({ friends }: { friends: FriendWithId[] }) {
+  const [hoveredName, setHoveredName] = useState<string | null>(null);
+
+  return (
+    <div className="container hidden md:block">
+      <ul className="avatars grid grid-cols-3 gap-3 relative">
+        {friends.map((friend, index) => (
+          <FriendAvatar key={`avatar-${friend.name}-${index}`} friend={friend} hovered={hoveredName === friend.name} onHover={setHoveredName} />
+        ))}
+      </ul>
+      <ul className="links space-y-2">
+        {friends.map((friend, index) => (
+          <FriendLink key={`link-${friend.name}-${index}`} friend={friend} hovered={hoveredName === friend.name} onHover={setHoveredName} />
+        ))}
+      </ul>
+    </div>
+  );
+});
 
 // 新友链的初始状态
 const initialNewFriend: Friend = {
@@ -288,60 +281,68 @@ const updateSubmitRecord = () => {
 };
 
 export default function Friends() {
-  const [hoveredName, setHoveredName] = useState<string | null>(null);
-  const [isMobile, setIsMobile] = useState<boolean>(false);
+  const isMobile = useDeviceDetection(768);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newFriend, setNewFriend] = useState<Friend>(initialNewFriend);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [friends, setFriends] = useState<FriendWithId[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [lastUpdate, setLastUpdate] = useState<number>(Date.now());
 
-  const fetchFriends = async () => {
-    try {
-      const response = await fetch("/api/friends?approved=true");
-      const data = await response.json();
-      if (data.success) {
-        setFriends(data.friends);
-        setCache(CACHE_KEYS.FRIENDS, data.friends);
-      } else {
-        throw new Error("Failed to fetch friends");
-      }
-    } catch (error) {
-      console.error("Error fetching friends:", error);
-      const cached = getFromCache<FriendWithId[]>(CACHE_KEYS.FRIENDS);
-      if (cached) {
-        setFriends(cached);
-      } else {
-        setError(
-          error instanceof Error ? error.message : "Failed to fetch friends"
-        );
-      }
-    } finally {
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const cached = getCachedFriends();
+    let displayedFriends = cached?.data;
+    let lastAttempt = cached?.timestamp ?? 0;
+    let pending = false;
+
+    if (cached) {
+      setFriends(cached.data);
       setLoading(false);
     }
-  };
 
-  // 初始加载和自动刷新
-  useEffect(() => {
-    fetchFriends();
+    const refresh = async () => {
+      const startedAt = Date.now();
+      if (signal.aborted || pending || startedAt - lastAttempt < REFRESH_INTERVAL) return;
+      pending = true;
+      lastAttempt = startedAt;
 
-    // 每30秒自动刷新一次
-    const interval = setInterval(() => {
-      fetchFriends();
-    }, 30000);
+      try {
+        const response = await fetch("/api/friends?approved=true&view=cards", { signal });
+        const data: { success?: boolean; friends?: FriendWithId[] } = await response.json();
+        if (!response.ok || !data.success || !Array.isArray(data.friends)) {
+          throw new Error("Failed to fetch friends");
+        }
+        if (signal.aborted) return;
 
-    return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth < 768);
+        if (!displayedFriends || !sameFriendCards(displayedFriends, data.friends)) {
+          displayedFriends = data.friends;
+          setFriends(displayedFriends);
+        }
+        setError(null);
+        cacheFriends(data.friends);
+      } catch (error) {
+        if (signal.aborted) return;
+        console.error("Error fetching friends:", error);
+        if (!displayedFriends) setError(error instanceof Error ? error.message : "Failed to fetch friends");
+      } finally {
+        pending = false;
+        if (!signal.aborted) setLoading(false);
+      }
     };
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => window.removeEventListener("resize", checkMobile);
+
+    const refreshWhenVisible = () => {
+      if (!document.hidden) void refresh();
+    };
+    queueMicrotask(refreshWhenVisible);
+    const interval = setInterval(refreshWhenVisible, REFRESH_INTERVAL);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -374,8 +375,6 @@ export default function Friends() {
       setNewFriend(initialNewFriend);
       setShowAddForm(false);
       alert("提交成功！请等待审核。");
-      // 提交成功后立即刷新数据
-      fetchFriends();
     } catch (error) {
       console.error("Error submitting friend:", error);
       alert(error instanceof Error ? error.message : "提交失败，请重试。");
@@ -581,11 +580,7 @@ export default function Friends() {
             ))}
           </div>
         ) : (
-          <DesktopView
-            friends={friends}
-            hoveredName={hoveredName}
-            setHoveredName={setHoveredName}
-          />
+          <DesktopView friends={friends} />
         )}
       </section>
     </div>

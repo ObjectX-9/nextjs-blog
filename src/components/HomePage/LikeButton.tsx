@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { message } from 'antd';
-import { debounce } from 'lodash-es';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { showMessage } from "@/components/showMessage";
 import { articlesService } from '@/app/business/articles';
+import { useNearViewport } from '@/hooks/useNearViewport';
 
 function useLocalStorage<T>(key: string, initialValue: T) {
   // 获取值
@@ -28,7 +28,7 @@ function useLocalStorage<T>(key: string, initialValue: T) {
     }
   }, [key]);
 
-  return { getStoredValue, setStoredValue };
+  return useMemo(() => ({ getStoredValue, setStoredValue }), [getStoredValue, setStoredValue]);
 }
 
 // 点赞图标组件
@@ -56,15 +56,13 @@ interface LikeButtonProps {
   initialLikes: number;
 }
 
-interface Article {
-  _id?: string;
-  likes: number;
-}
-
 export default function LikeButton({ articleId, initialLikes }: LikeButtonProps) {
   const [likes, setLikes] = useState(initialLikes);
   const [isLiking, setIsLiking] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
+  const { ref, nearViewport } = useNearViewport<HTMLSpanElement>();
+  const loadedArticleId = useRef<string>();
+  const pendingLike = useRef(false);
 
   // 使用自定义钩子管理本地存储
   const likedStorage = useLocalStorage(`liked_${articleId}`, false);
@@ -72,98 +70,43 @@ export default function LikeButton({ articleId, initialLikes }: LikeButtonProps)
 
   // 初始化状态
   useEffect(() => {
+    if (!nearViewport) return;
+
     const liked = likedStorage.getStoredValue();
     setIsLiked(liked);
-
     const storedLikes = likesStorage.getStoredValue();
-    if (storedLikes > initialLikes) {
-      setLikes(storedLikes);
-    }
-  }, [articleId, initialLikes, likedStorage, likesStorage]);
-
-  // 防抖处理的点赞请求函数
-  const sendLikeRequest = useCallback(async () => {
-    try {
-      const response = await articlesService.updateArticleLikes(articleId);
-      return { success: true, likes: response.likes };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : '未知错误' };
-    }
-  }, [articleId]);
-
-  // 更新缓存中的文章点赞数
-  const updateCachedArticles = useCallback((newLikes: number) => {
-    try {
-      const cacheKeys = Object.keys(localStorage).filter(key => key.startsWith('docs_articles_'));
-
-      cacheKeys.forEach(key => {
-        try {
-          const cachedData = localStorage.getItem(key);
-          if (!cachedData) return;
-
-          const parsed = JSON.parse(cachedData);
-          if (!parsed.data || !Array.isArray(parsed.data)) return;
-
-          const updatedArticles = parsed.data.map((article: Article) => {
-            if (article._id?.toString() === articleId) {
-              return { ...article, likes: newLikes };
-            }
-            return article;
-          });
-
-          localStorage.setItem(
-            key,
-            JSON.stringify({
-              data: updatedArticles,
-              timestamp: Date.now(),
-            })
-          );
-        } catch (e) {
-          console.error('更新缓存条目错误:', e);
-        }
-      });
-    } catch (error) {
-      console.error('更新缓存总体错误:', error);
-    }
-  }, [articleId]);
-
-  // 使用防抖处理的点赞函数
-  const debouncedLike = useMemo(
-    () => debounce(async () => {
-      if (isLiked || isLiking) return;
-
-      setIsLiking(true);
-      const result = await sendLikeRequest();
-
-      if (result.success) {
-        const newLikes = result.likes || likes + 1;
-        setLikes(newLikes);
-        setIsLiked(true);
-        likedStorage.setStoredValue(true);
-        likesStorage.setStoredValue(newLikes);
-        updateCachedArticles(newLikes);
-        message.success('点赞成功');
-      } else {
-        message.error(`点赞失败: ${result.error}`);
-      }
-
-      setIsLiking(false);
-    }, 300),
-    [isLiked, isLiking, likes, sendLikeRequest, likedStorage, likesStorage, updateCachedArticles]
-  );
+    setLikes(storedLikes > initialLikes ? storedLikes : initialLikes);
+    loadedArticleId.current = articleId;
+  }, [articleId, initialLikes, likedStorage, likesStorage, nearViewport]);
 
   // 处理点赞事件
-  const handleLike = useCallback((e: React.MouseEvent | React.KeyboardEvent) => {
+  const handleLike = useCallback(async (e: React.MouseEvent | React.KeyboardEvent) => {
     e.preventDefault();
     e.stopPropagation();
 
-    if (isLiked) {
-      message.info('您已经点过赞了');
+    if (isLiked || (loadedArticleId.current !== articleId && likedStorage.getStoredValue())) {
+      showMessage("info", '您已经点过赞了');
       return;
     }
 
-    debouncedLike();
-  }, [isLiked, debouncedLike]);
+    if (pendingLike.current) return;
+    pendingLike.current = true;
+    setIsLiking(true);
+    try {
+      const response = await articlesService.updateArticleLikes(articleId);
+      const newLikes = response.likes ?? (likes || 0) + 1;
+      setLikes(newLikes);
+      setIsLiked(true);
+      likedStorage.setStoredValue(true);
+      likesStorage.setStoredValue(newLikes);
+      showMessage("success", '点赞成功');
+    } catch (error) {
+      showMessage("error", `点赞失败: ${error instanceof Error ? error.message : '未知错误'}`);
+    } finally {
+      pendingLike.current = false;
+      setIsLiking(false);
+    }
+  }, [articleId, isLiked, likedStorage, likes, likesStorage]);
 
   // 处理键盘事件
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -174,6 +117,7 @@ export default function LikeButton({ articleId, initialLikes }: LikeButtonProps)
 
   return (
     <span
+      ref={ref}
       className={`flex items-center gap-1 ${isLiking ? 'opacity-50' : 'cursor-pointer'}`}
       onClick={handleLike}
       onKeyDown={handleKeyDown}

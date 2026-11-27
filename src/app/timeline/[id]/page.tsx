@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { ITimelineEvent } from "@/app/model/timeline";
-import { MarkdownRenderer } from "@/components/customMdRender/core/MarkdownRenderer";
+import { useState, useEffect, useMemo, useRef } from "react";
+import type { ITimelineEvent } from "@/app/model/timeline";
+import MarkdownRenderer, { preloadMarkdownRenderer } from "@/components/customMdRender/LazyMarkdownRenderer";
 import "@/styles/markdown.css";
 import { useParams, useRouter } from "next/navigation";
 import { timelinesBusiness } from "@/app/business/timelines";
@@ -15,73 +15,69 @@ interface ITimelineEventWithContent extends ITimelineEvent {
 }
 
 export default function TimelineDetailPage() {
-    const params = useParams();
+    const { id } = useParams<{ id: string }>();
     const router = useRouter();
     const [event, setEvent] = useState<ITimelineEventWithContent | null>(null);
     const [loading, setLoading] = useState(true);
+    const [contentLoading, setContentLoading] = useState(false);
     const [showToc, setShowToc] = useState(true);
     const [showSidebar, setShowSidebar] = useState(false);
-    const [lastScrollY, setLastScrollY] = useState(0);
+    const scrollState = useRef({ top: 0, headerVisible: true });
     const [isHeaderVisible, setIsHeaderVisible] = useState(true);
     const isMobileView = useDeviceDetection(640);
+    const content = event?.content;
+    const headings = useMemo(() => content?.split("\n")
+        .filter((line) => line.startsWith("#"))
+        .map((heading) => ({
+            level: heading.match(/^#+/)?.[0].length || 1,
+            text: heading.replace(/^#+\s+/, ""),
+        })) ?? [], [content]);
 
-    // 检测滚动方向和距离
     useEffect(() => {
-        const handleScroll = () => {
-            const currentScrollY = window.scrollY;
-            if (currentScrollY < 100) {
-                setIsHeaderVisible(true);
-                return;
-            }
+        if (!id) return;
 
-            if (currentScrollY > lastScrollY) {
-                setIsHeaderVisible(false); // 向下滚动，隐藏
-            } else {
-                setIsHeaderVisible(true); // 向上滚动，显示
-            }
-            setLastScrollY(currentScrollY);
-        };
-
-        window.addEventListener("scroll", handleScroll, { passive: true });
-        return () => window.removeEventListener("scroll", handleScroll);
-    }, [lastScrollY]);
-
-    // 加载时间轴事件和内容
-    useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
         const fetchEvent = async () => {
-            try {
-                setLoading(true);
-                const eventData = await timelinesBusiness.getTimelineEvent(params.id as string);
+            setLoading(true);
+            setContentLoading(false);
+            setEvent(null);
+            scrollState.current = { top: 0, headerVisible: true };
+            setIsHeaderVisible(true);
 
-                // 如果有ossPath，通过代理API获取markdown内容
-                if (eventData.ossPath) {
-                    try {
-                        const contentResponse = await fetch(`/api/proxy-content?url=${encodeURIComponent(eventData.ossPath)}`);
-                        if (contentResponse.ok) {
-                            const data = await contentResponse.json();
-                            // 将content作为临时属性添加到event对象中用于渲染
-                            (eventData as ITimelineEventWithContent).content = data.data.content;
-                        } else {
-                            const errorData = await contentResponse.json();
-                            console.error("获取文件内容失败:", errorData.error);
-                        }
-                    } catch (error) {
-                        console.error("获取文件内容失败:", error);
-                    }
-                }
+            try {
+                const eventData: ITimelineEventWithContent = await timelinesBusiness.getTimelineEvent(id, signal);
+                if (signal.aborted) return;
 
                 setEvent(eventData);
-            } catch (error) {
-                console.error("获取时间轴事件失败:", error);
-            } finally {
+                setContentLoading(Boolean(eventData.ossPath));
                 setLoading(false);
+
+                if (eventData.ossPath) {
+                    preloadMarkdownRenderer();
+                    try {
+                        const response = await fetch(`/api/proxy-content?url=${encodeURIComponent(eventData.ossPath)}`, { signal });
+                        const data = await response.json();
+                        if (signal.aborted) return;
+                        if (response.ok) setEvent({ ...eventData, content: data.data.content });
+                        else console.error("获取文件内容失败:", data.error);
+                    } catch (error) {
+                        if (!signal.aborted) console.error("获取文件内容失败:", error);
+                    } finally {
+                        if (!signal.aborted) setContentLoading(false);
+                    }
+                }
+            } catch (error) {
+                if (!signal.aborted) console.error("获取时间轴事件失败:", error);
+                if (!signal.aborted) setLoading(false);
             }
         };
 
-        if (params.id) {
-            fetchEvent();
-        }
-    }, [params.id]);
+        queueMicrotask(() => {
+            if (!signal.aborted) void fetchEvent();
+        });
+        return () => controller.abort();
+    }, [id]);
 
     // 骨架屏组件
     const EventSkeleton = () => (
@@ -120,6 +116,10 @@ export default function TimelineDetailPage() {
     );
 
     const renderEventContent = () => {
+        if (contentLoading) {
+            return <p role="status" className="text-gray-500">正在加载详细内容…</p>;
+        }
+
         if (!event || !event.content) {
             return (
                 <div className="prose max-w-none">
@@ -215,12 +215,7 @@ export default function TimelineDetailPage() {
                                 >
                                     <div className="p-4">
                                         <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar-thin">
-                                            {event.content
-                                                ?.split("\n")
-                                                .filter((line: string) => line.startsWith("#"))
-                                                .map((heading: string, index: number) => {
-                                                    const level = heading.match(/^#+/)?.[0].length || 1;
-                                                    const text = heading.replace(/^#+\s+/, "");
+                                            {headings.map(({ level, text }, index) => {
                                                     return (
                                                         <div
                                                             key={index}
@@ -244,7 +239,19 @@ export default function TimelineDetailPage() {
                 </div>
 
                 {/* 事件内容 */}
-                <div className="flex-1 overflow-y-auto custom-scrollbar-thin pt-32 pb-20">
+                <div
+                    className="flex-1 overflow-y-auto custom-scrollbar-thin pt-32 pb-20"
+                    onScroll={(scrollEvent) => {
+                        const top = scrollEvent.currentTarget.scrollTop;
+                        const previous = scrollState.current;
+                        const headerVisible = top < 100 || top <= previous.top;
+                        previous.top = top;
+                        if (headerVisible !== previous.headerVisible) {
+                            previous.headerVisible = headerVisible;
+                            setIsHeaderVisible(headerVisible);
+                        }
+                    }}
+                >
                     <div className="p-4">
                         <div className="prose max-w-none">{renderEventContent()}</div>
                     </div>
@@ -307,12 +314,7 @@ export default function TimelineDetailPage() {
                                 </button>
                             </div>
                             <nav className="p-6 space-y-1.5">
-                                {event.content
-                                    ?.split("\n")
-                                    .filter((line: string) => line.startsWith("#"))
-                                    .map((heading: string, index: number) => {
-                                        const level = heading.match(/^#+/)?.[0].length || 1;
-                                        const text = heading.replace(/^#+\s+/, "");
+                                {headings.map(({ level, text }, index) => {
                                         return (
                                             <div
                                                 key={index}

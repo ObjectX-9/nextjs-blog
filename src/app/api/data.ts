@@ -17,7 +17,7 @@ export interface ApiResponse<T = any> {
  * MongoDB文档接口
  */
 export interface MongoDocument {
-    _id?: ObjectId;
+    _id?: ObjectId | string;
     [key: string]: any;
 }
 
@@ -27,6 +27,7 @@ export interface MongoDocument {
  */
 export function toFrontend<T extends MongoDocument>(doc: T): Omit<T, '_id'> & { _id: string } {
     if (!doc) return doc as any;
+    if (typeof doc._id === 'string') return doc as Omit<T, '_id'> & { _id: string };
     const { _id, ...rest } = doc;
     return {
         ...rest,
@@ -103,6 +104,8 @@ export const ApiErrors = {
     EXTERNAL_API_ERROR: (message = '外部API调用失败') => new ApiError(message, 500, 500),
 };
 
+const serializedApiResponses = new WeakSet<NextResponse>();
+
 /**
  * 成功响应构造函数
  * @param data 返回数据
@@ -119,11 +122,13 @@ export function successResponse<T>(
         code,
         success: true,
         message,
-        data,
+        data: (Array.isArray(data) ? toFrontendList(data) : data) as T | undefined,
         timestamp: Date.now()
     };
 
-    return NextResponse.json(response, { status: 200 });
+    const result = NextResponse.json(response, { status: 200 });
+    serializedApiResponses.add(result);
+    return result;
 }
 
 /**
@@ -164,7 +169,9 @@ export function errorResponse(
         timestamp: Date.now()
     };
 
-    return NextResponse.json(response, { status: finalStatusCode });
+    const result = NextResponse.json(response, { status: finalStatusCode });
+    serializedApiResponses.add(result);
+    return result;
 }
 
 /**
@@ -179,6 +186,8 @@ export function withErrorHandler<T extends any[], R>(
     return async (...args: T): Promise<NextResponse<ApiResponse<R>>> => {
         try {
             const response = await handler(...args);
+            if (serializedApiResponses.has(response)) return response;
+
             const responseData = await response.json();
 
             // 如果响应数据中包含 MongoDB 文档，自动转换

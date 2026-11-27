@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { CheckSquare } from "lucide-react";
 import { ITodo, TodoStatus } from "@/app/model/types/todo";
-import { IProjectRequirements } from "@/app/model/types/project-requirements";
+import type { ProjectRequirementOption } from "@/app/model/types/project-requirements";
 import { todosBusiness } from "../../business/todos";
 import { DailyTodoItem } from "./DailyTodoItem";
 
@@ -9,7 +9,7 @@ interface DailyTodoModuleProps {
     onStatusChange: (id: string, status: TodoStatus) => void;
     onEdit: (todo: ITodo) => void;
     refreshTrigger?: number;
-    projectRequirements: IProjectRequirements[];
+    projectRequirements: ProjectRequirementOption[];
 }
 
 export const DailyTodoModule = ({
@@ -23,39 +23,29 @@ export const DailyTodoModule = ({
     const [upcomingTodos, setUpcomingTodos] = useState<ITodo[]>([]);
     const [loading, setLoading] = useState(true);
 
-    const fetchDailyTodos = useCallback(async () => {
-        try {
-            setLoading(true);
-            const [today, overdue, upcoming] = await Promise.all([
-                todosBusiness.getTodayDueTodos(),
-                todosBusiness.getOverdueTodos(),
-                todosBusiness.getUpcomingTodos()
-            ]);
-
-            setTodayTodos(today);
-            setOverdueTodos(overdue);
-            setUpcomingTodos(upcoming.slice(0, 3)); // 只显示前3个即将到期的任务
-        } catch (error) {
-            console.error("获取每日任务失败:", error);
-        } finally {
-            setLoading(false);
-        }
-    }, []);
-
     useEffect(() => {
-        fetchDailyTodos();
-    }, [fetchDailyTodos]);
-
-    // 监听外部刷新触发器
-    useEffect(() => {
-        if (refreshTrigger && refreshTrigger > 0) {
-            fetchDailyTodos();
-        }
-    }, [refreshTrigger, fetchDailyTodos]);
+        const controller = new AbortController();
+        const { signal } = controller;
+        setLoading(true);
+        todosBusiness.getDailyTodos(signal)
+            .then(({ today, overdue, upcoming }) => {
+                if (signal.aborted) return;
+                setTodayTodos(today);
+                setOverdueTodos(overdue);
+                setUpcomingTodos(upcoming.slice(0, 3));
+            })
+            .catch((error) => {
+                if (!signal.aborted) console.error("获取每日任务失败:", error);
+            })
+            .finally(() => {
+                if (!signal.aborted) setLoading(false);
+            });
+        return () => controller.abort();
+    }, [refreshTrigger]);
 
     // 按项目分组逾期任务
     const groupOverdueByProject = () => {
-        const groups: Record<string, { project: IProjectRequirements | null, todos: ITodo[] }> = {};
+        const groups: Record<string, { project: ProjectRequirementOption | null, todos: ITodo[] }> = {};
 
         // 先处理有项目的任务
         overdueTodos.forEach(todo => {

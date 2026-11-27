@@ -18,7 +18,6 @@ import {
 import { IProjectRequirements, ProjectRequirementsStatus } from "@/app/model/types/project-requirements";
 import { ITodo, TodoStatus } from "@/app/model/types/todo";
 import { IStack } from "@/app/model/stack";
-import { Article } from "@/app/model/article";
 import { todosBusiness } from "../business/todos";
 import { statusConfig, typeConfig, difficultyConfig } from "./types";
 import { StatusSelector } from "./StatusSelector";
@@ -31,8 +30,8 @@ interface ProjectRequirementItemProps {
     onEdit: (requirement: IProjectRequirements) => void;
     todoStat?: { total: number; completed: number };
     onTodoUpdated?: () => void;
-    stacks: IStack[];
-    articles: Article[];
+    stacksById: ReadonlyMap<string, IStack>;
+    articleTitlesById: ReadonlyMap<string, string>;
 }
 
 export const ProjectRequirementItem = ({
@@ -42,8 +41,8 @@ export const ProjectRequirementItem = ({
     onEdit,
     todoStat,
     onTodoUpdated,
-    stacks,
-    articles
+    stacksById,
+    articleTitlesById
 }: ProjectRequirementItemProps) => {
     const [todos, setTodos] = useState<ITodo[]>([]);
     const [loadingTodos, setLoadingTodos] = useState(false);
@@ -69,19 +68,10 @@ export const ProjectRequirementItem = ({
         onStatusChange(requirement._id!, newStatus);
     };
 
-    // 获取项目相关的技术栈信息
-    const getProjectStacks = () => {
-        if (!requirement.techStack || requirement.techStack.length === 0) return [];
-        return requirement.techStack
-            .map(stackId => stacks.find(stack => stack._id === stackId))
-            .filter((stack): stack is IStack => !!stack);
-    };
+    const projectStacks = requirement.techStack
+        ?.map(stackId => stacksById.get(stackId))
+        .filter((stack): stack is IStack => !!stack) ?? [];
 
-    // 获取内部文章的真实标题
-    const getArticleTitle = (articleId: string) => {
-        const article = articles.find(a => a._id === articleId);
-        return article ? article.title : '文章不存在';
-    };
 
     // 获取项目相关的todo任务
     const fetchProjectTodos = async () => {
@@ -170,10 +160,10 @@ export const ProjectRequirementItem = ({
                         )}
 
                         {/* 技术栈信息 */}
-                        {getProjectStacks().length > 0 && (
+                        {projectStacks.length > 0 && (
                             <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-gray-200 text-gray-800">
                                 <Code size={12} className="mr-1" />
-                                {getProjectStacks().length} 技术栈
+                                {projectStacks.length} 技术栈
                             </span>
                         )}
 
@@ -312,15 +302,15 @@ export const ProjectRequirementItem = ({
                 )}
 
                 {/* 技术栈详情和技术难点 */}
-                {(getProjectStacks().length > 0 || requirement.difficulty || (requirement.relatedDocs && requirement.relatedDocs.length > 0) || (requirement.relatedGithubRepos && requirement.relatedGithubRepos.length > 0)) && (
+                {(projectStacks.length > 0 || requirement.difficulty || (requirement.relatedDocs && requirement.relatedDocs.length > 0) || (requirement.relatedGithubRepos && requirement.relatedGithubRepos.length > 0)) && (
                     <div className="mt-4 pt-4 border-t border-gray-200 ml-10">
                         <div className="space-y-4">
                             {/* 技术栈 */}
-                            {getProjectStacks().length > 0 && (
+                            {projectStacks.length > 0 && (
                                 <div>
                                     <h4 className="text-sm font-medium text-gray-700 mb-2">相关技术栈</h4>
                                     <div className="flex flex-wrap gap-2">
-                                        {getProjectStacks().map(stack => (
+                                        {projectStacks.map(stack => (
                                             <div key={stack._id} className="flex items-center gap-2 py-1 px-3 bg-gray-100 rounded-lg text-sm">
                                                 {stack.iconSrc && (
                                                     <Image
@@ -371,7 +361,7 @@ export const ProjectRequirementItem = ({
                                                         rel="noopener noreferrer"
                                                         className="text-gray-700 hover:text-gray-900 underline truncate"
                                                     >
-                                                        {getArticleTitle(doc.value)}
+                                                        {articleTitlesById.get(doc.value) ?? '文章不存在'}
                                                     </a>
                                                 ) : (
                                                     <a

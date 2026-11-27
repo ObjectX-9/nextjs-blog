@@ -3,7 +3,7 @@
 import { Select, Button } from "antd";
 import { CheckSquare, Plus, Filter } from "lucide-react";
 import { ITodo, TodoStatus } from "@/app/model/types/todo";
-import { IProjectRequirements } from "@/app/model/types/project-requirements";
+import type { ProjectRequirementOption } from "@/app/model/types/project-requirements";
 import { statusConfig } from "./constants";
 import { TodoSkeleton } from "./TodoSkeleton";
 import { TodoItem } from "./TodoItem";
@@ -20,7 +20,7 @@ interface AllTodosTabProps {
     };
     selectedProject: string;
     selectedStatus: string;
-    projectRequirements: IProjectRequirements[];
+    projectRequirements: ProjectRequirementOption[];
     onProjectChange: (value: string) => void;
     onStatusChange: (value: string) => void;
     onTodoStatusChange: (id: string, status: TodoStatus) => void;

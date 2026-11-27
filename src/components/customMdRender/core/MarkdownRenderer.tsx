@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef } from 'react';
 import { Viewer } from '@toast-ui/react-editor';
+import type { CustomHTMLRenderer } from '@toast-ui/editor';
 import '@toast-ui/editor/dist/toastui-editor-viewer.css';
 import 'prismjs/themes/prism.css';
 import '@toast-ui/editor-plugin-code-syntax-highlight/dist/toastui-editor-plugin-code-syntax-highlight.css';
@@ -26,11 +27,28 @@ import 'prismjs/components/prism-rust';
 import 'prismjs/components/prism-sql';
 import { ImagePreview, useImagePreview } from '../components/ImagePreview';
 
+const getHtmlRenderers = (imageBasePath?: string): CustomHTMLRenderer => ({
+  image: (_node, context) => {
+    const token = context.origin?.() ?? null;
+    if (!token || Array.isArray(token) || token.type !== 'openTag') return token;
+
+    const attributes = { ...token.attributes, loading: 'lazy', decoding: 'async' };
+    const src = token.attributes?.src;
+    if (imageBasePath && typeof src === 'string' && src && !/^(?:[a-z][\w+.-]*:|[/#])/i.test(src)) {
+      const base = new URL(imageBasePath, window.location.origin);
+      const imageUrl = new URL(src, base);
+      Object.assign(attributes, { src: imageUrl.pathname + imageUrl.search + imageUrl.hash });
+    }
+    return { ...token, attributes };
+  },
+});
+
 interface MarkdownRendererProps {
   content: string;
   isMobile?: boolean;
   theme?: 'default' | 'github' | 'notion' | 'dark' | 'academic' | 'minimal' | 'material' | 'dracula' | 'solarized-light' | 'vscode' | 'monokai' | 'typora' | 'bear';
   className?: string;
+  imageBasePath?: string;
   enableImagePreview?: boolean; // 是否启用图片预览功能
 }
 
@@ -39,16 +57,17 @@ export const MarkdownRenderer = ({
   isMobile = false,
   theme = 'github',
   className = '',
+  imageBasePath,
   enableImagePreview = true
 }: MarkdownRendererProps) => {
   const viewerRef = useRef<Viewer>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const renderedContent = useRef(content);
 
   // 使用图片预览钩子
   const { previewImage, closePreview } = useImagePreview({
     enableImagePreview,
-    containerRef,
-    content
+    containerRef
   });
 
   // 获取主题CSS类名
@@ -59,9 +78,10 @@ export const MarkdownRenderer = ({
 
   // 当内容变化时更新viewer
   useEffect(() => {
-    if (viewerRef.current) {
+    if (viewerRef.current && renderedContent.current !== content) {
       const viewer = viewerRef.current.getInstance();
       viewer.setMarkdown(content);
+      renderedContent.current = content;
     }
   }, [content]);
 
@@ -79,6 +99,7 @@ export const MarkdownRenderer = ({
         <Viewer
           ref={viewerRef}
           initialValue={content}
+          customHTMLRenderer={getHtmlRenderers(imageBasePath)}
           plugins={[
             [codeSyntaxHighlight, { highlighter: Prism }]
           ]}

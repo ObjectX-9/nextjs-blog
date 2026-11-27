@@ -10,28 +10,18 @@ export const POST = withErrorHandler<[Request, { params: { id: string } }], { vi
   request: Request,
   { params }: { params: { id: string } }
 ) => {
-  const articleId = params.id;
-
-  // 先检查文章是否存在
-  const article = await articleDb.findOne({
-    _id: new ObjectId(articleId)
-  });
+  const collection = await articleDb.getRawCollection();
+  const article = await collection.findOneAndUpdate(
+    { _id: new ObjectId(params.id) },
+    { $inc: { views: 1 } },
+    { returnDocument: "after", projection: { _id: 0, views: 1 } }
+  );
 
   if (!article) {
     throw ApiErrors.ARTICLE_NOT_FOUND();
   }
 
-  const result = await articleDb.updateOne(
-    { _id: new ObjectId(articleId) },
-    { $inc: { views: 1 } }
-  );
-
-  if (result.modifiedCount === 0) {
-    throw ApiErrors.INTERNAL_ERROR('更新浏览量失败');
-  }
-
-  // 返回更新后的浏览量
   return successResponse<{ views: number }>({
-    views: (article.views || 0) + 1
+    views: article.views
   }, '更新浏览量成功');
 });

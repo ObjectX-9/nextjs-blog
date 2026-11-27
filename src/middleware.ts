@@ -15,7 +15,7 @@ type RouteRule = {
 };
 
 // 路由权限配置
-const routeRules: RouteRule[] = [
+const routeRules = ([
   { path: "/api/auth", public: true },
   { path: "/api/auth/login", public: true },
   { path: "/api/articles/[id]/like", public: true },
@@ -27,18 +27,20 @@ const routeRules: RouteRule[] = [
   { path: "/api/articles", adminOnly: true, methods: ["POST", "PUT", "DELETE"] },
   { path: "/api/inspirations", adminOnly: true, methods: ["POST", "PUT", "DELETE"] },
   { path: "/api/demos", adminOnly: true, methods: ["POST", "PUT", "DELETE"] },
+  { path: "/api/projects", adminOnly: true, methods: ["POST", "PUT", "DELETE"] },
+  { path: "/api/projects/categories", adminOnly: true, methods: ["POST", "PUT", "DELETE"] },
 
   { path: "/api/articles", rateLimit: true },
   { path: "/api/inspirations", rateLimit: true },
   { path: "/api/demos", rateLimit: true },
-];
+] satisfies RouteRule[]).map((rule): RouteRule & { pattern: RegExp } => ({
+  ...rule,
+  pattern: new RegExp("^" + rule.path.replace(/\[id\]/g, "[^/]+") + "$"),
+}));
 
 // 路径匹配工具
 function matchRoute(pathname: string, method: string) {
-  return routeRules.find((rule) => {
-    const regex = new RegExp("^" + rule.path.replace(/\[id\]/g, "[^/]+") + "$");
-    return regex.test(pathname) && (!rule.methods || rule.methods.includes(method));
-  });
+  return routeRules.find((rule) => rule.pattern.test(pathname) && (!rule.methods || rule.methods.includes(method)));
 }
 
 // 限流检查
@@ -63,16 +65,17 @@ export async function middleware(request: NextRequest) {
 
   const isAdminRoute = pathname.startsWith("/admin");
   const isLoginPage = pathname === "/login";
-  const isApiRoute = pathname.startsWith("/api");
-
   const route = matchRoute(pathname, method);
-  const token = request.cookies.get("admin_token")?.value;
-  const isValidToken = token ? await verifyToken(token) : null;
 
   // 公开路径直接放行
   if (route?.public) {
     return NextResponse.next();
   }
+
+  const token = (route?.adminOnly || isAdminRoute || isLoginPage)
+    ? request.cookies.get("admin_token")?.value
+    : undefined;
+  const isValidToken = token ? await verifyToken(token) : false;
 
   // 管理员权限校验
   if (route?.adminOnly && !isValidToken) {

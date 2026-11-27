@@ -1,34 +1,9 @@
 "use client";
 
-import React from 'react';
-import { ImageAnalysisResult } from '@/app/model/photo';
-import {
-    Chart as ChartJS,
-    CategoryScale,
-    LinearScale,
-    BarElement,
-    Title as ChartTitle,
-    Tooltip,
-    Legend,
-    RadialLinearScale,
-    PointElement,
-    LineElement,
-    Filler,
-} from 'chart.js';
-import { Bar, Radar } from 'react-chartjs-2';
-
-ChartJS.register(
-    CategoryScale,
-    LinearScale,
-    BarElement,
-    ChartTitle,
-    Tooltip,
-    Legend,
-    RadialLinearScale,
-    PointElement,
-    LineElement,
-    Filler
-);
+import React, { useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import type { ImageAnalysisResult } from '@/app/model/photo';
+import { Bar, Radar } from '@/components/photo-analysis-charts';
 
 interface ImageAnalysisDisplayProps {
     imageAnalysis: ImageAnalysisResult;
@@ -338,66 +313,52 @@ const ToneTypeExplanation = ({ toneType }: { toneType: string }) => {
     const explanation = explanations[toneType];
     if (!explanation) {
         return (
-            <div className="bg-gradient-to-r from-gray-800/30 to-gray-700/30 backdrop-blur-sm rounded-xl p-6 border border-white/30 shadow-lg">
-                <h3 className="text-white font-semibold text-lg mb-4">影调解释</h3>
-                <div className="text-gray-300">暂无该影调类型的详细解释。</div>
+            <div className="space-y-3">
+                <p className="text-sm text-neutral-400">暂无该影调类型的详细解释。</p>
             </div>
         );
     }
 
     return (
-        <div className="bg-gradient-to-r from-gray-800/30 to-gray-700/30 backdrop-blur-sm rounded-xl p-6 border border-white/30 shadow-lg">
-            <h3 className="text-white font-semibold text-lg mb-4">{toneType} - 专业解释</h3>
-            <div className="space-y-6">
+        <div className="space-y-3">
+            <div className="space-y-4">
                 <div>
-                    <h4 className="text-gray-300 font-medium mb-2">影调特征：</h4>
-                    <p className="text-gray-300 text-sm leading-relaxed">{explanation.description}</p>
+                    <h4 className="mb-1 text-sm font-medium text-neutral-200">影调特征：</h4>
+                    <p className="text-sm leading-relaxed text-neutral-400">{explanation.description}</p>
                 </div>
 
                 <div>
-                    <h4 className="text-gray-300 font-medium mb-2">视觉特征：</h4>
-                    <ul className="text-gray-300 text-sm space-y-1">
+                    <h4 className="mb-1 text-sm font-medium text-neutral-200">视觉特征：</h4>
+                    <ul className="list-disc space-y-1 pl-4 text-sm leading-relaxed text-neutral-400">
                         {explanation.characteristics.map((item, index) => (
-                            <li key={index} className="flex items-start">
-                                <span className="text-gray-400 mr-2">•</span>
-                                <span>{item}</span>
-                            </li>
+                            <li key={index}>{item}</li>
                         ))}
                     </ul>
                 </div>
 
                 <div>
-                    <h4 className="text-gray-300 font-medium mb-2">适用场景：</h4>
-                    <ul className="text-gray-300 text-sm space-y-1">
+                    <h4 className="mb-1 text-sm font-medium text-neutral-200">适用场景：</h4>
+                    <ul className="list-disc space-y-1 pl-4 text-sm leading-relaxed text-neutral-400">
                         {explanation.applications.map((item, index) => (
-                            <li key={index} className="flex items-start">
-                                <span className="text-gray-400 mr-2">•</span>
-                                <span>{item}</span>
-                            </li>
+                            <li key={index}>{item}</li>
                         ))}
                     </ul>
                 </div>
 
                 <div>
-                    <h4 className="text-gray-300 font-medium mb-2">拍摄技巧：</h4>
-                    <ul className="text-gray-300 text-sm space-y-1">
+                    <h4 className="mb-1 text-sm font-medium text-neutral-200">拍摄技巧：</h4>
+                    <ul className="list-disc space-y-1 pl-4 text-sm leading-relaxed text-neutral-400">
                         {explanation.techniques.map((item, index) => (
-                            <li key={index} className="flex items-start">
-                                <span className="text-gray-400 mr-2">•</span>
-                                <span>{item}</span>
-                            </li>
+                            <li key={index}>{item}</li>
                         ))}
                     </ul>
                 </div>
 
                 <div>
-                    <h4 className="text-gray-300 font-medium mb-2">典型例子：</h4>
-                    <ul className="text-gray-300 text-sm space-y-1">
+                    <h4 className="mb-1 text-sm font-medium text-neutral-200">典型例子：</h4>
+                    <ul className="list-disc space-y-1 pl-4 text-sm leading-relaxed text-neutral-400">
                         {explanation.examples.map((item, index) => (
-                            <li key={index} className="flex items-start">
-                                <span className="text-gray-400 mr-2">•</span>
-                                <span>{item}</span>
-                            </li>
+                            <li key={index}>{item}</li>
                         ))}
                     </ul>
                 </div>
@@ -406,192 +367,99 @@ const ToneTypeExplanation = ({ toneType }: { toneType: string }) => {
     );
 };
 
-// 亮度直方图组件
-const HistogramChart = ({ histogram, title }: { histogram: number[], title: string }) => {
-    const labels = Array.from({ length: 256 }, (_, i) => i.toString());
+const HISTOGRAM_BIN_SIZE = 8;
+const histogramLabels = Array.from({ length: 256 / HISTOGRAM_BIN_SIZE }, (_, index) => {
+    const start = index * HISTOGRAM_BIN_SIZE;
+    return `${start}–${start + HISTOGRAM_BIN_SIZE - 1}`;
+});
 
-    const data = {
-        labels,
-        datasets: [
-            {
-                label: '像素数量',
-                data: histogram,
-                backgroundColor: 'rgba(59, 130, 246, 0.6)',
-                borderColor: 'rgba(59, 130, 246, 1)',
-                borderWidth: 1,
-                barThickness: 1,
-                maxBarThickness: 1,
+function groupHistogram(histogram: number[]) {
+    return histogramLabels.map((_, index) => {
+        const start = index * HISTOGRAM_BIN_SIZE;
+        return histogram.slice(start, start + HISTOGRAM_BIN_SIZE).reduce((sum, count) => sum + count, 0);
+    });
+}
+
+function histogramScales(xTitle: string) {
+    return {
+        x: {
+            alignToPixels: true,
+            title: { display: true, text: xTitle, color: '#d4d4d4' },
+            ticks: {
+                autoSkip: false,
+                maxRotation: 0,
+                color: '#d4d4d4',
+                callback: (_value: string | number, index: number) => {
+                    if (index === histogramLabels.length - 1) return '255';
+                    return index % 8 === 0 ? String(index * HISTOGRAM_BIN_SIZE) : null;
+                },
             },
-        ],
+            grid: { display: false },
+        },
+        y: {
+            alignToPixels: true,
+            beginAtZero: true,
+            title: { display: true, text: '像素数量', color: '#d4d4d4' },
+            ticks: { maxTicksLimit: 5, color: '#d4d4d4' },
+            grid: { color: 'rgba(255, 255, 255, 0.14)' },
+        },
     };
+}
 
-    const options = {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                display: false,
-            },
-            title: {
-                display: true,
-                text: title,
-                color: 'white',
-                font: {
-                    size: 14,
-                    weight: 'bold' as const,
-                },
-            },
-        },
-        scales: {
-            x: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '亮度值 (0-255)',
-                    color: 'rgba(255, 255, 255, 0.8)',
-                },
-                ticks: {
-                    color: 'rgba(255, 255, 255, 0.6)',
-                    callback: function (value: any, index: number) {
-                        if (index % 32 === 0 || value === 255) {
-                            return value;
-                        }
-                        return '';
-                    },
-                    maxTicksLimit: 9,
-                },
-                grid: {
-                    color: 'rgba(255, 255, 255, 0.1)',
-                },
-            },
-            y: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '像素数量',
-                    color: 'rgba(255, 255, 255, 0.8)',
-                },
-                ticks: {
-                    color: 'rgba(255, 255, 255, 0.6)',
-                },
-                grid: {
-                    color: 'rgba(255, 255, 255, 0.1)',
-                },
-                beginAtZero: true,
-            },
-        },
+const HistogramChart = ({ histogram }: { histogram: number[] }) => {
+    const data = {
+        labels: histogramLabels,
+        datasets: [{
+            label: '像素数量',
+            data: groupHistogram(histogram),
+            backgroundColor: '#93c5fd',
+            borderWidth: 0,
+            categoryPercentage: 0.94,
+            barPercentage: 1,
+        }],
     };
 
     return (
-        <div className="h-64">
-            <Bar data={data} options={options} />
+        <div className="relative h-64">
+            <Bar
+                data={data}
+                options={{
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: histogramScales('亮度值 (0–255)'),
+                }}
+            />
         </div>
     );
 };
 
-// RGB通道直方图组件
-const RGBHistogramChart = ({ rgbHistograms }: { rgbHistograms: { red: number[], green: number[], blue: number[] } }) => {
-    const labels = Array.from({ length: 256 }, (_, i) => i.toString());
-
+const RGBHistogramChart = ({ rgbHistograms }: { rgbHistograms: ImageAnalysisResult['brightness']['rgbHistograms'] }) => {
     const data = {
-        labels,
+        labels: histogramLabels,
         datasets: [
-            {
-                label: '红色通道',
-                data: rgbHistograms.red,
-                backgroundColor: 'rgba(239, 68, 68, 0.4)',
-                borderColor: 'rgba(239, 68, 68, 1)',
-                borderWidth: 1,
-                barThickness: 1,
-                maxBarThickness: 1,
-            },
-            {
-                label: '绿色通道',
-                data: rgbHistograms.green,
-                backgroundColor: 'rgba(34, 197, 94, 0.4)',
-                borderColor: 'rgba(34, 197, 94, 1)',
-                borderWidth: 1,
-                barThickness: 1,
-                maxBarThickness: 1,
-            },
-            {
-                label: '蓝色通道',
-                data: rgbHistograms.blue,
-                backgroundColor: 'rgba(59, 130, 246, 0.4)',
-                borderColor: 'rgba(59, 130, 246, 1)',
-                borderWidth: 1,
-                barThickness: 1,
-                maxBarThickness: 1,
-            },
+            { label: '红', data: groupHistogram(rgbHistograms.red), backgroundColor: '#f87171' },
+            { label: '绿', data: groupHistogram(rgbHistograms.green), backgroundColor: '#4ade80' },
+            { label: '蓝', data: groupHistogram(rgbHistograms.blue), backgroundColor: '#60a5fa' },
         ],
     };
 
-    const options = {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                display: true,
-                position: 'top' as const,
-                labels: {
-                    usePointStyle: true,
-                    padding: 15,
-                    color: 'white',
-                },
-            },
-            title: {
-                display: true,
-                text: 'RGB三通道色彩分布',
-                color: 'white',
-                font: {
-                    size: 14,
-                    weight: 'bold' as const,
-                },
-            },
-        },
-        scales: {
-            x: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '色彩值 (0-255)',
-                    color: 'rgba(255, 255, 255, 0.8)',
-                },
-                ticks: {
-                    color: 'rgba(255, 255, 255, 0.6)',
-                    callback: function (value: any, index: number) {
-                        if (index % 32 === 0 || value === 255) {
-                            return value;
-                        }
-                        return '';
-                    },
-                    maxTicksLimit: 9,
-                },
-                grid: {
-                    color: 'rgba(255, 255, 255, 0.1)',
-                },
-            },
-            y: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '像素数量',
-                    color: 'rgba(255, 255, 255, 0.8)',
-                },
-                ticks: {
-                    color: 'rgba(255, 255, 255, 0.6)',
-                },
-                grid: {
-                    color: 'rgba(255, 255, 255, 0.1)',
-                },
-                beginAtZero: true,
-            },
-        },
-    };
-
     return (
-        <div className="h-64">
-            <Bar data={data} options={options} />
+        <div className="relative h-64">
+            <Bar
+                data={data}
+                options={{
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    datasets: { bar: { borderWidth: 0, categoryPercentage: 0.94, barPercentage: 1 } },
+                    plugins: {
+                        legend: {
+                            labels: { usePointStyle: true, boxWidth: 8, padding: 12, color: '#e5e5e5' },
+                        },
+                    },
+                    scales: histogramScales('色彩值 (0–255)'),
+                }}
+            />
         </div>
     );
 };
@@ -648,15 +516,6 @@ const ToneMatchRadarChart = ({ analysisResult }: { analysisResult: ImageAnalysis
             legend: {
                 display: false,
             },
-            title: {
-                display: true,
-                text: '十大影调匹配度分析',
-                color: 'white',
-                font: {
-                    size: 14,
-                    weight: 'bold' as const,
-                },
-            },
         },
         scales: {
             r: {
@@ -671,7 +530,7 @@ const ToneMatchRadarChart = ({ analysisResult }: { analysisResult: ImageAnalysis
                 suggestedMax: 100,
                 ticks: {
                     stepSize: 20,
-                    color: 'rgba(255, 255, 255, 0.6)',
+                    color: '#d4d4d4',
                     backdropColor: 'transparent', // 明确设置背景为透明
                     callback: function (value: any) {
                         return value + '%';
@@ -692,7 +551,7 @@ const ToneMatchRadarChart = ({ analysisResult }: { analysisResult: ImageAnalysis
     };
 
     return (
-        <div className="h-80">
+        <div className="relative h-80">
             <Radar data={data} options={options} />
         </div>
     );
@@ -736,18 +595,10 @@ const TenZoneChart = ({ histogram }: { histogram: number[] }) => {
             legend: {
                 display: false,
             },
-            title: {
-                display: true,
-                text: '摄影十区域分布',
-                color: 'white',
-                font: {
-                    size: 14,
-                    weight: 'bold' as const,
-                },
-            },
         },
         scales: {
             x: {
+                alignToPixels: true,
                 display: true,
                 title: {
                     display: true,
@@ -755,13 +606,14 @@ const TenZoneChart = ({ histogram }: { histogram: number[] }) => {
                     color: 'rgba(255, 255, 255, 0.8)',
                 },
                 ticks: {
-                    color: 'rgba(255, 255, 255, 0.6)',
+                    color: '#d4d4d4',
                 },
                 grid: {
                     color: 'rgba(255, 255, 255, 0.1)',
                 },
             },
             y: {
+                alignToPixels: true,
                 display: true,
                 title: {
                     display: true,
@@ -769,7 +621,7 @@ const TenZoneChart = ({ histogram }: { histogram: number[] }) => {
                     color: 'rgba(255, 255, 255, 0.8)',
                 },
                 ticks: {
-                    color: 'rgba(255, 255, 255, 0.6)',
+                    color: '#d4d4d4',
                 },
                 grid: {
                     color: 'rgba(255, 255, 255, 0.1)',
@@ -781,145 +633,108 @@ const TenZoneChart = ({ histogram }: { histogram: number[] }) => {
     };
 
     return (
-        <div className="h-64">
+        <div className="relative h-64">
             <Bar data={data} options={options} />
         </div>
     );
 };
 
+const summaryClass = 'flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium text-neutral-200 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [&::-webkit-details-marker]:hidden';
+const chartHeadingClass = 'mb-2 text-sm font-medium text-neutral-200';
+const chartNoteClass = 'mt-2 text-xs leading-relaxed text-neutral-400';
+
 const ImageAnalysisDisplay: React.FC<ImageAnalysisDisplayProps> = ({ imageAnalysis }) => {
+    const [chartsOpen, setChartsOpen] = useState(false);
+    const { toneAnalysis, brightness } = imageAnalysis;
+    const zones = [
+        { label: '阴影', range: '1–3 区', value: toneAnalysis.zones.low, color: 'bg-neutral-600' },
+        { label: '中间调', range: '4–7 区', value: toneAnalysis.zones.mid, color: 'bg-neutral-400' },
+        { label: '高光', range: '8–10 区', value: toneAnalysis.zones.high, color: 'bg-neutral-100' },
+    ];
+    const stats = [
+        ['置信度', `${Math.round(toneAnalysis.confidence * 100)}%`],
+        ['影调记号', toneAnalysis.notation],
+        ['平均亮度', `${brightness.average}/255`],
+    ];
+
     return (
-        <div className="space-y-6">
-            {/* 影调分析结果 */}
-            <div className="bg-gradient-to-r from-gray-800/30 to-gray-700/30 backdrop-blur-sm rounded-xl p-6 border border-white/30 shadow-lg">
-                <h3 className="text-white font-semibold text-lg mb-4 flex items-center">
-                    🎨 影调分析结果
-                </h3>
-                <div className="grid grid-cols-2 gap-6 text-sm">
-                    <div className="space-y-1">
-                        <span className="text-gray-300">影调类型:</span>
-                        <div className="text-white font-semibold text-xl">{imageAnalysis.toneAnalysis.type}</div>
-                    </div>
-                    <div className="space-y-1">
-                        <span className="text-gray-300">置信度:</span>
-                        <div className="text-white font-semibold text-lg">{Math.round(imageAnalysis.toneAnalysis.confidence * 100)}%</div>
-                    </div>
-                    <div className="space-y-1">
-                        <span className="text-gray-300">影调记号:</span>
-                        <div className="text-white font-mono text-lg">{imageAnalysis.toneAnalysis.notation}</div>
-                    </div>
-                    <div className="space-y-1">
-                        <span className="text-gray-300">平均亮度:</span>
-                        <div className="text-white font-semibold">{imageAnalysis.brightness.average}/255</div>
-                    </div>
-                </div>
-
-                {/* 摄影十区域分布 */}
-                <div className="mt-6 pt-6 border-t border-white/30">
-                    <div className="text-gray-300 font-medium mb-4">摄影十区域分布</div>
-                    <div className="grid grid-cols-3 gap-6">
-                        <div className="text-center bg-white/10 rounded-lg p-4">
-                            <div className="text-xs text-gray-400 mb-2">低调区域 (1-3区)</div>
-                            <div className="text-white font-bold text-2xl">{imageAnalysis.toneAnalysis.zones.low}%</div>
+        <div>
+            <div className="rounded-xl bg-neutral-800/70 px-3.5 py-3">
+                <p className="text-lg font-semibold tracking-tight text-neutral-100">{toneAnalysis.type}</p>
+                <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                    {stats.map(([label, value]) => (
+                        <div key={label}>
+                            <dt className="text-neutral-400">{label}</dt>
+                            <dd className="mt-1 font-medium tabular-nums text-neutral-100 [overflow-wrap:anywhere]">{value}</dd>
                         </div>
-                        <div className="text-center bg-white/10 rounded-lg p-4">
-                            <div className="text-xs text-gray-400 mb-2">中调区域 (4-7区)</div>
-                            <div className="text-white font-bold text-2xl">{imageAnalysis.toneAnalysis.zones.mid}%</div>
-                        </div>
-                        <div className="text-center bg-white/10 rounded-lg p-4">
-                            <div className="text-xs text-gray-400 mb-2">高调区域 (8-10区)</div>
-                            <div className="text-white font-bold text-2xl">{imageAnalysis.toneAnalysis.zones.high}%</div>
-                        </div>
-                    </div>
-                </div>
+                    ))}
+                </dl>
             </div>
 
-            {/* 影调类型详细解释 */}
-            <ToneTypeExplanation toneType={imageAnalysis.toneAnalysis.type} />
-
-            {/* 亮度直方图 */}
-            <div className="bg-gradient-to-r from-gray-800/30 to-gray-700/30 backdrop-blur-sm rounded-xl p-6 border border-white/30 shadow-lg">
-                <h3 className="text-white font-semibold text-lg mb-4 flex items-center">
-                    📊 图像亮度分布
-                </h3>
-                <div className="bg-black/20 rounded-lg p-4">
-                    <HistogramChart
-                        histogram={imageAnalysis.brightness.histogram}
-                        title="图像亮度分布"
-                    />
+            <div className="mb-4 mt-4">
+                <h4 className="text-xs font-medium text-neutral-300">明暗分布</h4>
+                <div aria-hidden="true" className="mt-2 flex h-2 overflow-hidden rounded-full bg-neutral-800">
+                    {zones.map(({ label, color, value }) => (
+                        <div key={label} className={color} style={{ flexGrow: value, flexBasis: 0 }} />
+                    ))}
                 </div>
-                <div className="mt-4 text-sm text-gray-300 text-center bg-white/10 rounded-lg p-3">
-                    横轴：亮度值(0-255)，纵轴：该亮度的像素数量。直方图显示图像中不同亮度级别的像素分布情况
-                </div>
-            </div>
-
-            {/* 十大影调匹配度分析 */}
-            <div className="bg-gradient-to-r from-gray-800/30 to-gray-700/30 backdrop-blur-sm rounded-xl p-6 border border-white/30 shadow-lg">
-                <h3 className="text-white font-semibold text-lg mb-4 flex items-center">
-                    🎯 十大影调匹配度分析
-                </h3>
-                <div className="bg-black/20 rounded-lg p-4">
-                    <ToneMatchRadarChart analysisResult={imageAnalysis} />
-                </div>
-                <div className="mt-4 text-sm text-gray-300 text-center bg-white/10 rounded-lg p-3">
-                    雷达图显示当前图像与十大影调类型的匹配程度，★标记为最终识别结果
-                </div>
-            </div>
-
-            {/* RGB三通道分析 */}
-            <div className="bg-gradient-to-r from-gray-800/30 to-gray-700/30 backdrop-blur-sm rounded-xl p-6 border border-white/30 shadow-lg">
-                <h3 className="text-white font-semibold text-lg mb-4 flex items-center">
-                    🌈 RGB三通道色彩分析
-                </h3>
-                <div className="bg-black/20 rounded-lg p-4">
-                    <RGBHistogramChart rgbHistograms={imageAnalysis.brightness.rgbHistograms} />
-                </div>
-                <div className="mt-4 text-sm text-gray-300 text-center bg-white/10 rounded-lg p-3">
-                    红、绿、蓝三个颜色通道的分布情况，有助于分析图像的色彩特征和白平衡
-                </div>
-            </div>
-
-            {/* 摄影十区域分析 */}
-            <div className="bg-gradient-to-r from-gray-800/30 to-gray-700/30 backdrop-blur-sm rounded-xl p-6 border border-white/30 shadow-lg">
-                <h3 className="text-white font-semibold text-lg mb-4 flex items-center">
-                    📐 摄影十区域分析
-                </h3>
-                <div className="bg-black/20 rounded-lg p-4">
-                    <TenZoneChart histogram={imageAnalysis.brightness.histogram} />
-                </div>
-                <div className="mt-4 text-sm text-gray-300 text-center bg-white/10 rounded-lg p-3">
-                    按Ansel Adams摄影理论将亮度分为10个区域，便于专业影调分析和创作指导
-                </div>
-            </div>
-
-            {/* 摄影理论参考 */}
-            <div className="bg-gradient-to-r from-gray-800/30 to-gray-700/30 backdrop-blur-sm rounded-xl p-6 border border-white/30 shadow-lg">
-                <h3 className="text-gray-300 font-semibold text-lg mb-4 flex items-center">
-                    📚 摄影理论参考
-                </h3>
-                <div className="bg-black/20 rounded-lg p-4">
-                    <div className="text-sm text-gray-200 space-y-3">
-                        <div className="flex items-start space-x-2">
-                            <span className="text-gray-400 font-bold">•</span>
-                            <div><strong className="text-gray-300">十区域系统：</strong>由 Ansel Adams 创立，将亮度分为10个区域，区域1-3为低调（阴影），区域4-7为中调，区域8-10为高调（高光）</div>
+                <dl className="mt-2 grid grid-cols-3 gap-2 text-xs">
+                    {zones.map(({ label, range, value }) => (
+                        <div key={label}>
+                            <dt className="text-neutral-400" title={range}>{label}</dt>
+                            <dd className="mt-1 tabular-nums text-neutral-200">{value}%</dd>
                         </div>
-                        <div className="flex items-start space-x-2">
-                            <span className="text-gray-400 font-bold">•</span>
-                            <div><strong className="text-gray-300">影调记号：</strong>第一个数字表示亮度范围（3=短调，6=中调，10=长调），第二个数字表示主导区域（1=低调，5=中调，9=高调）</div>
-                        </div>
-                        <div className="flex items-start space-x-2">
-                            <span className="text-gray-400 font-bold">•</span>
-                            <div><strong className="text-gray-300">十大影调：</strong>高长调、高中调、高短调、中长调、中中调、中短调、低长调、低中调、低短调、全长调</div>
-                        </div>
-                        <div className="flex items-start space-x-2">
-                            <span className="text-gray-400 font-bold">•</span>
-                            <div><strong className="text-gray-300">参考资料：</strong><a href="https://www.sohu.com/a/409629203_166844" target="_blank" className="text-gray-400 underline hover:text-gray-300 transition-colors">摄影必学：十大影调详解</a></div>
-                        </div>
-                    </div>
-                </div>
+                    ))}
+                </dl>
             </div>
+
+            <details className="group border-t border-white/10" onToggle={(event) => setChartsOpen(event.currentTarget.open)}>
+                <summary className={summaryClass}>
+                    图表分析
+                    <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-neutral-400 group-open:rotate-180" />
+                </summary>
+                {chartsOpen && <div className="space-y-5 pb-4 pt-1">
+                    <section>
+                        <h4 className={chartHeadingClass}>亮度直方图</h4>
+                        <HistogramChart histogram={brightness.histogram} />
+                        <p className={chartNoteClass}>每根柱汇总 8 个连续亮度值的像素数量。</p>
+                    </section>
+                    <section>
+                        <h4 className={chartHeadingClass}>十大影调匹配度</h4>
+                        <ToneMatchRadarChart analysisResult={imageAnalysis} />
+                        <p className={chartNoteClass}>带星号的影调为最终识别结果。</p>
+                    </section>
+                    <section>
+                        <h4 className={chartHeadingClass}>RGB 三通道色彩分布</h4>
+                        <RGBHistogramChart rgbHistograms={brightness.rgbHistograms} />
+                    </section>
+                    <section>
+                        <h4 className={chartHeadingClass}>摄影十区域分布</h4>
+                        <TenZoneChart histogram={brightness.histogram} />
+                    </section>
+                </div>}
+            </details>
+
+            <details className="group border-t border-white/10">
+                <summary className={summaryClass}>
+                    影调解读
+                    <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-neutral-400 group-open:rotate-180" />
+                </summary>
+                <div className="space-y-4 pb-4 pt-1">
+                    <ToneTypeExplanation toneType={toneAnalysis.type} />
+                    <section className="border-t border-white/10 pt-4">
+                        <h4 className={chartHeadingClass}>摄影理论参考</h4>
+                        <div className="space-y-2 text-sm leading-relaxed text-neutral-400">
+                            <p>十区域系统由 Ansel Adams 创立，将亮度分为十个区域。1–3 区是阴影，4–7 区是中间调，8–10 区是高光。</p>
+                            <p>影调记号的第一个数字表示亮度范围（3 为短调、6 为中调、10 为长调），第二个数字表示主导区域（1 为低调、5 为中调、9 为高调）。</p>
+                            <p>十大影调包括高、中、低调各自的长调、中调和短调，以及全长调。</p>
+                            <a href="https://www.sohu.com/a/409629203_166844" target="_blank" rel="noreferrer" className="inline-block text-neutral-200 underline underline-offset-4 hover:text-white">摄影必学：十大影调详解</a>
+                        </div>
+                    </section>
+                </div>
+            </details>
         </div>
     );
 };
 
-export default ImageAnalysisDisplay; 
+export default ImageAnalysisDisplay;

@@ -7,6 +7,11 @@ class SocialLinkBusiness {
         return response.data.socialLinks;
     }
 
+    async getSharedSocialLinks(): Promise<ISocialLink[]> {
+        const response = await request.getCached<{ socialLinks: ISocialLink[] }>('social-links');
+        return response.data.socialLinks;
+    }
+
     async createSocialLink(socialLink: ISocialLink): Promise<ISocialLink> {
         const response = await request.post<ISocialLink>('social-links', socialLink);
         return response.data;

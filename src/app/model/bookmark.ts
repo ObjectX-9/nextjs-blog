@@ -30,6 +30,11 @@ export interface BookmarkCountByCategory {
   updatedAt: string;
 }
 
+export interface BookmarkOverview {
+  categories: BookmarkCountByCategory[];
+  bookmarks: IBookmark[] | null;
+}
+
 // 数据库接口（用于 MongoDB）
 export interface IBookmarkDB {
   _id?: ObjectId;

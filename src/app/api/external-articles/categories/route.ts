@@ -1,4 +1,4 @@
-import { IExternalArticleCategory, ExternalArticleCountByCategory } from "@/app/model/external-article";
+import type { IExternalArticle, IExternalArticleCategory, ExternalArticleCountByCategory } from "@/app/model/external-article";
 import {
     ApiErrors,
     successResponse,
@@ -7,9 +7,12 @@ import {
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 import { UpdateFilter } from "mongodb";
 import { createDbHelper } from "@/utils/db-helpers";
+import { verifyAdmin } from "@/utils/auth";
+import { getExternalArticleCategoryCounts } from "../category-counts";
+import { EXTERNAL_ARTICLE_CARD_PROJECTION } from "../list-options";
 
 const externalArticleCategoryDb = createDbHelper("externalArticleCategories");
-const externalArticleDb = createDbHelper("externalArticles");
+const externalArticleDb = createDbHelper<IExternalArticle>("externalArticles");
 
 /**
  * 创建新的外部文章分类
@@ -54,31 +57,19 @@ export const POST = withErrorHandler(async (request: Request) => {
 export const GET = withErrorHandler(async (request: Request) => {
     const params = createApiParams(request);
     const withCount = params.getBoolean("withCount");
+    const overview = params.getString("view") === "overview";
 
-    if (withCount) {
+    if (withCount || overview) {
         // 获取带文章数量的分类统计
         const pipeline = [
-            {
-                $lookup: {
-                    from: 'externalArticles',
-                    let: { categoryId: { $toString: '$_id' } },
-                    pipeline: [
-                        {
-                            $match: {
-                                $expr: { $eq: ['$categoryId', '$$categoryId'] }
-                            }
-                        }
-                    ],
-                    as: 'articles'
-                }
-            },
             {
                 $project: {
                     _id: 1,
                     categoryId: { $toString: '$_id' },
                     categoryName: '$name',
                     color: 1,
-                    count: { $size: '$articles' },
+                    order: 1,
+                    isAdminOnly: 1,
                     createdAt: {
                         $cond: {
                             if: { $eq: [{ $type: '$createdAt' }, 'date'] },
@@ -97,11 +88,32 @@ export const GET = withErrorHandler(async (request: Request) => {
             },
             {
                 $sort: { order: 1 }
-            }
+            },
+            { $unset: 'order' },
         ];
 
-        const categories = await externalArticleCategoryDb.aggregate<ExternalArticleCountByCategory>(pipeline);
-        return successResponse(categories, '获取外部文章分类统计成功');
+        const categoriesRequest = externalArticleCategoryDb.aggregate<
+            Omit<ExternalArticleCountByCategory, 'count'> & { isAdminOnly?: boolean }
+        >(pipeline);
+        const [categories, counts, articles] = await Promise.all([
+            categoriesRequest,
+            getExternalArticleCategoryCounts(),
+            overview ? Promise.all([categoriesRequest, verifyAdmin()]).then(([[first], isAdmin]) => {
+                if (!first || (first.isAdminOnly && !isAdmin)) return [];
+                return externalArticleDb.find({ categoryId: first.categoryId }, {
+                    sort: { createdAt: -1, _id: -1 },
+                    limit: 100,
+                    projection: params.getString('fields') === 'card'
+                        ? EXTERNAL_ARTICLE_CARD_PROJECTION : undefined,
+                }).catch(() => null);
+            }) : null,
+        ]);
+        const countsByCategory = new Map(counts.map(({ _id, count }) => [_id, count]));
+        const stats = categories.map(({ isAdminOnly, ...category }) => ({
+            ...category,
+            count: countsByCategory.get(category.categoryId) ?? 0,
+        }));
+        return successResponse(overview ? { categories: stats, articles } : stats, '获取外部文章分类统计成功');
     } else {
         // 获取普通分类列表
         const categories = await externalArticleCategoryDb.find({}, { sort: { order: 1 } });

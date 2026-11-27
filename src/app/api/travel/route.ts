@@ -25,14 +25,23 @@ export const GET = withErrorHandler<[Request], TravelRecordResponse>(async (requ
     // 构建查询条件：非管理员只能看到非私有的记录
     const filter = isAdmin ? {} : { $or: [{ isAdminOnly: { $ne: true } }, { isAdminOnly: { $exists: false } }] };
 
-    const [records, total] = await Promise.all([
-        travelRecordDb.find(filter, {
-            sort: { date: -1 }, // 按日期倒序排列
-            skip: (page - 1) * limit,
-            limit
-        }),
-        travelRecordDb.countDocuments(filter)
-    ]);
+    const listOnly = apiParams.getString("view") === "list";
+    const items = travelRecordDb.find(filter, {
+        sort: { date: -1, _id: -1 },
+        skip: (page - 1) * limit,
+        limit,
+        projection: listOnly && apiParams.getString("fields") === "card" ? {
+            title: 1, description: 1, date: 1, destination: 1, weather: 1, companions: 1,
+            transportation: 1, cost: 1, rating: 1, tags: 1, isAdminOnly: 1,
+            'images.url': 1, 'images.caption': 1,
+            'videos.url': 1, 'videos.title': 1, 'videos.thumbnail': 1, 'videos.isDouyin': 1,
+        } : undefined,
+    });
+    if (listOnly) {
+        return successResponse({ records: await items });
+    }
+
+    const [records, total] = await Promise.all([items, travelRecordDb.countDocuments(filter)]);
 
     const response: TravelRecordResponse = {
         records,

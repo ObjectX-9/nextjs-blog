@@ -6,33 +6,10 @@ import { UploadOutlined, BgColorsOutlined, InfoCircleOutlined } from '@ant-desig
 import type { UploadProps } from 'antd';
 import Image from 'next/image';
 import { message } from 'antd';
-import {
-    Chart as ChartJS,
-    CategoryScale,
-    LinearScale,
-    BarElement,
-    Title as ChartTitle,
-    Tooltip,
-    Legend,
-    RadialLinearScale,
-    PointElement,
-    LineElement,
-    Filler,
-} from 'chart.js';
-import { Bar, Radar } from 'react-chartjs-2';
+import dynamic from 'next/dynamic';
 
-ChartJS.register(
-    CategoryScale,
-    LinearScale,
-    BarElement,
-    ChartTitle,
-    Tooltip,
-    Legend,
-    RadialLinearScale,
-    PointElement,
-    LineElement,
-    Filler
-);
+const Bar = dynamic(() => import('@/components/photo-analysis-charts').then(module => module.Bar), { ssr: false });
+const Radar = dynamic(() => import('@/components/photo-analysis-charts').then(module => module.Radar), { ssr: false });
 
 const { Title, Text } = Typography;
 

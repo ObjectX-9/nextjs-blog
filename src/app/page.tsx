@@ -1,10 +1,11 @@
-import { lazy } from "react";
+import { Suspense } from "react";
+import HomePageClient from "@/components/HomePage/HomePageClient";
+import HomeLoading from "./HomeLoading";
 
-const HomePageClient = lazy(() => import("@/components/HomePage/HomePageClient"));
-
-export default async function App() {
-
+export default function App() {
   return (
-    <HomePageClient/>
+    <Suspense fallback={<HomeLoading />}>
+      <HomePageClient />
+    </Suspense>
   );
 }

@@ -3,6 +3,7 @@
 import GiscusComments from '@/components/GiscusComments';
 import Link from 'next/link';
 import { useSiteStore } from '@/store/site';
+import { useShallow } from 'zustand/react/shallow';
 import { useEffect, useState } from 'react';
 import { ISocialLink } from '@/app/model/social-link';
 import { socialLinkBusiness } from '@/app/business/social-link';
@@ -10,13 +11,22 @@ import { MessageCircle, Bug, Users, Star } from 'lucide-react';
 import ShareButton from '@/components/ShareButton';
 
 export default function GuestbookPage() {
-    const { site } = useSiteStore();
+    const { authorName, authorBio, authorDescription, isOpenGiscus, giscusRepo, giscusRepoId, giscusCategory, giscusCategoryId } = useSiteStore(useShallow(({ site }) => ({
+        authorName: site?.author?.name,
+        authorBio: site?.author?.bio,
+        authorDescription: site?.author?.description,
+        isOpenGiscus: site?.isOpenGiscus,
+        giscusRepo: site?.giscusRepo,
+        giscusRepoId: site?.giscusRepoId,
+        giscusCategory: site?.giscusCategory,
+        giscusCategoryId: site?.giscusCategoryId,
+    })));
     const [socialLinks, setSocialLinks] = useState<ISocialLink[]>([]);
 
     useEffect(() => {
         const fetchSocialLinks = async () => {
             try {
-                const links = await socialLinkBusiness.getSocialLinks();
+                const links = await socialLinkBusiness.getSharedSocialLinks();
                 setSocialLinks(links);
             } catch (error) {
                 console.error('Failed to fetch social links:', error);
@@ -53,9 +63,9 @@ export default function GuestbookPage() {
                                 你好，欢迎来到留言板！
                             </h2>
                             <p className="text-gray-600 text-sm leading-relaxed mb-4">
-                                我是 <span className="font-medium text-gray-900">{site?.author?.name || 'ObjectX'}</span>，
-                                {site?.author?.bio || '前端工程师'}。
-                                {site?.author?.description || '希望通过这个博客与大家分享生活和技术，期待与你交流！'}
+                                我是 <span className="font-medium text-gray-900">{authorName || 'ObjectX'}</span>，
+                                {authorBio || '前端工程师'}。
+                                {authorDescription || '希望通过这个博客与大家分享生活和技术，期待与你交流！'}
                             </p>
 
                             {/* 功能标签 */}
@@ -96,11 +106,11 @@ export default function GuestbookPage() {
                 {/* 评论区 */}
                 <GiscusComments
                     className="mt-0 pt-0 border-t-0"
-                    isOpenGiscus={site?.isOpenGiscus}
-                    giscusRepo={site?.giscusRepo}
-                    giscusRepoId={site?.giscusRepoId}
-                    giscusCategory={site?.giscusCategory}
-                    giscusCategoryId={site?.giscusCategoryId}
+                    isOpenGiscus={isOpenGiscus}
+                    giscusRepo={giscusRepo}
+                    giscusRepoId={giscusRepoId}
+                    giscusCategory={giscusCategory}
+                    giscusCategoryId={giscusCategoryId}
                 />
             </div>
         </div>

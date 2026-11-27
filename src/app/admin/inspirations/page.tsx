@@ -14,6 +14,7 @@ import {
   Tag,
   Space,
   Spin,
+  Pagination,
   message,
   Popconfirm,
   Empty,
@@ -145,25 +146,38 @@ const QuickInspirationDialog = ({
 export default function InspirationManagement() {
   const [inspirations, setInspirations] = useState<IInspiration[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [listRevision, setListRevision] = useState(0);
+  const pageSize = 12;
   const [quickPostOpen, setQuickPostOpen] = useState(false);
   const router = useRouter();
 
   // 获取灵感笔记列表
-  const fetchInspirations = async () => {
-    try {
-      const result = await inspirationsBusiness.getInspirations(1, 1000000);
-      setInspirations(result.data as IInspiration[]);
-    } catch (error) {
-      console.error("Error fetching inspirations:", error);
-      message.error("获取灵感笔记列表失败");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchInspirations();
-  }, []);
+    const controller = new AbortController();
+    setLoading(true);
+    inspirationsBusiness.getInspirations(page, pageSize, controller.signal)
+      .then(result => {
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setInspirations(result.data);
+        setTotal(result.total);
+      })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        console.error("Error fetching inspirations:", error);
+        message.error("获取灵感笔记列表失败");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [page, pageSize, listRevision]);
 
   // 快速发送灵感笔记
   const handleQuickPost = async (data: {
@@ -179,7 +193,8 @@ export default function InspirationManagement() {
       };
 
       await inspirationsBusiness.createInspiration(inspirationData);
-      fetchInspirations();
+      setPage(1);
+      setListRevision(revision => revision + 1);
       message.success("发送成功");
     } catch (error) {
       console.error("Error creating inspiration:", error);
@@ -191,21 +206,13 @@ export default function InspirationManagement() {
   const handleDelete = async (id: string) => {
     try {
       await inspirationsBusiness.deleteInspiration(id);
-      fetchInspirations();
+      setListRevision(revision => revision + 1);
       message.success("删除成功");
     } catch (error) {
       console.error("Error deleting inspiration:", error);
       message.error("删除失败");
     }
   };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Spin size="large" />
-      </div>
-    );
-  }
 
   return (
     <div className="container mx-auto px-4 py-8 h-[100vh]">
@@ -234,6 +241,7 @@ export default function InspirationManagement() {
         onSubmit={handleQuickPost}
       />
 
+      <Spin spinning={loading}>
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {inspirations?.map((inspiration) => (
           <Card
@@ -315,6 +323,7 @@ export default function InspirationManagement() {
                         style={{ border: "none" }}
                         frameBorder="no"
                         allowFullScreen={true}
+                      loading="lazy"
                         className="absolute inset-0 w-full h-full rounded-lg"
                       />
                     </div>
@@ -351,6 +360,17 @@ export default function InspirationManagement() {
           </Card>
         ))}
       </div>
+      {total > pageSize && (
+        <Pagination
+          className="mt-6"
+          current={page}
+          pageSize={pageSize}
+          total={total}
+          showSizeChanger={false}
+          onChange={setPage}
+        />
+      )}
+      </Spin>
     </div>
   );
 }

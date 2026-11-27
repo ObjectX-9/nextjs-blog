@@ -1,4 +1,4 @@
-import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, CancelTokenSource } from 'axios';
+import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, CanceledError, CancelTokenSource } from 'axios';
 
 const isDev = process.env.NODE_ENV === 'development';
 
@@ -20,12 +20,30 @@ export interface RequestConfig extends AxiosRequestConfig {
     retryDelay?: number;  // 重试延迟时间(ms)
 }
 
+interface CachedRead {
+    resource: string;
+    expiresAt: number;
+    result?: ResponseData<unknown>;
+    pending?: PendingCachedRead;
+}
+
+interface PendingCachedRead {
+    promise: Promise<ResponseData<unknown>>;
+    controller: AbortController;
+    consumers: number;
+}
+
+const READ_CACHE_TTL = 30_000;
+const READ_CACHE_LIMIT = 32;
+
 /**
  * 初始化配置
- * 开发环境使用本地代理，生产环境使用后端API地址
+ * 开发时浏览器使用同源 API，服务端使用本地地址
  */
 const initConfig = {
-    baseURL: isDev ? 'http://localhost:3000' : process.env.NEXT_PUBLIC_API_URL || '',
+    baseURL: isDev
+        ? (typeof window === 'undefined' ? 'http://localhost:3000' : '')
+        : process.env.NEXT_PUBLIC_API_URL || '',
     timeout: 10000,
     withCredentials: true
 }
@@ -49,7 +67,7 @@ function processUrl(url: string): string {
  * 请求拦截器：在发送请求之前做些什么
  * 响应拦截器：在收到响应之后做些什么
  */
-function initInterceptor(service: AxiosInstance) {
+function initInterceptor(service: AxiosInstance, invalidateReads: (url: string) => void) {
     // 请求拦截器
     service.interceptors.request.use(
         (config) => {
@@ -72,6 +90,11 @@ function initInterceptor(service: AxiosInstance) {
     service.interceptors.response.use(
         (response: AxiosResponse) => {
             const res = response.data;
+
+            const method = response.config.method?.toLowerCase();
+            if (response.config.url && method && ['post', 'put', 'patch', 'delete'].includes(method) && res?.success !== false) {
+                invalidateReads(response.config.url);
+            }
 
             // 如果返回的状态码不是200，说明接口请求有误
             // 这里可以根据自己的后端接口规范自定义
@@ -104,7 +127,6 @@ function initInterceptor(service: AxiosInstance) {
         (error) => {
             // 如果是取消请求的错误，直接返回
             if (axios.isCancel(error)) {
-                console.log('请求被取消:', error.message);
                 return Promise.reject(error);
             }
 
@@ -173,11 +195,19 @@ function initInterceptor(service: AxiosInstance) {
 class Request {
     private service: AxiosInstance;
     private pendingRequests: Map<string, CancelTokenSource>;
+    private cachedReads = new Map<string, CachedRead>();
 
     constructor() {
         this.service = axios.create(initConfig);
         this.pendingRequests = new Map();
-        initInterceptor(this.service);
+        initInterceptor(this.service, (url) => this.invalidateCachedReads(url));
+    }
+
+    invalidateCachedReads(url: string): void {
+        const resource = processUrl(url).split(/[/?]/)[2];
+        for (const [key, entry] of this.cachedReads) {
+            if (entry.resource === resource) this.cachedReads.delete(key);
+        }
     }
 
     /**
@@ -250,6 +280,90 @@ class Request {
 
         return this.service.get(processUrl(url), requestConfig)
             .finally(() => this.removePendingRequest(requestConfig)) as unknown as Promise<ResponseData<T>>;
+    }
+
+    peekCached<T>(url: string, params?: any): ResponseData<T> | undefined {
+        if (typeof window === 'undefined' || /^\/admin(?:\/|$)/.test(window.location.pathname)) return;
+
+        return this.readCachedResult<T>(JSON.stringify([processUrl(url), params]));
+    }
+
+    private readCachedResult<T>(key: string): ResponseData<T> | undefined {
+        const entry = this.cachedReads.get(key);
+        if (!entry?.result || entry.expiresAt <= Date.now()) return;
+
+        this.cachedReads.delete(key);
+        this.cachedReads.set(key, entry);
+        return entry.result as ResponseData<T>;
+    }
+
+    // 仅供响应内容与登录状态无关的读取使用。
+    getCached<T>(url: string, params?: any, config?: RequestConfig): Promise<ResponseData<T>> {
+        const signal = config?.signal;
+        if (typeof window === 'undefined' || /^\/admin(?:\/|$)/.test(window.location.pathname) ||
+            config?.cancelToken || (signal && (signal.aborted || !signal.addEventListener || !signal.removeEventListener))) {
+            return this.get<T>(url, params, config);
+        }
+
+        const path = processUrl(url);
+        const key = JSON.stringify([path, params]);
+        const result = this.readCachedResult<T>(key);
+        if (result) return Promise.resolve(result);
+        const existing = this.cachedReads.get(key);
+        const now = Date.now();
+        if (existing?.pending) {
+            return this.joinCachedRead<T>(key, existing.pending, signal);
+        }
+
+        const entry: CachedRead = { resource: path.split(/[/?]/)[2], expiresAt: 0 };
+        this.cachedReads.delete(key);
+        this.cachedReads.set(key, entry);
+        if (this.cachedReads.size > READ_CACHE_LIMIT) {
+            for (const [cachedKey, cached] of this.cachedReads) {
+                if (cached.result && cached.expiresAt <= now) this.cachedReads.delete(cachedKey);
+            }
+        }
+        if (this.cachedReads.size > READ_CACHE_LIMIT) {
+            const oldest = this.cachedReads.keys().next().value;
+            if (oldest !== undefined) this.cachedReads.delete(oldest);
+        }
+
+        const controller = new AbortController();
+        const promise = this.get<T>(url, params, { ...config, signal: controller.signal }).then((result) => {
+            if (result.success && !controller.signal.aborted) {
+                entry.result = result;
+                entry.expiresAt = Date.now() + READ_CACHE_TTL;
+            }
+            return result;
+        }).finally(() => {
+            entry.pending = undefined;
+            if (!entry.result && this.cachedReads.get(key) === entry) this.cachedReads.delete(key);
+        });
+        entry.pending = { promise, controller, consumers: 0 };
+        return this.joinCachedRead<T>(key, entry.pending, signal);
+    }
+
+    private joinCachedRead<T>(key: string, pending: PendingCachedRead, signal: RequestConfig['signal']): Promise<ResponseData<T>> {
+        const promise = pending.promise as Promise<ResponseData<T>>;
+        pending.consumers += 1;
+        if (!signal) return promise;
+
+        return new Promise((resolve, reject) => {
+            const onAbort = () => {
+                pending.consumers -= 1;
+                if (pending.consumers === 0) {
+                    if (this.cachedReads.get(key)?.pending === pending) this.cachedReads.delete(key);
+                    pending.controller.abort();
+                }
+                reject(new CanceledError());
+            };
+            const cleanup = () => signal.removeEventListener?.('abort', onAbort);
+            signal.addEventListener?.('abort', onAbort, { once: true });
+            promise.then(
+                (result) => { cleanup(); resolve(result); },
+                (error) => { cleanup(); reject(error); },
+            );
+        });
     }
 
     /**

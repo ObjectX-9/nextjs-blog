@@ -1,11 +1,10 @@
 import React, { ReactNode } from 'react';
 import { formatDistanceToNow } from 'date-fns';
-import { ISite } from '@/app/model/site';
 
 interface InspirationHeaderProps {
   title?: string;
   createdAt: string | Date;
-  site: ISite | null;
+  authorName?: string;
   isMobile?: boolean;
   children: ReactNode;
 }
@@ -16,7 +15,7 @@ interface InspirationHeaderProps {
 export const InspirationHeader: React.FC<InspirationHeaderProps> = ({
   title,
   createdAt,
-  site,
+  authorName,
   isMobile = false,
   children
 }) => {
@@ -24,7 +23,7 @@ export const InspirationHeader: React.FC<InspirationHeaderProps> = ({
     <>
       <div className="flex items-baseline space-x-2 mb-1">
         <span className={`font-medium text-gray-900 ${isMobile ? 'text-sm truncate' : 'text-sm'}`}>
-          {site?.author?.name}
+          {authorName}
         </span>
         <span className="text-xs text-gray-500 flex-shrink-0">
           {formatDistanceToNow(new Date(createdAt), {

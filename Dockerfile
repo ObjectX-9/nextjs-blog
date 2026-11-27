@@ -39,7 +39,7 @@ RUN echo "MONGODB_URI=${MONGODB_URI}" > /app/.env.local && \
 FROM node:18-alpine AS runner
 
 # ✅ 安装 perl（解决 EXIF 报错）
-RUN apk add --no-cache perl
+RUN apk add --no-cache perl unzip
 
 RUN addgroup --system nodejs \
     && adduser --system --ingroup nodejs nextjs

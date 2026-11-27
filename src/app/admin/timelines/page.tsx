@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import imageCompression from "browser-image-compression";
+import { useState, useEffect } from "react";
 import Image from "next/image";
+import { useAdminPagination } from "@/hooks/useAdminPagination";
 import Link from "next/link";
 import {
   Button,
@@ -16,6 +16,8 @@ import {
   message,
   Typography,
   Popconfirm,
+  Pagination,
+  Spin,
   Switch,
 } from "antd";
 import {
@@ -32,34 +34,28 @@ import { ITimelineEvent, ITimelineLink } from "@/app/model/timeline";
 
 const { Text, Paragraph } = Typography;
 
+async function loadPage(page: number, limit: number, signal: AbortSignal) {
+  const { events, pagination } = await timelinesBusiness.getTimelineEventsWithPagination({ page, limit }, signal);
+  return { items: events, total: pagination?.total ?? events.length };
+}
+
 // 使用已定义的接口类型
 
 export default function TimelinesAdmin() {
   const [form] = Form.useForm();
-  const [events, setEvents] = useState<ITimelineEvent[]>([]);
+  const { items: events, page, pageSize, total, loading, error, setPage, refresh } = useAdminPagination(loadPage);
   const [editingEvent, setEditingEvent] = useState<ITimelineEvent | null>(null);
   const [expandedDescriptions, setExpandedDescriptions] = useState<{
-    [key: number]: boolean;
+    [key: string]: boolean;
   }>({});
   const [isUploading, setIsUploading] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
   const [isCompressing, setIsCompressing] = useState(false);
 
-  // Fetch events on component mount
-  const fetchEvents = useCallback(async () => {
-    try {
-      const events = await timelinesBusiness.getTimelineEvents();
-      setEvents(sortEvents(events));
-    } catch (error) {
-      console.error("Error fetching timeline events:", error);
-      message.error("加载失败，请刷新页面重试");
-    }
-  }, []);
-
   useEffect(() => {
-    fetchEvents();
-  }, [fetchEvents]);
+    if (error) message.error("加载失败，请刷新页面重试");
+  }, [error]);
 
   const handleAddEvent = () => {
     const now = new Date();
@@ -97,7 +93,7 @@ export default function TimelinesAdmin() {
     try {
       await timelinesBusiness.deleteTimelineEvent(event._id);
       message.success("删除成功");
-      await fetchEvents();
+      refresh();
     } catch (error) {
       console.error("Error deleting timeline event:", error);
       message.error("删除失败，请重试");
@@ -126,6 +122,7 @@ export default function TimelinesAdmin() {
       console.log("开始压缩图片...");
       console.log("原始文件大小:", (file.size / 1024 / 1024).toFixed(2), "MB");
 
+      const { default: imageCompression } = await import("browser-image-compression");
       const compressedFile = await imageCompression(file, options);
       console.log(
         "压缩后文件大小:",
@@ -208,7 +205,7 @@ export default function TimelinesAdmin() {
       }
 
       message.success("保存成功");
-      await fetchEvents();
+      refresh(!eventToSave._id);
       setEditingEvent(null);
       form.resetFields();
       if (previewUrl) {
@@ -276,18 +273,10 @@ export default function TimelinesAdmin() {
       .padStart(2, "0")}`;
   };
 
-  const sortEvents = (events: ITimelineEvent[]) => {
-    return [...events].sort((a, b) => {
-      const dateA = new Date(a.year, a.month - 1, a.day || 1);
-      const dateB = new Date(b.year, b.month - 1, b.day || 1);
-      return dateB.getTime() - dateA.getTime(); // 降序排列，最新的在前
-    });
-  };
-
-  const toggleDescription = (index: number) => {
+  const toggleDescription = (id: string) => {
     setExpandedDescriptions((prev) => ({
       ...prev,
-      [index]: !prev[index],
+      [id]: !prev[id],
     }));
   };
 
@@ -358,8 +347,8 @@ export default function TimelinesAdmin() {
       </div>
 
       <div className="space-y-4">
-        {events.map((event, index) => (
-          <Card key={index} className="w-full shadow-sm hover:shadow-md transition-shadow">
+        {loading ? <Spin /> : events.map((event, index) => (
+          <Card key={event._id ?? index} className="w-full shadow-sm hover:shadow-md transition-shadow">
             <div className="flex flex-col space-y-4">
               <div className="flex flex-col space-y-2">
                 <Space align="start" className="flex-wrap">
@@ -418,11 +407,11 @@ export default function TimelinesAdmin() {
 
                 <Paragraph
                   ellipsis={
-                    !expandedDescriptions[index]
+                    !expandedDescriptions[event._id ?? String(index)]
                       ? { rows: 3, expandable: true, symbol: "展开" }
                       : false
                   }
-                  onClick={() => toggleDescription(index)}
+                  onClick={() => toggleDescription(event._id ?? String(index))}
                   className="text-gray-600 mb-0"
                 >
                   {event.description}
@@ -483,6 +472,16 @@ export default function TimelinesAdmin() {
           </Card>
         ))}
       </div>
+      {total > pageSize && (
+        <Pagination
+          className="mt-6"
+          current={page}
+          pageSize={pageSize}
+          total={total}
+          showSizeChanger={false}
+          onChange={setPage}
+        />
+      )}
 
       <Modal
         title={editingEvent?._id ? "编辑事件" : "添加事件"}

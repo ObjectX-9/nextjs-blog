@@ -41,6 +41,19 @@ export enum ProjectRequirementsDifficultyLevel {
     VERY_HARD = "very_hard",
 }
 
+export interface ProjectRequirementsStats {
+  total: number;
+  byStatus: Record<ProjectRequirementsStatus, number>;
+  byType: Record<ProjectRequirementsType, number>;
+  byDifficultyLevel: Record<number, number>;
+  inProgress: number;
+  completed: number;
+  overdue: number;
+  completionRate: number;
+}
+
+export type ProjectRequirementOption = Pick<IProjectRequirements, '_id' | 'title'>;
+
 export interface IProjectRequirements {
     _id?: string;
     /**

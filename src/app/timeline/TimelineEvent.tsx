@@ -1,11 +1,12 @@
 "use client";
 
-import { ITimelineEvent } from "@/app/model/timeline";
+import type { ITimelineEvent } from "@/app/model/timeline";
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import { MapPin } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
+import { useNearViewport } from "@/hooks/useNearViewport";
 
 const monthNames = [
   "1月",
@@ -25,6 +26,16 @@ const monthNames = [
 const Tweet = dynamic(() => import("react-tweet").then((mod) => mod.Tweet), {
   ssr: false,
 });
+
+function TimelineTweet({ url }: { url: string }) {
+  const { ref, nearViewport } = useNearViewport<HTMLDivElement>();
+
+  return (
+    <div ref={ref} className="mt-3 min-h-8 w-full max-w-2xl sm:w-3/4">
+      {nearViewport && <Tweet id={url.split("/").pop() || ""} />}
+    </div>
+  );
+}
 
 export function TimelineEvent({ event }: { event: ITimelineEvent }) {
   const router = useRouter();
@@ -120,11 +131,7 @@ export function TimelineEvent({ event }: { event: ITimelineEvent }) {
         )}
 
         {/* Tweet */}
-        {event.tweetUrl && (
-          <div className="mt-3 w-full sm:w-3/4 max-w-2xl">
-            <Tweet id={event.tweetUrl.split("/").pop() || ""} />
-          </div>
-        )}
+        {event.tweetUrl && <TimelineTweet url={event.tweetUrl} />}
 
         {/* Image */}
         {event.imageUrl && (
@@ -135,7 +142,7 @@ export function TimelineEvent({ event }: { event: ITimelineEvent }) {
                 alt={event.title}
                 fill
                 className="object-cover"
-                sizes="(max-width: 768px) 100vw, 75vw"
+                sizes="(max-width: 639px) calc(100vw - 32px), (max-width: 799px) calc(75vw - 24px), 576px"
               />
               {/* 透明覆盖层，确保点击事件被正确捕获 */}
               <div

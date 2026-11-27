@@ -1,3 +1,4 @@
+import { streamLocalUpload, uploadContentType, uploadPath } from "@/lib/local-uploads";
 import { NextResponse } from "next/server";
 
 export async function GET(request: Request) {
@@ -9,18 +10,28 @@ export async function GET(request: Request) {
   }
 
   try {
+    if (imageUrl.startsWith("/uploads/")) {
+      const filePath = uploadPath(imageUrl.slice("/uploads/".length).split("/"));
+      const { body, size } = await streamLocalUpload(filePath);
+      return new NextResponse(body, {
+        headers: {
+          "Content-Type": uploadContentType(filePath) || "application/octet-stream",
+          "Content-Length": String(size),
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
     const response = await fetch(imageUrl);
     if (!response.ok) {
       throw new Error(`Failed to fetch image from ${imageUrl}`);
     }
 
-    const buffer = await response.arrayBuffer();
     const headers = {
       "Content-Type": response.headers.get("content-type") || "image/jpeg",
       "Access-Control-Allow-Origin": "*",
     };
 
-    return new NextResponse(buffer, { headers });
+    return new NextResponse(response.body, { headers });
   } catch (error) {
     console.error("Error proxying image:", error);
     return NextResponse.json(

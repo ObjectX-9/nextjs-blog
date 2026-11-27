@@ -1,3 +1,4 @@
+import { readLocalUpload } from "@/lib/local-uploads";
 import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../data";
 import { createApiParams, RequestValidator } from "@/utils/api-helpers";
 
@@ -24,6 +25,15 @@ export const GET = withErrorHandler<[Request], ProxyContentResponse>(async (requ
 
     // 由于经过了 validateRequired 验证，url 不会是 undefined
     const urlString = url as string;
+
+    if (urlString.startsWith("/uploads/")) {
+        try {
+            const buffer = await readLocalUpload(urlString);
+            return successResponse({ content: buffer.toString("utf8"), contentType: "text/plain; charset=utf-8" });
+        } catch {
+            return errorResponse(ApiErrors.BAD_REQUEST("文件不存在或路径无效"));
+        }
+    }
 
     // 验证URL格式
     let urlObj: URL;

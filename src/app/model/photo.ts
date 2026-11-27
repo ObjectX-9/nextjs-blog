@@ -50,6 +50,20 @@ export interface IPhoto {
   updatedAt?: string;
 }
 
+export type PhotoTableItem = Omit<IPhoto, 'imageAnalysis'> & {
+  toneSummary?: Pick<ImageAnalysisResult['toneAnalysis'], 'type' | 'confidence' | 'notation'>;
+};
+
+export interface PhotoTablePage {
+  items: PhotoTableItem[];
+  pagination: { total: number };
+}
+
+export interface PhotoGridPage {
+  items: Omit<IPhoto, 'imageAnalysis'>[];
+  pagination: { total?: number; hasMore: boolean };
+}
+
 const photoSchema = new Schema<IPhoto>(
   {
     src: { type: String, required: true },

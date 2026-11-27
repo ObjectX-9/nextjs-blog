@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 // 解析 User-Agent
 export function parseUserAgent(ua: string): {
     device: 'desktop' | 'mobile' | 'tablet';
@@ -103,17 +105,19 @@ export function getTrafficSource(
     }
 }
 
-// 获取地理位置（简化版，实际可接入 IP 地理位置服务）
-export async function getGeoFromIP(ip: string): Promise<{ country?: string; city?: string }> {
-    // 本地/内网 IP 不查询
-    if (ip === 'unknown' || ip.startsWith('127.') || ip.startsWith('192.168.') || ip.startsWith('10.')) {
-        return { country: 'Local', city: 'Local' };
-    }
+type GeoLocation = { country: string; city: string };
+const pendingGeoLookups = new Map<string, Promise<GeoLocation>>();
+const cachedGeoLookups = new Map<string, { location: GeoLocation; expiresAt: number }>();
+const GEO_CACHE_LIMIT = 256;
+const GEO_CACHE_TTL = 10 * 60_000;
+const GEO_FAILURE_TTL = 30_000;
+const unknownLocation = { country: 'Unknown', city: 'Unknown' };
 
+async function lookupGeo(ip: string): Promise<GeoLocation> {
     try {
-        // 使用免费的 IP 地理位置 API（生产环境建议使用付费服务）
-        const response = await fetch(`http://ip-api.com/json/${ip}?fields=country,city`, {
-            next: { revalidate: 86400 } // 缓存24小时
+        const response = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=country,city`, {
+            next: { revalidate: 86400 },
+            signal: AbortSignal.timeout(2000),
         });
 
         if (response.ok) {
@@ -124,8 +128,45 @@ export async function getGeoFromIP(ip: string): Promise<{ country?: string; city
             };
         }
     } catch (error) {
-        console.error('Geo lookup error:', error);
+        if (!(error instanceof Error && error.name === 'TimeoutError')) {
+            console.error('Geo lookup error:', error);
+        }
     }
 
-    return { country: 'Unknown', city: 'Unknown' };
+    return unknownLocation;
+}
+
+export async function getGeoFromIP(rawIP: string): Promise<GeoLocation> {
+    const ip = rawIP.trim().replace(/^::ffff:(?=\d+\.)/i, '');
+    if (ip === 'unknown' || ip === '::' || ip === '::1'
+        || /^(?:0\.|10\.|127\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip)
+        || (isIP(ip) === 6 && /^(?:fc|fd|fe[89ab])/i.test(ip))) {
+        return { country: 'Local', city: 'Local' };
+    }
+    if (!isIP(ip)) return unknownLocation;
+
+    const cached = cachedGeoLookups.get(ip);
+    if (cached) {
+        cachedGeoLookups.delete(ip);
+        if (cached.expiresAt > Date.now()) {
+            cachedGeoLookups.set(ip, cached);
+            return cached.location;
+        }
+    }
+
+    const pending = pendingGeoLookups.get(ip);
+    if (pending) return pending;
+
+    const lookup = lookupGeo(ip).then((location) => {
+        const hasLocation = location.country !== unknownLocation.country || location.city !== unknownLocation.city;
+        const ttl = hasLocation ? GEO_CACHE_TTL : GEO_FAILURE_TTL;
+        cachedGeoLookups.set(ip, { location, expiresAt: Date.now() + ttl });
+        if (cachedGeoLookups.size > GEO_CACHE_LIMIT) {
+            const oldest = cachedGeoLookups.keys().next().value;
+            if (oldest !== undefined) cachedGeoLookups.delete(oldest);
+        }
+        return location;
+    }).finally(() => pendingGeoLookups.delete(ip));
+    pendingGeoLookups.set(ip, lookup);
+    return lookup;
 }

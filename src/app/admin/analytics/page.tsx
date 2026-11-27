@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
     Card,
     Statistic,
@@ -34,6 +34,7 @@ import {
 } from '@ant-design/icons';
 
 const { Title } = Typography;
+const OVERVIEW_INTERVAL = 120_000;
 
 interface OverviewData {
     pageViews: number;
@@ -59,33 +60,75 @@ interface StatsData {
     browsers: { browser: string; count: number; percentage: number }[];
     countries: { country: string; count: number; percentage: number }[];
     trafficSources: { source: string; count: number; percentage: number }[];
-    realtimeCount: { count: number; visitors: any[] };
 }
+
+interface EventSummary {
+    total: number;
+    topEvents: { eventName: string; eventCategory: string; count: number; uniqueUsers: number }[];
+    eventCategories: { _id: string | null; count: number }[];
+}
+
+type EventSummaryCache = Map<string, { data: EventSummary; timestamp: number }>;
+type FunnelList = { data: { _id: string; name: string; steps: unknown[] }[]; timestamp: number };
 
 export default function AnalyticsPage() {
     const [range, setRange] = useState('7d');
     const [stats, setStats] = useState<StatsData | null>(null);
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState('overview');
+    const [realtimeRevision, setRealtimeRevision] = useState(0);
+    const [funnelList, setFunnelList] = useState<FunnelList | null>(null);
+    const overviewRequest = useRef<AbortController | null>(null);
+    const overviewCache = useRef(new Map<string, { data: StatsData; timestamp: number }>());
+    const eventSummaryCache = useRef<EventSummaryCache>(new Map());
 
-    const fetchStats = useCallback(async () => {
-        setLoading(true);
+    const fetchStats = useCallback(async (showLoading: boolean) => {
+        if (overviewRequest.current) return;
+        const controller = new AbortController();
+        overviewRequest.current = controller;
+        if (showLoading) setLoading(true);
         try {
-            const res = await fetch(`/api/analytics/stats?range=${range}`);
-            const data = await res.json();
-            setStats(data);
+            const res = await fetch(`/api/analytics/stats?range=${range}&view=overview`, { signal: controller.signal });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data: StatsData = await res.json();
+            if (!controller.signal.aborted) {
+                overviewCache.current.set(range, { data, timestamp: Date.now() });
+                setStats(data);
+            }
         } catch (error) {
-            console.error('Failed to fetch stats:', error);
+            if (!controller.signal.aborted) console.error('Failed to fetch stats:', error);
         } finally {
-            setLoading(false);
+            if (overviewRequest.current === controller) {
+                overviewRequest.current = null;
+                setLoading(false);
+            }
         }
     }, [range]);
 
     useEffect(() => {
-        fetchStats();
-        const interval = setInterval(fetchStats, 30000);
-        return () => clearInterval(interval);
-    }, [fetchStats]);
+        if (activeTab !== 'overview') return;
+
+        let active = true;
+        const cached = overviewCache.current.get(range);
+        if (cached) {
+            setStats(cached.data);
+            setLoading(false);
+        }
+        queueMicrotask(() => {
+            if (active && (!cached || Date.now() - cached.timestamp >= OVERVIEW_INTERVAL)) {
+                void fetchStats(!cached);
+            }
+        });
+        const interval = setInterval(() => {
+            if (!document.hidden) void fetchStats(false);
+        }, OVERVIEW_INTERVAL);
+        return () => {
+            active = false;
+            clearInterval(interval);
+            overviewRequest.current?.abort();
+            overviewRequest.current = null;
+        };
+    }, [activeTab, fetchStats, range]);
 
     const formatDuration = (seconds: number) => {
         if (seconds < 60) return `${seconds}秒`;
@@ -123,9 +166,7 @@ export default function AnalyticsPage() {
             <div className="flex justify-between items-center mb-6">
                 <div className="flex items-center gap-4">
                     <Title level={2} style={{ margin: 0 }}>数据分析</Title>
-                    <Tag color="green" icon={<span className="inline-block w-2 h-2 bg-green-500 rounded-full animate-pulse mr-1" />}>
-                        {stats?.realtimeCount.count || 0} 人在线
-                    </Tag>
+                    <RealtimeVisitors revision={realtimeRevision} />
                 </div>
                 <Space>
                     <Select
@@ -139,8 +180,11 @@ export default function AnalyticsPage() {
                         ]}
                     />
                     <Button
-                        icon={<ReloadOutlined spin={loading} />}
-                        onClick={fetchStats}
+                        icon={<ReloadOutlined spin={activeTab === 'overview' && loading} />}
+                        onClick={() => {
+                            if (activeTab === 'overview') void fetchStats(true);
+                            setRealtimeRevision(revision => revision + 1);
+                        }}
                     >
                         刷新
                     </Button>
@@ -154,7 +198,7 @@ export default function AnalyticsPage() {
                 className="mb-6"
             />
 
-            <Spin spinning={loading}>
+            <Spin spinning={activeTab === 'overview' && loading}>
                 {activeTab === 'overview' && stats && (
                     <>
                         {/* 核心指标 */}
@@ -354,10 +398,46 @@ export default function AnalyticsPage() {
                     </>
                 )}
 
-                {activeTab === 'events' && <EventsTab range={range} />}
-                {activeTab === 'funnel' && <FunnelTab range={range} />}
+                {activeTab === 'events' && <EventsTab range={range} cache={eventSummaryCache.current} />}
+                {activeTab === 'funnel' && <FunnelTab range={range} list={funnelList} setList={setFunnelList} />}
             </Spin>
         </div>
+    );
+}
+
+function RealtimeVisitors({ revision }: { revision: number }) {
+    const [onlineVisitors, setOnlineVisitors] = useState(0);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        let requesting = false;
+        const fetchRealtime = async () => {
+            if (controller.signal.aborted || document.hidden || requesting) return;
+            requesting = true;
+            try {
+                const res = await fetch('/api/analytics/stats?view=realtime', { signal: controller.signal });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const { count } = await res.json();
+                if (!controller.signal.aborted) setOnlineVisitors(count);
+            } catch (error) {
+                if (!controller.signal.aborted) console.error('Failed to fetch realtime count:', error);
+            } finally {
+                requesting = false;
+            }
+        };
+
+        queueMicrotask(() => void fetchRealtime());
+        const interval = setInterval(fetchRealtime, 30_000);
+        return () => {
+            clearInterval(interval);
+            controller.abort();
+        };
+    }, [revision]);
+
+    return (
+        <Tag color="green" icon={<span className="inline-block w-2 h-2 bg-green-500 rounded-full animate-pulse mr-1" />}>
+            {onlineVisitors} 人在线
+        </Tag>
     );
 }
 
@@ -403,16 +483,35 @@ function SimpleChart({ data }: { data: DailyStat[] }) {
 }
 
 // 事件 Tab
-function EventsTab({ range }: { range: string }) {
-    const [events, setEvents] = useState<any>(null);
-    const [loading, setLoading] = useState(true);
+function EventsTab({ range, cache }: { range: string; cache: EventSummaryCache }) {
+    const [events, setEvents] = useState<EventSummary | null>(() => cache.get(range)?.data ?? null);
+    const [loading, setLoading] = useState(() => !cache.has(range));
 
     useEffect(() => {
-        fetch(`/api/analytics/events?range=${range}`)
-            .then(res => res.json())
-            .then(setEvents)
-            .finally(() => setLoading(false));
-    }, [range]);
+        const cached = cache.get(range);
+        setEvents(cached?.data ?? null);
+        setLoading(!cached);
+        if (cached && Date.now() - cached.timestamp < OVERVIEW_INTERVAL) return;
+
+        const controller = new AbortController();
+        fetch(`/api/analytics/events?range=${range}&view=summary`, { signal: controller.signal })
+            .then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.json();
+            })
+            .then((data: EventSummary) => {
+                if (controller.signal.aborted) return;
+                cache.set(range, { data, timestamp: Date.now() });
+                setEvents(data);
+            })
+            .catch(error => {
+                if (!controller.signal.aborted) console.error('Failed to fetch events:', error);
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setLoading(false);
+            });
+        return () => controller.abort();
+    }, [range, cache]);
 
     if (loading) return <Spin />;
 
@@ -456,31 +555,62 @@ function EventsTab({ range }: { range: string }) {
 }
 
 // 漏斗 Tab
-function FunnelTab({ range }: { range: string }) {
-    const [funnels, setFunnels] = useState<any[]>([]);
+function FunnelTab({ range, list, setList }: {
+    range: string;
+    list: FunnelList | null;
+    setList: (list: FunnelList | null) => void;
+}) {
+    const funnels = list?.data ?? [];
     const [selectedFunnel, setSelectedFunnel] = useState<string | null>(null);
     const [analysis, setAnalysis] = useState<any>(null);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(!list);
     const [modalOpen, setModalOpen] = useState(false);
+    const [listRevision, setListRevision] = useState(0);
     const [form] = Form.useForm();
 
-    const fetchFunnels = () => {
-        fetch('/api/analytics/funnel')
-            .then(res => res.json())
-            .then(setFunnels)
-            .finally(() => setLoading(false));
-    };
+    useEffect(() => {
+        if (list && Date.now() - list.timestamp < OVERVIEW_INTERVAL) return;
+
+        const controller = new AbortController();
+        const { signal } = controller;
+        queueMicrotask(() => {
+            if (signal.aborted) return;
+            if (!list) setLoading(true);
+            fetch('/api/analytics/funnel', { signal })
+                .then((response) => {
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    return response.json();
+                })
+                .then((data: FunnelList['data']) => {
+                    if (!signal.aborted) setList({ data, timestamp: Date.now() });
+                })
+                .catch((error) => {
+                    if (!signal.aborted) console.error('Failed to load funnels:', error);
+                })
+                .finally(() => {
+                    if (!signal.aborted) setLoading(false);
+                });
+        });
+        return () => controller.abort();
+    }, [list, listRevision, setList]);
 
     useEffect(() => {
-        fetchFunnels();
-    }, []);
+        if (!selectedFunnel) return;
 
-    useEffect(() => {
-        if (selectedFunnel) {
-            fetch(`/api/analytics/funnel?id=${selectedFunnel}&range=${range}`)
-                .then(res => res.json())
-                .then(setAnalysis);
-        }
+        const controller = new AbortController();
+        const { signal } = controller;
+        fetch(`/api/analytics/funnel?id=${selectedFunnel}&range=${range}`, { signal })
+            .then((response) => {
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                return response.json();
+            })
+            .then((data) => {
+                if (!signal.aborted) setAnalysis(data);
+            })
+            .catch((error) => {
+                if (!signal.aborted) console.error('Failed to load funnel analysis:', error);
+            });
+        return () => controller.abort();
     }, [selectedFunnel, range]);
 
     const handleCreate = async () => {
@@ -496,10 +626,11 @@ function FunnelTab({ range }: { range: string }) {
 
         setModalOpen(false);
         form.resetFields();
-        fetchFunnels();
+        setList(null);
+        setListRevision((revision) => revision + 1);
     };
 
-    if (loading) return <Spin />;
+    if (loading && !list) return <Spin />;
 
     return (
         <>
@@ -517,7 +648,7 @@ function FunnelTab({ range }: { range: string }) {
                             <Empty description="暂无漏斗" />
                         ) : (
                             <div className="space-y-2">
-                                {funnels.map((funnel: any) => (
+                                {funnels.map((funnel) => (
                                     <Card
                                         key={funnel._id}
                                         size="small"

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
 import { IServerDemo } from "@/app/model/server-types";
+import { invalidateDemoCategoryCounts } from "./category-counts";
 
 interface DemoInput {
   name: string;
@@ -42,6 +43,7 @@ export async function POST(request: Request) {
       .insertOne(demo);
 
     if (result.acknowledged) {
+      invalidateDemoCategoryCounts();
       return NextResponse.json({
         success: true,
         demo: { ...demo, _id: result.insertedId },
@@ -126,6 +128,7 @@ export async function PUT(request: Request) {
     }
 
     if (result.acknowledged) {
+      if (data.categoryId !== undefined) invalidateDemoCategoryCounts();
       return NextResponse.json({ success: true });
     } else {
       return NextResponse.json(
@@ -166,6 +169,7 @@ export async function DELETE(request: Request) {
       );
     }
 
+    invalidateDemoCategoryCounts();
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json(

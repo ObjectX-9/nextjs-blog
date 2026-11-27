@@ -113,7 +113,7 @@ export const FriendTable = ({
 
   return (
     <div className="mt-6 bg-white rounded-lg shadow">
-      <Table columns={columns} dataSource={friends} pagination={false} />
+      <Table columns={columns} dataSource={friends} rowKey="_id" pagination={{ pageSize: 20 }} />
     </div>
   );
 };

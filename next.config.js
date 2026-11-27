@@ -1,5 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  onDemandEntries: {
+    maxInactiveAge: 180_000,
+    pagesBufferLength: 20,
+  },
+
   // 添加环境变量配置，使构建时可用的变量在客户端也可用
   // 注意：这些变量会在构建时被嵌入到客户端代码中，不应包含敏感信息
   env: {
@@ -89,6 +94,12 @@ const nextConfig = {
             key: "Referrer-Policy",
             value: "origin-when-cross-origin",
           },
+        ],
+      },
+      {
+        // Let Next.js apply immutable caching to fingerprinted build assets.
+        source: "/:path((?!_next/static/).*)",
+        headers: [
           {
             key: "Cache-Control",
             value: "no-store",

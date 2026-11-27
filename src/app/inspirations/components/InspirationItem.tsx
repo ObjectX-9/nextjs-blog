@@ -1,7 +1,6 @@
 import React, { memo } from 'react';
 import { IInspiration } from "@/app/model/inspiration";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ISite } from "@/app/model/site";
 import BilibiliPlayer from "@/components/inspirations/BilibiliPlayer";
 import ImageGallery from "@/components/inspirations/ImageGallery";
 import LinksList from "@/components/inspirations/LinksList";
@@ -10,13 +9,15 @@ import TagsList from "@/components/inspirations/TagsList";
 import ActionButtons from "@/components/inspirations/ActionButtons";
 import { useInspirationView } from "../hooks/useInspirationView";
 import { DouyinVideoPlayer } from "@/components/DouyinVideoPreview";
+import DeferredVideo from "@/components/DeferredVideo";
 
 interface InspirationItemProps {
     inspiration: IInspiration;
     onLike: (id: string) => void;
     onView: (id: string) => void;
     hasLiked: boolean;
-    site: ISite | null;
+    authorName?: string;
+    authorAvatar?: string;
     isMobile: boolean;
 }
 
@@ -25,7 +26,8 @@ export const InspirationItem = memo<InspirationItemProps>(({
     onLike,
     onView,
     hasLiked,
-    site,
+    authorName,
+    authorAvatar,
     isMobile,
 }) => {
     const { handleMouseEnter, handleMouseLeave } = useInspirationView({
@@ -61,14 +63,14 @@ export const InspirationItem = memo<InspirationItemProps>(({
         >
             <div className={contentSpaceClassName}>
                 <Avatar className={avatarClassName}>
-                    <AvatarImage src={site?.author?.avatar} alt={site?.author?.name} />
-                    <AvatarFallback>{(site?.author?.name)?.[0]}</AvatarFallback>
+                    <AvatarImage src={authorAvatar} alt={authorName} />
+                    <AvatarFallback>{authorName?.[0]}</AvatarFallback>
                 </Avatar>
                 <div className={contentWrapperClassName}>
                     <InspirationHeader
                         title={inspiration.title}
                         createdAt={inspiration.createdAt}
-                        site={site}
+                        authorName={authorName}
                         isMobile={isMobile}
                     >
                         <p className={textClassName}>
@@ -91,12 +93,11 @@ export const InspirationItem = memo<InspirationItemProps>(({
                                         <DouyinVideoPlayer key={index} url={video.url} title={video.title} thumbnail={video.thumbnail} />
                                     ) : (
                                         <div key={index} className="relative aspect-video overflow-hidden rounded-lg bg-gray-50 shadow-sm">
-                                            <video
+                                            <DeferredVideo
                                                 src={video.url}
                                                 controls
                                                 className="w-full h-full object-cover"
                                                 poster={video.thumbnail}
-                                                preload="metadata"
                                             />
                                         </div>
                                     )

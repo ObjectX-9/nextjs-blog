@@ -17,28 +17,19 @@ export const POST = withErrorHandler<[Request, { params: { id: string } }], { li
     throw ApiErrors.BAD_REQUEST("Invalid action. Use 'like' or 'view'");
   }
 
-  // 先检查灵感笔记是否存在
-  const inspiration = await inspirationDb.findOne({
-    _id: new ObjectId(inspirationId)
-  });
+  const updateField = action === "like" ? "likes" : "views";
+  const collection = await inspirationDb.getRawCollection();
+  const inspiration = await collection.findOneAndUpdate(
+    { _id: new ObjectId(inspirationId) },
+    { $inc: { [updateField]: 1 } },
+    { returnDocument: "after", projection: { _id: 0, [updateField]: 1 } }
+  );
 
   if (!inspiration) {
     throw ApiErrors.NOT_FOUND("灵感笔记不存在");
   }
 
-  const updateField = action === "like" ? "likes" : "views";
-  const result = await inspirationDb.updateOne(
-    { _id: new ObjectId(inspirationId) },
-    { $inc: { [updateField]: 1 } }
-  );
-
-  if (result.modifiedCount === 0) {
-    throw ApiErrors.INTERNAL_ERROR(`更新${action === "like" ? "点赞" : "浏览"}数失败`);
-  }
-
-  // 返回更新后的计数
-  const newCount = (inspiration[updateField] || 0) + 1;
   return successResponse({
-    [updateField]: newCount,
+    [updateField]: inspiration[updateField],
   }, `更新${action === "like" ? "点赞" : "浏览"}数成功`);
 });

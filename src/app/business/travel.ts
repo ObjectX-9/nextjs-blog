@@ -12,27 +12,13 @@ interface TravelRecordResponse {
 }
 
 class TravelBusiness {
-    async getTravelRecords(params?: { page?: number; limit?: number }): Promise<ITravelRecord[]> {
-        const queryParams = new URLSearchParams();
-        if (params?.page) queryParams.append('page', params.page.toString());
-        if (params?.limit) queryParams.append('limit', params.limit.toString());
-
-        const query = queryParams.toString();
-        const url = query ? `travel?${query}` : 'travel';
-
-        const response = await request.get<TravelRecordResponse>(url);
+    async getTravelRecords(params?: { page?: number; limit?: number }, signal?: AbortSignal): Promise<ITravelRecord[]> {
+        const response = await request.getCached<TravelRecordResponse>('travel', { ...params, view: 'list', fields: 'card' }, { signal });
         return response.data.records;
     }
 
-    async getTravelRecordsWithPagination(params?: { page?: number; limit?: number }): Promise<TravelRecordResponse> {
-        const queryParams = new URLSearchParams();
-        if (params?.page) queryParams.append('page', params.page.toString());
-        if (params?.limit) queryParams.append('limit', params.limit.toString());
-
-        const query = queryParams.toString();
-        const url = query ? `travel?${query}` : 'travel';
-
-        const response = await request.get<TravelRecordResponse>(url);
+    async getTravelRecordsWithPagination(params?: { page?: number; limit?: number }, signal?: AbortSignal): Promise<TravelRecordResponse> {
+        const response = await request.get<TravelRecordResponse>('travel', params, { signal });
         return response.data;
     }
 

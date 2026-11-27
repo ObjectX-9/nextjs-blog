@@ -1,18 +1,20 @@
 import { request } from "@/utils/request";
-import { IBookmark, IBookmarkCategory, BookmarkCountByCategory } from "../model/bookmark";
+import type { BookmarkOverview, IBookmark, IBookmarkCategory, BookmarkCountByCategory } from "../model/bookmark";
 
 interface BookmarkParams {
     categoryId?: string;
 }
+
+const BOOKMARK_OVERVIEW_PARAMS = { sort: 'recent', view: 'overview' };
 
 class BookmarksBusiness {
     /**
      * 获取收藏夹列表
      * @param params 查询参数，可按分类过滤
      */
-    async getBookmarks(params?: BookmarkParams): Promise<IBookmark[]> {
+    async getBookmarks(params?: BookmarkParams, signal?: AbortSignal): Promise<IBookmark[]> {
         const queryString = params?.categoryId ? `?categoryId=${params.categoryId}` : '';
-        const response = await request.get<{ bookmarks: IBookmark[] }>(`bookmarks${queryString}`);
+        const response = await request.getCached<{ bookmarks: IBookmark[] }>(`bookmarks${queryString}`, undefined, { signal });
         return response.data.bookmarks;
     }
 
@@ -82,19 +84,11 @@ class BookmarksBusiness {
     /**
      * 搜索收藏夹
      */
-    async searchBookmarks(keyword: string): Promise<IBookmark[]> {
-        const allBookmarks = await this.getBookmarks();
+    async searchBookmarks(keyword: string, signal?: AbortSignal): Promise<IBookmark[]> {
+        if (!keyword.trim()) return this.getBookmarks();
 
-        if (!keyword.trim()) {
-            return allBookmarks;
-        }
-
-        const lowerKeyword = keyword.toLowerCase();
-        return allBookmarks.filter(bookmark =>
-            bookmark.title.toLowerCase().includes(lowerKeyword) ||
-            bookmark.description.toLowerCase().includes(lowerKeyword) ||
-            bookmark.url.toLowerCase().includes(lowerKeyword)
-        );
+        const response = await request.getCached<{ bookmarks: IBookmark[] }>('bookmarks', { q: keyword }, { signal });
+        return response.data.bookmarks;
     }
 
     /**
@@ -108,9 +102,22 @@ class BookmarksBusiness {
     /**
      * 获取收藏夹分类统计
      */
-    async getBookmarkCategoryStats(): Promise<BookmarkCountByCategory[]> {
-        const response = await request.get<BookmarkCountByCategory[]>('bookmarks/categories/stats');
+    async getBookmarkCategoryStats(sort?: 'recent', signal?: AbortSignal): Promise<BookmarkCountByCategory[]> {
+        const response = await request.getCached<BookmarkCountByCategory[]>('bookmarks/categories/stats', { sort }, { signal });
         return response.data;
+    }
+
+    async getBookmarkOverview(signal?: AbortSignal): Promise<BookmarkOverview> {
+        const response = await request.getCached<BookmarkOverview>('bookmarks/categories/stats', BOOKMARK_OVERVIEW_PARAMS, { signal });
+        return response.data;
+    }
+
+    peekBookmarkOverview(categoriesOnly: boolean): BookmarkOverview | undefined {
+        if (categoriesOnly) {
+            const cached = request.peekCached<BookmarkCountByCategory[]>('bookmarks/categories/stats', { sort: 'recent' });
+            return cached ? { categories: cached.data, bookmarks: null } : undefined;
+        }
+        return request.peekCached<BookmarkOverview>('bookmarks/categories/stats', BOOKMARK_OVERVIEW_PARAMS)?.data;
     }
 
     /**

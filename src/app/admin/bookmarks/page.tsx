@@ -68,7 +68,6 @@ const createCategoryColumns = (handleDeleteCategory: (id: string) => void) => [
 ];
 
 const createBookmarkColumns = (
-  categories: IBookmarkCategory[],
   startEditingBookmark: (
     categoryId: string,
     bookmarkId: string,
@@ -104,16 +103,12 @@ const createBookmarkColumns = (
     {
       title: "操作",
       key: "action",
-      render: (_: unknown, record: IBookmark & { categoryName: string }) => {
-        const category = categories.find((c) =>
-          c.bookmarks.some((b) => b._id?.toString() === record._id?.toString())
-        );
-        return (
+      render: (_: unknown, record: IBookmark & { categoryName: string }) => (
           <Space>
             <Button
               onClick={() =>
                 startEditingBookmark(
-                  category?._id?.toString() || "",
+                  record.categoryId,
                   record._id?.toString() || "",
                   record
                 )
@@ -130,8 +125,7 @@ const createBookmarkColumns = (
               删除
             </Button>
           </Space>
-        );
-      },
+      ),
     },
   ];
 
@@ -178,13 +172,13 @@ export default function BookmarksManagementPage() {
     try {
       const data = await bookmarksBusiness.getBookmarkCategories();
       setCategories(data);
-      if (data.length > 0 && !selectedCategoryId) {
-        setSelectedCategoryId(data[0]._id!.toString());
-      }
+      setSelectedCategoryId(current => (
+        data.some(category => category._id === current) ? current : data[0]?._id || ""
+      ));
     } catch (error) {
       handleApiError(error, messageApi, "获取分类失败");
     }
-  }, [messageApi, selectedCategoryId]);
+  }, [messageApi]);
 
   useEffect(() => {
     fetchCategories();
@@ -280,11 +274,10 @@ export default function BookmarksManagementPage() {
   const bookmarkColumns = useMemo(
     () =>
       createBookmarkColumns(
-        categories,
         startEditingBookmark,
         handleDeleteBookmark
       ),
-    [categories, startEditingBookmark, handleDeleteBookmark]
+    [startEditingBookmark, handleDeleteBookmark]
   );
 
   const handleAddCategory = async () => {

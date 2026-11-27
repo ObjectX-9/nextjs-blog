@@ -1,4 +1,4 @@
-import { Article, ArticleDocument, ArticleStatus, PaginatedArticles } from "@/app/model/article";
+import { Article, ArticleDocument, ArticleStatus, ArticleTitle, PaginatedArticleList, PaginatedArticles } from "@/app/model/article";
 import {
   ApiErrors,
   successResponse,
@@ -9,6 +9,9 @@ import { UpdateFilter } from "mongodb";
 import { articleDb } from "@/utils/db-instances";
 import { verifyAdmin } from "@/utils/auth";
 import { createDbHelper, IdHelper } from "@/utils/db-helpers";
+import { getNonAlgorithmExerciseFilter } from "./algorithm-exercise-filter";
+import { ARTICLE_CATEGORY_SORT, ARTICLE_LIST_PROJECTION } from "./list-options";
+import { invalidatePublishedCategoryCounts } from "./category-counts";
 
 const articleCategoryDb = createDbHelper("articleCategories");
 
@@ -25,11 +28,11 @@ export const POST = withErrorHandler(async (request: Request) => {
   // 如果没有提供 order，获取当前最大 order 并加 1
   let order = article.order;
   if (order === undefined) {
-    const lastArticle = await articleDb.find(
+    const lastArticle = await articleDb.findOne(
       { categoryId: article.categoryId },
-      { sort: { order: -1 }, limit: 1 }
+      { sort: { order: -1 }, projection: { _id: 0, order: 1 } }
     );
-    order = (lastArticle[0]?.order || 0) + 1;
+    order = (lastArticle?.order || 0) + 1;
   }
 
   const articleToInsert: Omit<Article, '_id'> = {
@@ -42,6 +45,7 @@ export const POST = withErrorHandler(async (request: Request) => {
   };
 
   const result = await articleDb.insertOne(articleToInsert);
+  if (articleToInsert.status === ArticleStatus.PUBLISHED) invalidatePublishedCategoryCounts();
 
   return successResponse({
     _id: result._id,
@@ -52,7 +56,7 @@ export const POST = withErrorHandler(async (request: Request) => {
 /**
  * 获取文章列表或单篇文章
  */
-export const GET = withErrorHandler<[Request], Article | PaginatedArticles>(async (request: Request) => {
+export const GET = withErrorHandler<[Request], Article | PaginatedArticles | PaginatedArticleList<ArticleTitle>>(async (request: Request) => {
   const params = createApiParams(request);
   // 获取参数
   const id = params.getObjectId("id");
@@ -60,6 +64,8 @@ export const GET = withErrorHandler<[Request], Article | PaginatedArticles>(asyn
   const categoryId = params.getString("categoryId");
   const search = params.getString("search");
   const sortBy = params.getString("sortBy") || 'latest';
+  const view = params.getString("view");
+  const listOnly = view === 'list' || view === 'titles';
   const { page, limit } = params.getPagination();
 
   // 验证是否为管理员
@@ -74,7 +80,9 @@ export const GET = withErrorHandler<[Request], Article | PaginatedArticles>(asyn
 
     // 检查文章所属分类是否为管理员专用
     if (article.categoryId && !isAdmin) {
-      const category = await articleCategoryDb.findById(article.categoryId);
+      const category = await articleCategoryDb.findOne(
+        { _id: article.categoryId }, { projection: { _id: 0, isAdminOnly: 1 } },
+      );
       if (category?.isAdminOnly) {
         throw ApiErrors.ARTICLE_NOT_FOUND(); // 返回找不到文章，而不是权限错误
       }
@@ -83,72 +91,37 @@ export const GET = withErrorHandler<[Request], Article | PaginatedArticles>(asyn
     return successResponse<Article>(article, '获取文章成功');
   }
 
-  // 否则获取文章列表
-  const query: any = {};
-  if (status) {
-    query.status = status as ArticleStatus;
+  const [selectedCategory, publicCategories, exerciseFilter] = await Promise.all([
+    !isAdmin && categoryId
+      ? articleCategoryDb.findOne({ _id: categoryId }, { projection: { _id: 0, isAdminOnly: 1 } })
+      : undefined,
+    !isAdmin && !categoryId
+      ? articleCategoryDb.find({ isAdminOnly: { $ne: true } }, { projection: { _id: 1 } })
+      : undefined,
+    view === 'list' && status === ArticleStatus.PUBLISHED ? getNonAlgorithmExerciseFilter() : undefined,
+  ]);
+
+  if (selectedCategory?.isAdminOnly || publicCategories?.length === 0) {
+    return successResponse<PaginatedArticles>({
+      items: [],
+      pagination: { page: 1, limit, total: 0, totalPages: 0, hasMore: false },
+    }, '获取文章列表成功');
   }
+
+  const query: any = { ...exerciseFilter };
+  if (status) query.status = status as ArticleStatus;
   if (categoryId) {
-    // 如果指定了分类ID，需要检查该分类是否为管理员专用
-    if (!isAdmin) {
-      const category = await articleCategoryDb.findById(categoryId);
-      if (category?.isAdminOnly) {
-        // 如果非管理员尝试访问管理员专用分类，返回空列表
-        return successResponse<PaginatedArticles>({
-          items: [],
-          pagination: {
-            page: 1,
-            limit: limit,
-            total: 0,
-            totalPages: 0,
-            hasMore: false
-          }
-        }, '获取文章列表成功');
-      }
-    }
-    query.categoryId = categoryId as string;
+    query.categoryId = categoryId;
+  } else if (publicCategories) {
+    query.categoryId = { $in: publicCategories.map((category) => category._id?.toString()) };
   }
-  if (search) {
-    query.title = { $regex: search, $options: 'i' };
-  }
-
-  // 如果没有指定分类且不是管理员，需要额外过滤掉管理员专用分类的文章
-  if (!categoryId && !isAdmin) {
-    // 获取所有非管理员专用的分类ID
-    const publicCategories = await articleCategoryDb.find({
-      $or: [
-        { isAdminOnly: { $ne: true } },
-        { isAdminOnly: { $exists: false } }
-      ]
-    });
-    const publicCategoryIds = publicCategories.map(cat => cat._id?.toString());
-
-    if (publicCategoryIds.length > 0) {
-      query.categoryId = { $in: publicCategoryIds };
-    } else {
-      // 如果没有公共分类，返回空列表
-      return successResponse<PaginatedArticles>({
-        items: [],
-        pagination: {
-          page: 1,
-          limit: limit,
-          total: 0,
-          totalPages: 0,
-          hasMore: false
-        }
-      }, '获取文章列表成功');
-    }
-  }
+  if (search) query.title = { $regex: search, $options: 'i' };
 
   // 根据排序类型设置排序规则
   let sortOptions: any;
   if (sortBy === 'order') {
     // 按 order 字段排序，主要用于分类内的自定义排序
-    sortOptions = {
-      order: 1,
-      createdAt: -1,
-      _id: -1
-    };
+    sortOptions = ARTICLE_CATEGORY_SORT;
   } else {
     // 默认按最新时间排序，主要用于首页展示
     sortOptions = {
@@ -157,10 +130,32 @@ export const GET = withErrorHandler<[Request], Article | PaginatedArticles>(asyn
     };
   }
 
+  if (listOnly) {
+    const skip = (page - 1) * limit;
+    if (!Number.isSafeInteger(skip) || page < 1 || limit < 1 || limit >= 2_147_483_647) {
+      throw ApiErrors.BAD_REQUEST('分页参数无效');
+    }
+
+    const items = await articleDb.find(query, {
+      projection: view === 'titles'
+        ? { _id: 1, title: 1 }
+        : ARTICLE_LIST_PROJECTION,
+      sort: sortOptions,
+      skip,
+      limit: limit + 1,
+    });
+
+    return successResponse<PaginatedArticleList<ArticleTitle>>({
+      items: items.slice(0, limit),
+      pagination: { page, limit, hasMore: items.length > limit },
+    }, '获取文章列表成功');
+  }
+
   const paginatedData = await articleDb.paginate(query, {
     page,
     limit,
-    sort: sortOptions
+    sort: sortOptions,
+    projection: view === 'table' ? { _id: 1, title: 1, categoryId: 1, status: 1, order: 1, updatedAt: 1 } : undefined,
   });
 
   return successResponse<PaginatedArticles>(paginatedData, '获取文章列表成功');
@@ -193,6 +188,9 @@ export const PUT = withErrorHandler(async (request: Request) => {
   if (result.matchedCount === 0) {
     throw ApiErrors.ARTICLE_NOT_FOUND();
   }
+  if (articleToUpdate.categoryId !== undefined || articleToUpdate.status !== undefined) {
+    invalidatePublishedCategoryCounts();
+  }
 
   return successResponse<Article>({
     _id: id,
@@ -210,6 +208,7 @@ export const DELETE = withErrorHandler(async (request: Request) => {
   if (result.deletedCount === 0) {
     throw ApiErrors.ARTICLE_NOT_FOUND();
   }
+  invalidatePublishedCategoryCounts();
 
   return successResponse(null, '文章删除成功');
 });

@@ -6,6 +6,7 @@ import {
 } from "@/app/api/data";
 import { articleDb, articleCategoryDb, IArticleCategory } from "@/utils/db-instances";
 import { verifyAdmin } from "@/utils/auth";
+import { invalidateAlgorithmExerciseCategoryIds } from "../algorithm-exercise-filter";
 
 // 获取所有文章分类
 export const GET = withErrorHandler(async (request: Request) => {
@@ -90,6 +91,7 @@ export const POST = withErrorHandler<[Request], IArticleCategory>(async (request
   };
 
   const result = await articleCategoryDb.insertOne(categoryToInsert);
+  invalidateAlgorithmExerciseCategoryIds();
 
   return successResponse<IArticleCategory>(result, '创建分类成功');
 });
@@ -132,6 +134,7 @@ export const PUT = withErrorHandler<[Request], IArticleCategory>(async (request:
   if (result.matchedCount === 0) {
     throw ApiErrors.NOT_FOUND('分类不存在');
   }
+  if (category.name !== name) invalidateAlgorithmExerciseCategoryIds();
 
   return successResponse<IArticleCategory>({
     ...category,
@@ -167,6 +170,7 @@ export const DELETE = withErrorHandler<[Request], null>(async (request: Request)
   if (result.deletedCount === 0) {
     throw ApiErrors.INTERNAL_ERROR('删除分类失败');
   }
+  invalidateAlgorithmExerciseCategoryIds();
 
   return successResponse<null>(null, '删除分类成功');
 });

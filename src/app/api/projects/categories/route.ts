@@ -2,12 +2,17 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
 import { ProjectCategory, ProjectCategoryDB } from "@/app/model/project";
+import { PRODUCTS_CATEGORY_NAME } from "@/app/projects/public-data";
+
+// A stable ID makes initialization safe when multiple admin tabs create the category.
+const productsCategoryId = new ObjectId(Buffer.from("selfproducts"));
 
 // Create a new category
 export async function POST(request: Request) {
   try {
     const data = await request.json() as ProjectCategory;
     const db = await getDb();
+    const categories = db.collection<ProjectCategoryDB>("projectCategories");
 
     const category: Omit<ProjectCategoryDB, "_id"> = {
       name: data.name,
@@ -17,9 +22,20 @@ export async function POST(request: Request) {
       updatedAt: new Date(),
     };
 
-    const result = await db
-      .collection<ProjectCategoryDB>("projectCategories")
-      .insertOne(category as ProjectCategoryDB);
+    if (data.name?.trim() === PRODUCTS_CATEGORY_NAME) {
+      const existing = await categories.findOne({ name: /^\s*自研产品\s*$/ });
+      if (existing) return NextResponse.json({ success: true, category: existing });
+
+      await categories.updateOne(
+        { _id: productsCategoryId },
+        { $setOnInsert: { ...category, name: PRODUCTS_CATEGORY_NAME } },
+        { upsert: true }
+      );
+      const productsCategory = await categories.findOne({ _id: productsCategoryId });
+      return NextResponse.json({ success: true, category: productsCategory });
+    }
+
+    const result = await categories.insertOne(category as ProjectCategoryDB);
 
     if (result.acknowledged) {
       return NextResponse.json({

@@ -2,65 +2,29 @@ import {
   successResponse,
   withErrorHandler,
 } from "@/app/api/data";
-import { ArticleCountByCategory, ArticleStatus } from "@/app/model/article";
+import { ARTICLE_CATEGORY_LIMIT, ArticleStatus } from "@/app/model/article";
+import type { ArticleCountByCategory, ArticleOverview } from "@/app/model/article";
 import { createDbHelper } from "@/utils/db-helpers";
+import { articleDb } from "@/utils/db-instances";
 import { verifyAdmin } from "@/utils/auth";
+import { excludeAlgorithmExercises, getAlgorithmExerciseCategoryIds } from "../../algorithm-exercise-filter";
+import { getPublishedCategoryCounts } from "../../category-counts";
+import { ARTICLE_CATEGORY_SORT, ARTICLE_LIST_PROJECTION } from "../../list-options";
 
 const articleCategoryDb = createDbHelper<ArticleCountByCategory>("articleCategories");
 
 // 获取分类文章统计
-export const GET = withErrorHandler<[], ArticleCountByCategory[]>(async () => {
+export const GET = withErrorHandler<[Request], ArticleCountByCategory[] | ArticleOverview>(async (request) => {
+  const params = new URL(request.url).searchParams;
+  const includeArticles = params.get('view') === 'overview';
+  const requestedCategoryId = params.get('category');
 
-  // 验证是否为管理员
-  const isAdmin = await verifyAdmin();
-
-  // 构建基础过滤条件
-  const baseMatch: any = {};
-
-  // 如果不是管理员，则过滤掉被标记为管理员专属的分类
-  if (!isAdmin) {
-    baseMatch.$or = [
-      { isAdminOnly: { $ne: true } },
-      { isAdminOnly: { $exists: false } }
-    ];
-  }
-
-  // 使用聚合查询获取分类统计
+  // 分类信息和文章计数分别查询，由文章集合一次性按分类分组。
   const pipeline = [
-    // 如果有过滤条件，先过滤分类
-    ...(Object.keys(baseMatch).length > 0 ? [{ $match: baseMatch }] : []),
-    {
-      $lookup: {
-        from: "articles",
-        let: { categoryId: { $toString: "$_id" } },
-        pipeline: [
-          {
-            $match: {
-              $expr: {
-                $and: [
-                  { $eq: ["$categoryId", "$$categoryId"] },
-                  { $eq: ["$status", ArticleStatus.PUBLISHED] }
-                ]
-              }
-            }
-          },
-          {
-            $count: "count"
-          }
-        ],
-        as: "articleCount"
-      }
-    },
     {
       $project: {
         categoryId: { $toString: "$_id" },
         categoryName: "$name",
-        count: {
-          $ifNull: [
-            { $arrayElemAt: ["$articleCount.count", 0] },
-            0
-          ]
-        },
         order: { $ifNull: ["$order", 0] },
         status: { $ifNull: ["$status", "in_progress"] },
         createdAt: { $ifNull: ["$createdAt", ""] },
@@ -75,7 +39,35 @@ export const GET = withErrorHandler<[], ArticleCountByCategory[]>(async () => {
     }
   ];
 
-  const stats = await articleCategoryDb.aggregate<ArticleCountByCategory>(pipeline);
+  const categoriesRequest = verifyAdmin().then((isAdmin) =>
+    articleCategoryDb.aggregate<Omit<ArticleCountByCategory, 'count'>>(
+      isAdmin ? pipeline : [{ $match: { isAdminOnly: { $ne: true } } }, ...pipeline],
+    ),
+  );
+  const exerciseCategoryIdsRequest = getAlgorithmExerciseCategoryIds();
+  const [categories, counts, articles] = await Promise.all([
+    categoriesRequest,
+    exerciseCategoryIdsRequest.then(getPublishedCategoryCounts),
+    includeArticles ? Promise.all([categoriesRequest, exerciseCategoryIdsRequest]).then(([visibleCategories, exerciseIds]) => {
+      const category = visibleCategories.find(({ categoryId }) => categoryId === requestedCategoryId) ?? visibleCategories[0];
+      if (!category) return [];
 
-  return successResponse<ArticleCountByCategory[]>(stats, '获取分类统计成功');
+      return articleDb.find({
+        ...excludeAlgorithmExercises(exerciseIds),
+        status: ArticleStatus.PUBLISHED,
+        categoryId: category.categoryId,
+      }, {
+        projection: ARTICLE_LIST_PROJECTION,
+        sort: ARTICLE_CATEGORY_SORT,
+        limit: ARTICLE_CATEGORY_LIMIT,
+      }).catch(() => null);
+    }) : null,
+  ]);
+  const countsByCategory = new Map(counts.map(({ _id, count }) => [_id, count]));
+  const stats = categories.map(category => ({
+    ...category,
+    count: countsByCategory.get(category.categoryId) ?? 0,
+  }));
+
+  return successResponse(includeArticles ? { categories: stats, articles } : stats, '获取分类统计成功');
 }); 

@@ -2,23 +2,44 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
 import { IDemo, IDemoCategory, IDemoCategoryDB } from "@/app/model/demo";
+import type { IServerDemo } from "@/app/model/server-types";
+import { getDemoCategoryCounts } from "../category-counts";
 
 // 获取所有 demo 分类及其关联的 demos
 export async function GET(request: Request) {
   try {
     const db = await getDb();
+    const view = new URL(request.url).searchParams.get('view');
+    if (view === 'counts' || view === 'overview') {
+      const categoriesRequest = db.collection<IDemoCategoryDB>('demoCategories')
+        .find({}, { projection: { demos: 0 } }).toArray();
+      const demoCollection = db.collection<IServerDemo>('demos');
+      const [categories, counts, initialDemos] = await Promise.all([
+        categoriesRequest,
+        getDemoCategoryCounts(),
+        view === 'overview' ? categoriesRequest.then(async ([first]) => {
+          const categoryId = first?._id;
+          if (!categoryId) return null;
+          return demoCollection.find({ categoryId }).sort({ createdAt: -1 }).toArray()
+            .then(items => ({ categoryId: categoryId.toString(), items }))
+            .catch(() => null);
+        }) : null,
+      ]);
+      const countsByCategory = new Map(counts.map(({ _id, count }) => [_id, count]));
+      return NextResponse.json({
+        success: true,
+        categories: categories.map(category => ({
+          ...category,
+          count: countsByCategory.get(category._id.toString()) ?? 0,
+        })),
+        ...(view === 'overview' ? { initialDemos } : {}),
+      });
+    }
     
-    // 获取所有分类
-    const categories = await db
-      .collection<IDemoCategoryDB>("demoCategories")
-      .find()
-      .toArray();
-
-    // 获取所有 demos
-    const demos = await db
-      .collection<IDemo>("demos")
-      .find()
-      .toArray();
+    const [categories, demos] = await Promise.all([
+      db.collection<IDemoCategoryDB>("demoCategories").find().toArray(),
+      db.collection<IDemo>("demos").find().toArray(),
+    ]);
 
     // 按分类ID对demos进行分组
     const demosByCategory = demos.reduce((acc, demo) => {

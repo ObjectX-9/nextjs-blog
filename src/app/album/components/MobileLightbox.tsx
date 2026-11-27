@@ -1,93 +1,124 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
-import { IPhoto } from '@/app/model/photo';
-import PhotoInfo from './PhotoInfo';
+import { ChevronLeft, ChevronRight, Info, X } from 'lucide-react';
+import type { CustomLightboxProps } from './CustomLightbox';
+import { usePreviewThumbnail } from './usePreviewThumbnail';
+import PhotoCanvas from './PhotoCanvas';
 
-interface MobileLightboxProps {
-    photos: IPhoto[];
-    currentIndex: number;
-    isOpen: boolean;
-    onClose: () => void;
-    onIndexChange: (index: number) => void;
-}
+const PhotoInfo = dynamic(() => import('./PhotoInfo'), {
+    loading: () => <p role="status" className="p-4 text-sm text-white/80">正在加载照片信息…</p>,
+});
 
-const MobileLightbox: React.FC<MobileLightboxProps> = ({
+const controlClass = 'grid h-11 w-11 shrink-0 place-items-center rounded-md text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white disabled:opacity-30';
+
+export default function MobileLightbox({
     photos,
+    total,
     currentIndex,
+    photoGridRef,
+    thumbnailSrc,
     isOpen,
     onClose,
     onIndexChange,
-}) => {
+    onNextPage,
+    moreStatus,
+    onRetryMore,
+}: CustomLightboxProps) {
     const [showInfo, setShowInfo] = useState(false);
+    const { thumbnailsRef, fallbackSrc, selectPhoto } = usePreviewThumbnail(photos, currentIndex, onIndexChange, onNextPage, photoGridRef, thumbnailSrc);
     const currentPhoto = photos[currentIndex];
+    const thumbnailStart = Math.max(0, Math.min(currentIndex - 2, photos.length - 5));
 
     if (!isOpen || !currentPhoto) return null;
 
+    const step = (offset: number) => selectPhoto(currentIndex + offset);
+
     return (
-        <div className="fixed inset-0 z-[10000] bg-black flex flex-col">
-            {/* 顶部栏 */}
-            <div className="flex items-center justify-between px-4 py-3 bg-black text-white">
-                <button className="p-2" onClick={onClose} aria-label="关闭">
-                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
+        <div className="fixed inset-0 flex flex-col bg-neutral-950 text-white">
+            <header className="flex items-center gap-3 border-b border-white/10 px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+                <button type="button" className={controlClass} onClick={onClose} aria-label="关闭预览">
+                    <X size={22} aria-hidden="true" />
                 </button>
-                <div className="flex-1 text-center text-base font-bold truncate">{currentPhoto.title}</div>
-                <button className="p-2" onClick={() => setShowInfo(true)} aria-label="信息">
-                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
+                <div className="min-w-0 flex-1 text-center">
+                    <p className="truncate text-sm font-medium">{currentPhoto.title || '照片预览'}</p>
+                    {currentPhoto.location && <p className="truncate text-xs text-white/70">{currentPhoto.location}</p>}
+                </div>
+                <button
+                    type="button"
+                    className={`${controlClass} ${showInfo ? 'bg-white/10' : ''}`}
+                    onClick={() => setShowInfo((visible) => !visible)}
+                    aria-label="照片信息"
+                    aria-expanded={showInfo}
+                >
+                    <Info size={21} aria-hidden="true" />
                 </button>
-            </div>
-            {/* 大图区域 */}
-            <div className="flex-1 flex items-center justify-center bg-black">
-                <Image
-                    src={currentPhoto.src}
-                    alt={currentPhoto.title || ''}
-                    width={currentPhoto.width}
-                    height={currentPhoto.height}
-                    className="max-w-full max-h-[60vh] object-contain"
-                    priority
-                    draggable={false}
-                />
-            </div>
-            {/* 缩略图条 */}
-            <div className="w-full flex gap-2 px-2 py-2 overflow-x-auto bg-black">
-                {photos.map((photo, idx) => (
-                    <button
-                        key={photo._id || idx}
-                        className={`flex-shrink-0 w-14 h-14 rounded overflow-hidden border-2 ${idx === currentIndex ? 'border-white' : 'border-transparent opacity-60'}`}
-                        onClick={() => onIndexChange(idx)}
-                    >
-                        <Image
-                            src={photo.src}
-                            alt={photo.title || ''}
-                            width={56}
-                            height={56}
-                            className="w-full h-full object-cover"
-                        />
-                    </button>
-                ))}
-            </div>
-            {/* 信息面板弹窗 */}
+            </header>
+
             {showInfo && (
-                <div className="fixed inset-0 z-[11000] w-screen h-screen bg-black/90 flex flex-col">
-                    {/* 顶部条美化 */}
-                    <div className="absolute top-0 left-0 w-full h-12 bg-black/70 backdrop-blur flex items-center justify-between px-2">
-                        <span className="text-base font-bold text-white flex-1 text-center">照片信息</span>
-                        <button className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-white/10 text-white absolute right-2 top-1.5" onClick={() => setShowInfo(false)} aria-label="关闭信息面板">
-                            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        </button>
-                    </div>
-                    <div className="flex-1 overflow-y-auto w-full h-full pt-12">
-                        <PhotoInfo photo={currentPhoto} variant="sidebar" className="h-full w-full" />
-                    </div>
+                <div className="min-h-0 flex-1">
+                    <PhotoInfo photo={currentPhoto} variant="sidebar" />
                 </div>
             )}
+            <div className={showInfo ? 'hidden' : 'relative flex min-h-0 flex-1 flex-col'}>
+                <div className="flex min-h-0 flex-1 px-2 py-2">
+                    <PhotoCanvas
+                        key={`${currentIndex}-${currentPhoto.src}`}
+                        photo={currentPhoto}
+                        thumbnailSrc={fallbackSrc}
+                        onSwipe={step}
+                    />
+                </div>
+
+                {moreStatus === 'loading' && (
+                    <p role="status" className="pointer-events-none absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-md bg-black/75 px-3 py-2 text-center text-xs text-white">
+                        正在加载更多照片…
+                    </p>
+                )}
+                {moreStatus === 'error' && (
+                    <div className="absolute left-1/2 top-2 z-10 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-md bg-black/75 px-3 text-xs">
+                        <p role="alert">更多照片加载失败。</p>
+                        <button type="button" onClick={onRetryMore} className="min-h-11 rounded-md px-2 underline hover:bg-white/10">
+                            重试加载
+                        </button>
+                    </div>
+                )}
+
+                {(total > 1 || moreStatus) && (
+                    <footer className="shrink-0 border-t border-white/10 bg-neutral-900/60 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
+                        <div className="mx-auto flex max-w-sm items-center justify-between">
+                            <button type="button" className={controlClass} onClick={() => step(-1)} disabled={currentIndex === 0} aria-label="上一张">
+                                <ChevronLeft size={22} aria-hidden="true" />
+                            </button>
+                            <p className="text-xs tabular-nums text-white/80" aria-live="polite">
+                                {currentIndex + 1} / {total}
+                            </p>
+                            <button type="button" className={controlClass} onClick={() => step(1)} disabled={currentIndex === photos.length - 1 && !moreStatus} aria-label="下一张">
+                                <ChevronRight size={22} aria-hidden="true" />
+                            </button>
+                        </div>
+                        <div ref={thumbnailsRef} className="flex justify-center gap-1.5">
+                            {photos.slice(thumbnailStart, thumbnailStart + 5).map((photo, offset) => {
+                                const index = thumbnailStart + offset;
+                                const selected = index === currentIndex;
+                                return (
+                                    <button
+                                        key={photo._id || index}
+                                        type="button"
+                                        data-photo-index={index}
+                                        aria-current={selected}
+                                        aria-label={photo.title || `第 ${index + 1} 张照片`}
+                                        className={`relative h-11 w-11 overflow-hidden rounded-md border-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${selected ? 'border-white' : 'border-transparent opacity-65 hover:opacity-100'}`}
+                                        onClick={() => selectPhoto(index)}
+                                    >
+                                        <Image src={photo.src} alt="" fill sizes="44px" fetchPriority="low" className="object-cover" />
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </footer>
+                )}
+            </div>
         </div>
     );
-};
-
-export default MobileLightbox; 
+}

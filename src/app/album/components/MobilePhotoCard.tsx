@@ -1,94 +1,58 @@
-import React from 'react';
+import { memo } from 'react';
 import Image from 'next/image';
-import { IPhoto } from '@/app/model/photo';
+import type { IPhoto } from '@/app/model/photo';
 
-interface MobilePhotoCardProps {
+interface PhotoCardProps {
     photo: IPhoto;
-    onClick: () => void;
+    index: number;
+    eager: boolean;
 }
 
-const MobilePhotoCard: React.FC<MobilePhotoCardProps> = ({ photo, onClick }) => {
-    const handleClick = () => {
-        console.log('移动端照片被点击:', photo.title);
-        onClick();
-    };
+const thumbnailSizes = [
+    '(max-width: 639px) calc(50vw - 16px)',
+    '(max-width: 767px) calc(50vw - 28px)',
+    '(max-width: 1023px) calc(33.33vw - 24px)',
+    '(max-width: 1199px) calc(33.33vw - 112px)',
+    '(max-width: 1279px) calc(25vw - 87px)',
+    '(max-width: 1599px) calc(25vw - 99px)',
+    '(max-width: 2039px) calc(20vw - 81px)',
+    '327px',
+].join(', ');
 
-    // 格式化拍摄参数
-    const formatShootingParams = () => {
-        if (!photo.exif) return null;
-
-        const params: string[] = [];
-        if (photo.exif.FocalLength) params.push(photo.exif.FocalLength);
-        if (photo.exif.Aperture) params.push(`f/${photo.exif.Aperture}`);
-        if (photo.exif.ShutterSpeed) params.push(photo.exif.ShutterSpeed);
-        if (photo.exif.ISO) params.push(`ISO${photo.exif.ISO}`);
-
-        return params.length > 0 ? params.join(' · ') : null;
-    };
-
-    const shootingParams = formatShootingParams();
+function PhotoCard({ photo, index, eager }: PhotoCardProps) {
+    const hasDimensions = photo.width > 0 && photo.height > 0;
+    const width = hasDimensions ? photo.width : 4;
+    const height = hasDimensions ? photo.height : 3;
+    const caption = photo.title || photo.location;
 
     return (
-        <div
-            className="relative bg-white rounded-xl shadow-sm overflow-hidden mb-4 cursor-pointer transition-transform hover:scale-[1.02] active:scale-[0.98]"
-            onClick={handleClick}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleClick();
-                }
-            }}
-            aria-label={`查看照片: ${photo.title}`}
+        <button
+            type="button"
+            data-photo-index={index}
+            aria-label={`查看照片：${caption || `第 ${index + 1} 张`}`}
+            className={`group relative mb-2 block w-full overflow-hidden rounded-xl bg-stone-100 text-left last:mb-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-800 md:mb-3 ${hasDimensions ? '[content-visibility:auto]' : ''}`}
+            style={hasDimensions ? { aspectRatio: `${width} / ${height}` } : undefined}
         >
-            <div className="relative pb-[66.67%]">
-                <Image
-                    src={photo.src}
-                    alt={photo.title || ""}
-                    fill
-                    className="object-cover"
-                    sizes="(max-width: 768px) 100vw, 50vw"
-                    priority={false}
-                    placeholder="blur"
-                    blurDataURL="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAAIAAoDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAv/xAAhEAACAQMDBQAAAAAAAAAAAAABAgMABAUGIWGRkbHB0f/EABUBAQEAAAAAAAAAAAAAAAAAAAMF/8QAGhEAAgIDAAAAAAAAAAAAAAAAAAECEgMRkf/aAAwDAQACEQMRAD8AltJagyeH0AthI5xdrLcNM91BF5pX2HaH9bcfaSXWGaRmknyJckliyjqTzSlT54b6bk+h0R//2Q=="
-                />
-
-                {/* 照片信息覆盖层 */}
-                <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-4">
-                    {photo.title && (
-                        <h3 className="text-white font-medium text-sm mb-2">{photo.title}</h3>
+            <Image
+                src={photo.src}
+                alt=""
+                width={width}
+                height={height}
+                sizes={thumbnailSizes}
+                priority={index === 0}
+                loading={eager ? 'eager' : undefined}
+                className={`block w-full motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.025] ${hasDimensions ? 'absolute inset-0 h-full object-contain' : 'h-auto'}`}
+            />
+            {caption && (
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2.5 pb-2 pt-5 text-white motion-safe:transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-visible:opacity-100 lg:[@media(hover:none)]:opacity-100">
+                    <span className="block truncate text-xs font-medium sm:text-sm">{caption}</span>
+                    {photo.title && photo.location && (
+                        <span className="hidden truncate pt-0.5 text-xs text-white/90 sm:block">{photo.location}</span>
                     )}
-
-                    <div className="space-y-1">
-                        {photo.location && (
-                            <div className="flex items-center gap-1 text-white/90 text-xs">
-                                <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-                                    <path fillRule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clipRule="evenodd" />
-                                </svg>
-                                {photo.location}
-                            </div>
-                        )}
-
-                        {photo.exif?.Make && photo.exif?.Model && (
-                            <div className="flex items-center gap-1 text-white/90 text-xs">
-                                <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-                                    <path fillRule="evenodd" d="M4 5a2 2 0 00-2 2v6a2 2 0 002 2h12a2 2 0 002-2V7a2 2 0 00-2-2h-1.586l-.707-.707A1 1 0 0013 4H7a1 1 0 00-.707.293L5.586 5H4zm6 9a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" />
-                                </svg>
-                                {photo.exif.Make} {photo.exif.Model}
-                            </div>
-                        )}
-
-                        {shootingParams && (
-                            <div className="text-white/80 text-xs font-mono bg-black/20 px-2 py-1 rounded inline-block">
-                                {shootingParams}
-                            </div>
-                        )}
-                    </div>
-                </div>
-            </div>
-        </div>
+                </span>
+            )}
+        </button>
     );
-};
+}
 
-export default React.memo(MobilePhotoCard); 
+export default memo(PhotoCard);

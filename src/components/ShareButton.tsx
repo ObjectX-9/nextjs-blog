@@ -3,7 +3,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Share2, Link, Check, X } from 'lucide-react';
-import QRCode from 'qrcode';
 
 interface ShareButtonProps {
     title: string;
@@ -28,6 +27,7 @@ export default function ShareButton({ title, description = '', url }: ShareButto
 
     // 点击外部关闭菜单
     useEffect(() => {
+        if (!isOpen) return;
         const handleClickOutside = (event: MouseEvent) => {
             if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
                 setIsOpen(false);
@@ -35,7 +35,7 @@ export default function ShareButton({ title, description = '', url }: ShareButto
         };
         document.addEventListener('mousedown', handleClickOutside);
         return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, []);
+    }, [isOpen]);
 
     // 使用原生分享 API（移动端调起 App）
     const handleNativeShare = async () => {
@@ -60,6 +60,7 @@ export default function ShareButton({ title, description = '', url }: ShareButto
             // 同时复制链接
             await navigator.clipboard.writeText(shareUrl);
 
+            const { default: QRCode } = await import('qrcode');
             const qrUrl = await QRCode.toDataURL(shareUrl, {
                 width: 200,
                 margin: 2,

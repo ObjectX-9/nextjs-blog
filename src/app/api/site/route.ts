@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { getDb } from "@/lib/mongodb";
 import { ISite } from "@/app/model/site";
 import { IEducation } from "@/app/model/education";
+
+export const dynamic = "force-dynamic";
 
 // Get site information
 export async function GET() {
@@ -66,6 +69,7 @@ export async function GET() {
 
       const result = await collection.insertOne(defaultSite);
       if (result.acknowledged) {
+        revalidateTag("site-metadata");
         return NextResponse.json(
           { success: true, site: defaultSite },
           { headers }
@@ -86,23 +90,23 @@ export async function GET() {
 // 增加访问量和点赞
 export async function PATCH(request: Request) {
   try {
-    const { type } = await request.json();
+    const { type, view } = await request.json();
 
     const db = await getDb();
     const collection = db.collection<ISite>("sites");
 
-    const site = await collection.findOne();
+    const countField = type === "like" ? "likeCount" : type === "visit" ? "visitCount" : null;
+    const site = countField
+      ? await collection.findOneAndUpdate({}, [{
+          $set: { [countField]: { $add: [{ $ifNull: [`$${countField}`, 0] }, 1] } },
+        }], {
+          returnDocument: "after",
+          ...(view === "counts" && { projection: { _id: 0, [countField]: 1 } }),
+        })
+      : await collection.findOne();
     if (!site) {
       return NextResponse.json({ error: "Site not found" }, { status: 404 });
     }
-
-    if (type === "like") {
-      site.likeCount += 1;
-    } else if (type === "visit") {
-      site.visitCount += 1;
-    }
-
-    await collection.updateOne({ _id: site._id }, { $set: site });
 
     return NextResponse.json({ success: true, site });
   } catch (error) {
@@ -207,19 +211,9 @@ export async function POST(request: Request) {
       if (currentSite) {
         // 如果存在，则更新
         console.log("Updating existing site...");
-        const filter = currentSite._id ? { _id: currentSite._id } : {};
-        const updateResult = await collection.updateOne(filter, {
-          $set: updatedSiteData,
-        });
-
-        console.log("Update result:", updateResult);
-
-        if (!updateResult.acknowledged) {
-          throw new Error("更新站点信息失败");
-        }
-
-        // 获取更新后的文档
-        result = await collection.findOne(filter);
+        const { _id: existingId, ...fields } = updatedSiteData;
+        const filter = existingId ? { _id: existingId } : {};
+        result = await collection.findOneAndUpdate(filter, { $set: fields }, { returnDocument: "after" });
         console.log("Updated site data:", result);
       } else {
         // 如果不存在，则创建新文档
@@ -239,6 +233,7 @@ export async function POST(request: Request) {
         throw new Error("获取更新后的站点信息失败");
       }
 
+      revalidateTag("site-metadata");
       return NextResponse.json({
         success: true,
         site: result,

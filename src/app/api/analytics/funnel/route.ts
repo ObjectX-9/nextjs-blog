@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { ObjectId } from 'mongodb';
+import { ObjectId, type Db } from 'mongodb';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,65 +102,50 @@ export async function DELETE(request: NextRequest) {
     }
 }
 
-async function analyzeFunnel(db: any, funnel: any, startDate: Date) {
-    const steps = funnel.steps;
-    const results: any[] = [];
+interface FunnelStep {
+    name: string;
+    eventName: string;
+    eventCategory?: string;
+    properties?: Record<string, unknown>;
+}
 
-    let previousVisitors: Set<string> | null = null;
+async function analyzeFunnel(db: Db, funnel: any, startDate: Date) {
+    const steps: FunnelStep[] = funnel.steps;
+    const results: { name: string; eventName: string; count: number; conversionRate: number; overallRate: number }[] = [];
+    const events = db.collection('analytics_events');
+    const batchSize = 4;
+    let previousVisitors: Set<unknown> | null = null;
 
-    for (let i = 0; i < steps.length; i++) {
-        const step = steps[i];
-
-        // 构建查询条件
-        const matchFilter: any = {
-            timestamp: { $gte: startDate },
-            eventName: step.eventName,
-        };
-
-        if (step.eventCategory) {
-            matchFilter.eventCategory = step.eventCategory;
-        }
-
-        if (step.properties) {
-            for (const [key, value] of Object.entries(step.properties)) {
-                matchFilter[`properties.${key}`] = value;
+    for (let offset = 0; offset < steps.length; offset += batchSize) {
+        const batch = steps.slice(offset, offset + batchSize);
+        const visitorsByStep = await Promise.all(batch.map((step) => {
+            const filter: Record<string, unknown> = {
+                timestamp: { $gte: startDate },
+                eventName: step.eventName,
+            };
+            if (step.eventCategory) filter.eventCategory = step.eventCategory;
+            for (const [key, value] of Object.entries(step.properties ?? {})) {
+                filter[`properties.${key}`] = value;
             }
+            return events.distinct('visitorId', filter);
+        }));
+
+        for (const [index, step] of batch.entries()) {
+            const visitors = visitorsByStep[index];
+            const preceding: Set<unknown> | null = previousVisitors;
+            previousVisitors = new Set(preceding ? visitors.filter((visitor) => preceding.has(visitor)) : visitors);
+            const count = previousVisitors.size;
+            const firstStepCount = results[0]?.count || count;
+            const prevStepCount = results.at(-1)?.count || count;
+
+            results.push({
+                name: step.name,
+                eventName: step.eventName,
+                count,
+                conversionRate: offset === 0 && index === 0 ? 100 : Math.round((count / prevStepCount) * 100),
+                overallRate: Math.round((count / firstStepCount) * 100),
+            });
         }
-
-        // 获取完成该步骤的访客
-        const visitors = await db.collection('analytics_events').distinct(
-            'visitorId',
-            matchFilter
-        );
-
-        const visitorSet = new Set<string>(visitors as string[]);
-
-        // 如果不是第一步，只计算同时完成了上一步的访客
-        let count: number;
-        if (previousVisitors === null) {
-            count = visitorSet.size;
-        } else {
-            const visitorArray = Array.from(visitorSet);
-            count = visitorArray.filter(v => previousVisitors!.has(v)).length;
-            // 更新为交集
-            const intersection = new Set<string>(visitorArray.filter(v => previousVisitors!.has(v)));
-            previousVisitors = intersection;
-        }
-
-        if (previousVisitors === null) {
-            previousVisitors = visitorSet;
-        }
-
-        const firstStepCount = results[0]?.count || count;
-        const prevStepCount = results[i - 1]?.count || count;
-
-        results.push({
-            name: step.name,
-            eventName: step.eventName,
-            count,
-            conversionRate: i === 0 ? 100 : Math.round((count / prevStepCount) * 100),
-            overallRate: Math.round((count / firstStepCount) * 100),
-        });
     }
 
     const totalConversionRate = results.length > 0

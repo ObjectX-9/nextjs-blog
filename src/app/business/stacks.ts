@@ -2,8 +2,12 @@ import { request } from "@/utils/request";
 import { IStack } from "../model/stack";
 
 class StacksBusiness {
-    async getStacks(): Promise<IStack[]> {
-        const response = await request.get<{ stacks: IStack[] }>('stacks');
+    peekStacks(): IStack[] | undefined {
+        return request.peekCached<{ stacks: IStack[] }>('stacks')?.data.stacks;
+    }
+
+    async getStacks(signal?: AbortSignal): Promise<IStack[]> {
+        const response = await request.getCached<{ stacks: IStack[] }>('stacks', undefined, { signal });
         return response.data.stacks;
     }
 

@@ -12,18 +12,23 @@ export default function Travel() {
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
         const fetchTravelRecords = async () => {
             try {
-                const records = await travelBusiness.getTravelRecords();
-                setTravelRecords(records);
+                const records = await travelBusiness.getTravelRecords(undefined, signal);
+                if (!signal.aborted) setTravelRecords(records);
             } catch (err) {
-                setError(err instanceof Error ? err.message : '获取旅行记录失败');
+                if (!signal.aborted) setError(err instanceof Error ? err.message : '获取旅行记录失败');
             } finally {
-                setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         };
 
-        fetchTravelRecords();
+        queueMicrotask(() => {
+            if (!signal.aborted) void fetchTravelRecords();
+        });
+        return () => controller.abort();
     }, []);
 
     // Group records by year-month

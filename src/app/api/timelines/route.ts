@@ -25,14 +25,21 @@ export const GET = withErrorHandler<[Request], TimelineResponse>(async (request:
   // 构建查询条件：非管理员只能看到非私有的时间线事件
   const filter = isAdmin ? {} : { $or: [{ isAdminOnly: { $ne: true } }, { isAdminOnly: { $exists: false } }] };
 
-  const [events, total] = await Promise.all([
-    timelineDb.find(filter, {
-      sort: { year: -1, month: -1, day: -1 },
+  const listOnly = apiParams.getString("view") === "list";
+  const items = timelineDb.find(filter, {
+      sort: { year: -1, month: -1, day: -1, _id: -1 },
       skip: (page - 1) * limit,
-      limit
-    }),
-    timelineDb.countDocuments(filter)
-  ]);
+      limit,
+      projection: listOnly && apiParams.getString("fields") === "timeline" ? {
+        year: 1, month: 1, day: 1, title: 1, description: 1, location: 1,
+        ossPath: 1, tweetUrl: 1, imageUrl: 1, links: 1, isAdminOnly: 1,
+      } : undefined,
+  });
+  if (listOnly) {
+      return successResponse({ events: await items });
+  }
+
+  const [events, total] = await Promise.all([items, timelineDb.countDocuments(filter)]);
 
   const response: TimelineResponse = {
     events,

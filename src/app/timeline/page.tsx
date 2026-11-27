@@ -11,18 +11,23 @@ export default function Timeline() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     const fetchTimelineEvents = async () => {
       try {
-        const events = await timelinesBusiness.getTimelineEvents();
-        setTimelineEvents(events);
+        const events = await timelinesBusiness.getTimelineEvents(undefined, signal);
+        if (!signal.aborted) setTimelineEvents(events);
       } catch (err) {
-        setError(err instanceof Error ? err.message : '获取时间线事件失败');
+        if (!signal.aborted) setError(err instanceof Error ? err.message : '获取时间线事件失败');
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     };
 
-    fetchTimelineEvents();
+    queueMicrotask(() => {
+      if (!signal.aborted) void fetchTimelineEvents();
+    });
+    return () => controller.abort();
   }, []);
 
   // Group events by year

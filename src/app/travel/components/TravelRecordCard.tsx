@@ -2,6 +2,7 @@ import Image from "next/image";
 import { ITravelRecord } from "@/app/model/travel";
 import { useState } from "react";
 import { DouyinVideoPlayer } from "@/components/DouyinVideoPreview";
+import DeferredVideo from "@/components/DeferredVideo";
 
 interface TravelRecordCardProps {
     record: ITravelRecord;
@@ -127,7 +128,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                                     width={800}
                                     height={600}
                                     className="w-full h-auto object-contain hover:scale-105 transition-transform duration-300 max-h-[60vh]"
-                                    sizes="(max-width: 768px) 100vw, 800px"
+                                    sizes="(max-width: 801px) calc(100vw - 130px), 672px"
                                     style={{ objectFit: 'contain' }}
                                 />
                             </div>
@@ -145,7 +146,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                                             alt={image.caption || record.title}
                                             fill
                                             className="object-cover hover:scale-105 transition-transform duration-300"
-                                            sizes="(max-width: 768px) 50vw, 400px"
+                                            sizes="(max-width: 927px) calc(50vw - 71px), (min-width: 1024px) and (max-width: 1167px) calc(50vw - 191px), 393px"
                                         />
                                     </div>
                                 ))}
@@ -164,7 +165,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                                             alt={image.caption || record.title}
                                             fill
                                             className="object-cover hover:scale-105 transition-transform duration-300"
-                                            sizes="(max-width: 768px) 50vw, 200px"
+                                            sizes="(max-width: 767px) calc(50vw - 69px), (max-width: 927px) calc(33.33vw - 49px), (min-width: 1024px) and (max-width: 1167px) calc(33.33vw - 129px), 261px"
                                         />
                                         {/* Show +N overlay for excess images */}
                                         {index === 5 && record.images && record.images.length > 6 && (
@@ -193,16 +194,14 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                                     <DouyinVideoPlayer key={index} url={video.url} title={video.title} thumbnail={video.thumbnail} />
                                 ) : (
                                     <div key={index} className="relative aspect-video overflow-hidden rounded-lg bg-gray-50 shadow-sm">
-                                        <video
+                                        <DeferredVideo
                                             src={video.url}
                                             controls
                                             className="w-full h-full object-cover"
                                             poster={video.thumbnail}
-                                            preload="metadata"
                                         >
-                                            <source src={video.url} />
                                             您的浏览器不支持视频播放
-                                        </video>
+                                        </DeferredVideo>
                                         {video.title && (
                                             <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/50 to-transparent p-2">
                                                 <p className="text-white text-sm font-medium">{video.title}</p>

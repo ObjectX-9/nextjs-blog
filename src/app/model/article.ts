@@ -86,8 +86,19 @@ export interface ArticleCountByCategory {
   isAdminOnly?: boolean;
 }
 
-export interface PaginatedArticles {
-  items: Article[];
+export type ArticleListItem = Pick<Article, '_id' | 'title' | 'createdAt' | 'likes' | 'views' | 'categoryId' | 'summary'>;
+export type ArticleTitle = Pick<Article, '_id' | 'title'>;
+export const ARTICLE_CATEGORY_LIMIT = 100;
+
+export interface ArticleOverview {
+  categories: ArticleCountByCategory[];
+  articles: ArticleListItem[] | null;
+}
+
+export type ArticleTableItem = Pick<Article, '_id' | 'title' | 'categoryId' | 'status' | 'order' | 'updatedAt'>;
+
+export interface PaginatedArticles<T = Article> {
+  items: T[];
   pagination: {
     page: number;
     limit: number;
@@ -95,6 +106,11 @@ export interface PaginatedArticles {
     totalPages: number;
     hasMore: boolean;
   };
+}
+
+export interface PaginatedArticleList<T = ArticleListItem> {
+  items: T[];
+  pagination: Pick<PaginatedArticles['pagination'], 'page' | 'limit' | 'hasMore'>;
 }
 
 export type ArticleDocument = Article & FrontendDocument;

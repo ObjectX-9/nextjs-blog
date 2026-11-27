@@ -2,7 +2,7 @@
 
 import { ISocialLink } from "@/app/model/social-link";
 import { IWorkExperience } from "@/app/model/work-experience";
-import { Article, ArticleStatus } from "@/app/model/article";
+import type { ArticleListItem } from "@/app/model/article";
 import HomeHeader from "@/components/HomePage/HomeHeader";
 import AuthorIntro from "@/components/HomePage/AuthorIntro";
 import { ListSection } from "@/components/HomePage/ListSection";
@@ -14,13 +14,13 @@ import { WebRunInfo } from '@/components/HomePage/WebRunInfo'
 import { WebControlInfo } from '@/components/HomePage/WebControlInfo'
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { calculateDuration } from "@/utils/time";
-import { useEffect, useState, useRef } from "react";
-import Loading from "@/app/Loading";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { articlesService } from "@/app/business/articles";
-import { message } from "antd";
+import { showMessage } from "@/components/showMessage";
 import { socialLinkBusiness } from "@/app/business/social-link";
 import { workExperienceBusiness } from "@/app/business/work-experience";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import { trackEvent } from "@/lib/analytics";
 
 interface HomePageClientProps {
@@ -30,48 +30,53 @@ interface HomePageClientProps {
 export default function HomePageClient({ }: HomePageClientProps) {
   const [socialLinks, setSocialLinks] = useState<ISocialLink[]>([]);
   const [workExperiences, setWorkExperiences] = useState<IWorkExperience[]>([]);
-  const [articles, setArticles] = useState<Article[]>([]);
-  const [basicDataLoading, setBasicDataLoading] = useState(true);
+  const [articles, setArticles] = useState<ArticleListItem[]>([]);
+  const [initialArticlesLoading, setInitialArticlesLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(1);
+  const articleRequest = useRef<AbortController | null>(null);
+  const { ref: articleListRef, nearViewport: articlesNearViewport } = useNearViewport<HTMLDivElement>();
 
-  const fetchSocialLinks = async () => {
+  const fetchSocialLinks = async (signal: AbortSignal) => {
     try {
-      const socialLinks = await socialLinkBusiness.getSocialLinks();
-      setSocialLinks(socialLinks);
+      const socialLinks = await socialLinkBusiness.getSharedSocialLinks();
+      if (!signal.aborted) setSocialLinks(socialLinks);
     } catch (error) {
-      message.error('获取社交链接失败:' + error);
+      if (!signal.aborted) showMessage("error", '获取社交链接失败:' + error);
     }
   }
 
-  const fetchWorkExperiences = async () => {
+  const fetchWorkExperiences = async (signal: AbortSignal) => {
     try {
-      const workExperiences = await workExperienceBusiness.getWorkExperiences();
-      setWorkExperiences(workExperiences);
+      const workExperiences = await workExperienceBusiness.getWorkExperiences(signal);
+      if (!signal.aborted) setWorkExperiences(workExperiences);
     } catch (error) {
-      message.error('获取工作经历失败:' + error);
+      if (!signal.aborted) showMessage("error", '获取工作经历失败:' + error);
     }
   }
 
-  const fetchArticles = async (pageNum: number = 1, isLoadMore: boolean = false) => {
+  const fetchArticles = useCallback(async (pageNum = 1, isLoadMore = false) => {
+    if (articleRequest.current) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    articleRequest.current = controller;
     if (isLoadMore) {
+      setLoadMoreFailed(false);
       setIsLoadingMore(true);
     }
 
     try {
-      const response = await articlesService.getArticles({
-        page: pageNum,
-        limit: 20,
-        status: ArticleStatus.PUBLISHED,
-        sortBy: 'latest'
-      });
+      const response = await articlesService.getPublishedArticleList({ page: pageNum, limit: 20 }, signal);
+      if (signal.aborted) return;
 
       if (isLoadMore) {
         // 追加新数据，但要去重
         setArticles(prev => {
           const existingIds = new Set(prev?.map(article => article._id));
-          const newArticles = (response.items as Article[])?.filter(
+          const newArticles = response.items.filter(
             article => !existingIds?.has(article._id)
           );
           return [...prev, ...newArticles];
@@ -81,58 +86,57 @@ export default function HomePageClient({ }: HomePageClientProps) {
         setArticles(response.items);
       }
 
-      // 使用API返回的分页信息
-      if (response.pagination) {
-        setHasMore(response.pagination.hasMore);
-        setPage(response.pagination.page);
-      } else {
-        // 兼容旧的逻辑
-        setHasMore(response.items.length === 20);
-      }
-      setIsLoadingMore(false);
+      setHasMore(response.pagination.hasMore);
+      setPage(response.pagination.page);
     } catch (error) {
-      console.error('获取文章失败:', error);
-      setIsLoadingMore(false);
+      if (!signal.aborted) {
+        if (isLoadMore) setLoadMoreFailed(true);
+        console.error('获取文章失败:', error);
+      }
+    } finally {
+      if (articleRequest.current === controller) articleRequest.current = null;
+      if (!signal.aborted) {
+        if (isLoadMore) setIsLoadingMore(false);
+        else setInitialArticlesLoading(false);
+      }
     }
-  }
+  }, []);
 
   // 加载更多文章
-  const loadMoreArticles = () => {
+  const loadMoreArticles = useCallback(() => {
     if (!isLoadingMore && hasMore) {
-      const nextPage = page + 1;
-      setPage(nextPage);
-      fetchArticles(nextPage, true);
+      void fetchArticles(page + 1, true);
     }
-  }
+  }, [fetchArticles, hasMore, isLoadingMore, page]);
 
   // 使用 useInfiniteScroll hook
-  const scrollContainerRef = useInfiniteScroll({
-    hasMore,
-    isLoadingMore,
+  const { scrollContainerRef, scrollEndRef } = useInfiniteScroll({
+    hasMore: hasMore && !loadMoreFailed,
+    isLoadingMore: initialArticlesLoading || isLoadingMore,
     loadMore: loadMoreArticles,
     threshold: 100,
     debounceMs: 150,
   });
 
   useEffect(() => {
-    const fetchInitialData = async () => {
-      try {
-        setBasicDataLoading(true);
-        // 并行获取基础数据，文章单独处理分页
-        await Promise.all([
-          fetchSocialLinks(),
-          fetchWorkExperiences(),
-          fetchArticles(1, false) // 初始加载第一页文章
-        ]);
-      } catch (error) {
-        message.error('获取数据失败:' + error);
-      } finally {
-        setBasicDataLoading(false);
-      }
-    };
-
-    fetchInitialData();
+    const controller = new AbortController();
+    const { signal } = controller;
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      void fetchSocialLinks(signal);
+      void fetchWorkExperiences(signal);
+    });
+    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!articlesNearViewport) return;
+    void fetchArticles();
+    return () => {
+      articleRequest.current?.abort();
+      articleRequest.current = null;
+    };
+  }, [articlesNearViewport, fetchArticles]);
 
   // 埋点：首页加载完成（单独 useEffect 避免重复）
   useEffect(() => {
@@ -144,13 +148,6 @@ export default function HomePageClient({ }: HomePageClientProps) {
   }, []);
 
 
-
-  // 显示基础数据loading状态
-  if (basicDataLoading) {
-    return (
-      <Loading />
-    );
-  }
 
   return (
     <main
@@ -188,18 +185,26 @@ export default function HomePageClient({ }: HomePageClientProps) {
       </div>
 
       <ListSection
+        containerRef={articleListRef}
         title="📚 技术文章"
         titleLink="/articles"
         items={articles}
       />
 
       {/* 加载更多指示器 */}
-      {isLoadingMore && (
+      {(initialArticlesLoading || isLoadingMore) && (
         <div className="w-full max-w-3xl my-0 mx-auto mt-4 mb-8 flex justify-center">
           <div className="flex items-center space-x-2 text-gray-500">
             <LoadingSpinner className="w-5 h-5" />
-            <span>加载更多文章中...</span>
+            <span>{initialArticlesLoading ? '加载文章中...' : '加载更多文章中...'}</span>
           </div>
+        </div>
+      )}
+
+      {loadMoreFailed && (
+        <div className="mt-4 flex items-center justify-center gap-3 text-sm text-gray-600">
+          <p role="alert">更多文章加载失败。</p>
+          <button type="button" className="min-h-11 px-2 underline" onClick={loadMoreArticles}>重试</button>
         </div>
       )}
 
@@ -211,6 +216,7 @@ export default function HomePageClient({ }: HomePageClientProps) {
           </div>
         </div>
       )}
+      <div ref={scrollEndRef} aria-hidden="true" className="h-px shrink-0" />
     </main>
   );
 } 

@@ -1,0 +1,151 @@
+"use client";
+
+import { useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { ArrowLeft, ChevronRight, Download, FileText, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import CopyPromptButton from "@/components/CopyPromptButton";
+
+const coverSizes = "(min-width: 1280px) calc(50vw - 317px), (min-width: 1024px) calc(100vw - 562px), calc(100vw - 34px)";
+
+export interface CatalogCategory {
+  id: string;
+  name: string;
+  items: {
+    id: string;
+    title: string;
+    description: string;
+    href: string;
+    imageUrl?: string;
+    downloadUrl?: string;
+    promptText?: string;
+    optimizeCover?: boolean;
+  }[];
+}
+
+interface ResourceCatalogProps {
+  title: string;
+  description: string;
+  allLabel: string;
+  searchPlaceholder: string;
+  categories: CatalogCategory[];
+}
+
+export default function ResourceCatalog({ title, description, allLabel, searchPlaceholder, categories: resourceCategories }: ResourceCatalogProps) {
+  const [categoryId, setCategoryId] = useState("all");
+  const [showMobileList, setShowMobileList] = useState(false);
+  const [query, setQuery] = useState("");
+  const categories = [
+    { id: "all", name: allLabel, items: resourceCategories.flatMap(({ items }) => items) },
+    ...resourceCategories,
+  ];
+  const category = categories.find(({ id }) => id === categoryId) ?? categories[0];
+  const searchTerm = query.trim().toLowerCase();
+  const items = searchTerm
+    ? category.items.filter(({ title, description }) =>
+        title.toLowerCase().includes(searchTerm) || description.toLowerCase().includes(searchTerm)
+      )
+    : category.items;
+
+  const selectCategory = (id: string) => {
+    setCategoryId(id);
+    setQuery("");
+    setShowMobileList(true);
+  };
+
+  return (
+    <main className="flex h-screen min-w-0 flex-1 bg-white">
+      <aside className={`${showMobileList ? "hidden lg:block" : "block"} custom-scrollbar-thin w-full shrink-0 overflow-y-auto p-4 pb-24 lg:w-64 lg:border-r lg:border-gray-200 lg:pb-4`}>
+        <h1 className="mb-1 text-2xl font-bold lg:text-lg">{title}</h1>
+        <p className="mb-6 text-sm text-gray-600">{description}</p>
+        <nav aria-label="内容分类" className="space-y-2">
+          <h2 className="mb-2 text-sm font-medium text-gray-600">分类</h2>
+          {categories.map(({ id, name, items }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={id === categoryId}
+              onClick={() => selectCategory(id)}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg border border-gray-200 p-3 text-left lg:border-transparent lg:p-2 ${
+                id === categoryId ? "lg:bg-black lg:text-white" : "hover:bg-gray-100"
+              }`}
+            >
+              <span className="font-medium">{name}</span>
+              <span className="shrink-0 text-sm opacity-70">{items.length} 个</span>
+            </button>
+          ))}
+        </nav>
+      </aside>
+
+      <section className={`${showMobileList ? "block" : "hidden lg:block"} custom-scrollbar-thin min-w-0 flex-1 overflow-y-auto p-4 pb-24 lg:p-8`} aria-labelledby="resource-catalog-heading">
+        <button type="button" onClick={() => setShowMobileList(false)} className="mb-4 inline-flex items-center gap-2 py-2 text-sm text-gray-600 lg:hidden">
+          <ArrowLeft size={16} aria-hidden="true" />
+          返回分类
+        </button>
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <h2 id="resource-catalog-heading" className="text-2xl font-bold">{category.name}</h2>
+          <label className="relative block w-full sm:max-w-xs">
+            <span className="sr-only">搜索当前分类</span>
+            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={searchPlaceholder}
+              className="w-full rounded-lg border border-gray-300 py-2 pl-9 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-600"
+            />
+          </label>
+        </div>
+
+        {items.length ? (
+          <div className="grid gap-4 xl:grid-cols-2 xl:gap-6">
+            {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, optimizeCover }) => (
+              <article key={id} className="flex flex-col overflow-hidden rounded-lg border border-gray-200 transition-shadow hover:shadow-lg">
+                <Link href={href} className="block flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2">
+                  <div className="relative grid aspect-video place-items-center border-b border-gray-200 bg-gray-100">
+                    {imageUrl ? (
+                      <Image
+                        src={imageUrl}
+                        alt=""
+                        fill
+                        unoptimized={!optimizeCover}
+                        sizes={coverSizes}
+                        className="object-cover"
+                      />
+                    ) : <FileText size={36} aria-hidden="true" className="text-gray-400" />}
+                  </div>
+                  <div className="p-4">
+                    <div className="mb-2 flex items-start gap-2">
+                      <FileText size={16} aria-hidden="true" className="mt-1 shrink-0 text-gray-500" />
+                      <h3 className="flex-1 break-words font-medium">{title}</h3>
+                      <ChevronRight size={16} aria-hidden="true" className="mt-1 shrink-0 text-gray-500" />
+                    </div>
+                    <p className="break-words text-sm text-gray-600">{description}</p>
+                  </div>
+                </Link>
+                {(promptText || downloadUrl) && (
+                  <div className="flex flex-wrap justify-end gap-2 px-4 pb-4">
+                    {promptText && <CopyPromptButton text={promptText} />}
+                    {downloadUrl && (
+                      <Button asChild variant="outline" size="sm" className="gap-2">
+                        <a href={downloadUrl} download aria-label={`下载 ${title} ZIP`}>
+                          <Download size={16} aria-hidden="true" />
+                          下载 ZIP
+                        </a>
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p role="status" className="rounded-lg border border-gray-200 px-4 py-10 text-center text-sm text-gray-600">
+            {searchTerm ? "没有找到匹配的内容" : "这个分类暂时没有内容"}
+          </p>
+        )}
+      </section>
+    </main>
+  );
+}

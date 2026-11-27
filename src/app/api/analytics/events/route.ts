@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
         const range = searchParams.get('range') || '7d';
         const eventName = searchParams.get('eventName');
         const eventCategory = searchParams.get('category');
+        const summaryOnly = searchParams.get('view') === 'summary';
 
         const db = await getDb();
 
@@ -27,11 +28,11 @@ export async function GET(request: NextRequest) {
         if (eventCategory) matchFilter.eventCategory = eventCategory;
 
         // 获取事件统计
-        const [eventSummary, eventsByDay, topEvents, eventCategories] = await Promise.all([
-            // 事件总数
-            db.collection('analytics_events').countDocuments(matchFilter),
+        const [filteredTotal, eventsByDay, topEvents, eventCategories] = await Promise.all([
+            // 未指定筛选时复用分类统计，省去单独的计数查询。
+            eventName || eventCategory ? db.collection('analytics_events').countDocuments(matchFilter) : undefined,
             // 按天统计
-            db.collection('analytics_events').aggregate([
+            summaryOnly ? undefined : db.collection('analytics_events').aggregate([
                 { $match: matchFilter },
                 {
                     $group: {
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest) {
                 { $limit: 20 }
             ]).toArray(),
             // 事件分类统计
-            db.collection('analytics_events').aggregate([
+            db.collection('analytics_events').aggregate<{ _id: string | null; count: number }>([
                 { $match: { timestamp: { $gte: start } } },
                 {
                     $group: {
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
         ]);
 
         return NextResponse.json({
-            total: eventSummary,
+            total: filteredTotal ?? eventCategories.reduce((total, category) => total + category.count, 0),
             eventsByDay,
             topEvents,
             eventCategories,

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useNearViewport } from '@/hooks/useNearViewport';
 
 interface BilibiliVideoProps {
   bvid: string;
@@ -16,19 +17,25 @@ export const BilibiliPlayer: React.FC<BilibiliVideoProps> = ({
   title,
   isMobile = false
 }) => {
+  const { ref, nearViewport } = useNearViewport<HTMLDivElement>();
+
   return (
     <div className="w-full max-w-full sm:max-w-5xl mx-auto mb-4">
-      <div className={`relative w-full aspect-video ${isMobile ? '' : 'min-h-[240px] sm:min-h-[480px]'}`}>
-        <iframe
-          src={`//player.bilibili.com/player.html?bvid=${bvid}&page=${page}&autoplay=0&quality=80`}
-          scrolling="no"
-          style={{ border: "none" }}
-          frameBorder="no"
-          allowFullScreen={true}
-          sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full rounded-lg shadow-lg"
-        />
+      <div ref={ref} className={`relative w-full aspect-video ${isMobile ? '' : 'min-h-[240px] sm:min-h-[480px]'}`}>
+        {nearViewport && (
+          <iframe
+            src={`//player.bilibili.com/player.html?bvid=${bvid}&page=${page}&autoplay=0&quality=80`}
+            title={title || '哔哩哔哩视频'}
+            loading="lazy"
+            scrolling="no"
+            style={{ border: "none" }}
+            frameBorder="no"
+            allowFullScreen={true}
+            sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full rounded-lg shadow-lg"
+          />
+        )}
       </div>
       <div className="flex items-center space-x-2 mt-2 text-xs sm:text-sm text-gray-500 px-2 sm:px-0">
         <svg

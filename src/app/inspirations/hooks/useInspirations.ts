@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { message } from 'antd';
-import { IInspiration } from "@/app/model/inspiration";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import { showMessage } from "@/components/showMessage";
+import type { IInspiration, InspirationFeedPage } from "@/app/model/inspiration";
 import { inspirationsBusiness } from "@/app/business/inspirations";
 import { useLocalCache } from "@/app/hooks/useLocalCache";
 
@@ -10,11 +10,14 @@ const CACHE_KEYS = {
 
 export const useInspirations = () => {
     const [inspirations, setInspirations] = useState<IInspiration[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
     const [isLoadingMore, setIsLoadingMore] = useState(false);
-    const [hasMore, setHasMore] = useState(true);
-    const [page, setPage] = useState(1);
+    const [hasMore, setHasMore] = useState(false);
+    const [page, setPage] = useState(0);
+    const pending = useRef<AbortController | null>(null);
     const [likedInspirations, setLikedInspirations] = useState<Set<string>>(new Set());
+    const likedIds = useRef(likedInspirations);
+    const pendingLikes = useRef(new Set<string>());
     const [error, setError] = useState<string | null>(null);
 
     const { getFromCache, setCache } = useLocalCache();
@@ -23,72 +26,79 @@ export const useInspirations = () => {
     useEffect(() => {
         const storedLikedInspirations = getFromCache<string[]>(CACHE_KEYS.LIKED_INSPIRATIONS) || [];
         if (storedLikedInspirations.length > 0) {
-            setLikedInspirations(new Set(storedLikedInspirations));
+            const storedIds = new Set(storedLikedInspirations);
+            likedIds.current = storedIds;
+            setLikedInspirations(storedIds);
         }
     }, [getFromCache]);
 
-    // 初始加载数据
-    useEffect(() => {
-        const loadInitialData = async () => {
-            setIsLoading(true);
-            setError(null);
-            try {
-                const result = await inspirationsBusiness.getInspirations(1, 10);
-                setInspirations(result.data as IInspiration[]);
-                setHasMore(result.data.length === 10);
-                setPage(1);
-            } catch (error) {
-                console.error("Failed to fetch inspirations:", error);
-                setError("加载灵感笔记失败，请稍后重试");
-                setHasMore(false);
-            } finally {
-                setIsLoading(false);
-            }
-        };
+    const fetchPage = useCallback(async (nextPage: number, cached?: InspirationFeedPage) => {
+        if (pending.current) return;
 
-        loadInitialData();
-    }, []);
-
-    const loadMoreInspirations = useCallback(async () => {
-        if (!hasMore || isLoadingMore) return;
-
-        setIsLoadingMore(true);
+        const controller = new AbortController();
+        const { signal } = controller;
+        pending.current = controller;
+        const firstPage = nextPage === 1;
+        if (firstPage) setIsLoading(true);
+        else setIsLoadingMore(true);
         setError(null);
-        const nextPage = page + 1;
 
         try {
-            const result = await inspirationsBusiness.getInspirations(nextPage, 10);
+            const result = cached ?? await inspirationsBusiness.getFeedPage(nextPage, signal);
+            if (signal.aborted) return;
 
-            // 避免重复数据
-            const newData = result.data as IInspiration[];
-            const existingIds = new Set(inspirations.map(item => item._id));
-            const uniqueNewData = newData.filter(item => !existingIds.has(item._id));
-
-            if (uniqueNewData.length > 0) {
-                setInspirations(prev => [...prev, ...uniqueNewData]);
-                setPage(nextPage);
-            }
-
-            setHasMore(newData.length === 10);
+            setInspirations((previous) => {
+                if (firstPage) return result.data;
+                const existingIds = new Set(previous.map((item) => item._id));
+                return [...previous, ...result.data.filter((item) => !item._id || !existingIds.has(item._id))];
+            });
+            setPage(nextPage);
+            setHasMore(result.hasMore);
         } catch (error) {
-            console.error("Failed to fetch more inspirations:", error);
-            setError("加载更多失败，请稍后重试");
+            if (signal.aborted) return;
+            console.error("Failed to fetch inspirations:", error);
+            setError(firstPage ? "加载灵感笔记失败，请稍后重试" : "加载更多失败，请稍后重试");
             setHasMore(false);
         } finally {
-            setIsLoadingMore(false);
+            if (pending.current === controller) pending.current = null;
+            if (!signal.aborted) {
+                if (firstPage) setIsLoading(false);
+                else setIsLoadingMore(false);
+            }
         }
-    }, [hasMore, isLoadingMore, page, inspirations]);
+    }, []);
+
+    useLayoutEffect(() => {
+        let active = true;
+        const cached = inspirationsBusiness.peekFirstFeedPage();
+        if (cached) void fetchPage(1, cached);
+        else {
+            queueMicrotask(() => {
+                if (active) void fetchPage(1);
+            });
+        }
+        return () => {
+            active = false;
+            pending.current?.abort();
+            pending.current = null;
+        };
+    }, [fetchPage]);
+
+    const loadMoreInspirations = useCallback(() => {
+        if (page > 0 && hasMore) void fetchPage(page + 1);
+    }, [fetchPage, hasMore, page]);
 
     const handleLike = useCallback(
         async (inspirationId: string) => {
-            if (likedInspirations.has(inspirationId)) return;
+            if (!inspirationId || likedIds.current.has(inspirationId) || pendingLikes.current.has(inspirationId)) return;
+            pendingLikes.current.add(inspirationId);
 
             try {
                 const response = await inspirationsBusiness.updateInspirationStats(inspirationId, "like");
 
                 if (response) {
-                    const updatedLikedInspirations = new Set(likedInspirations);
-                    updatedLikedInspirations.add(inspirationId);
+                    const updatedLikedInspirations = new Set(likedIds.current).add(inspirationId);
+                    likedIds.current = updatedLikedInspirations;
                     setLikedInspirations(updatedLikedInspirations);
 
                     const likedArray = Array.from(updatedLikedInspirations);
@@ -101,14 +111,16 @@ export const useInspirations = () => {
                                 : inspiration
                         )
                     );
-                    message.success("点赞成功");
+                    showMessage("success", "点赞成功");
                 }
             } catch (error) {
                 console.error("Failed to like inspiration:", error);
-                message.error("点赞失败，请稍后重试");
+                showMessage("error", "点赞失败，请稍后重试");
+            } finally {
+                pendingLikes.current.delete(inspirationId);
             }
         },
-        [likedInspirations, setCache]
+        [setCache]
     );
 
     const handleView = useCallback(
@@ -138,10 +150,8 @@ export const useInspirations = () => {
     );
 
     const retry = useCallback(() => {
-        setError(null);
-        setHasMore(true);
-        loadMoreInspirations();
-    }, [loadMoreInspirations]);
+        void fetchPage(page + 1);
+    }, [fetchPage, page]);
 
     return {
         inspirations,

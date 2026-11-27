@@ -2,20 +2,19 @@ import { IBookmark } from "@/app/model/bookmark";
 import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../data";
 import { bookmarkDb } from "@/utils/db-instances";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
+import { invalidateBookmarkCategoryCounts } from "./category-counts";
 
 export const GET = withErrorHandler<[Request], { bookmarks: IBookmark[] }>(async (request: Request) => {
   const apiParams = createApiParams(request);
   const categoryId = apiParams.getString('categoryId');
-
-  let bookmarks: IBookmark[];
-
-  if (categoryId) {
-    // 按分类过滤 - db-helper 会自动处理 categoryId 的类型转换
-    bookmarks = await bookmarkDb.find({ categoryId }, { sort: { createdAt: -1 } });
-  } else {
-    // 获取所有收藏夹
-    bookmarks = await bookmarkDb.find({}, { sort: { createdAt: -1 } });
-  }
+  const keyword = apiParams.getString('q');
+  const match = keyword?.trim()
+    ? { $regex: keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' }
+    : undefined;
+  const bookmarks = await bookmarkDb.find({
+    ...(categoryId && { categoryId }),
+    ...(match && { $or: [{ title: match }, { description: match }, { url: match }] }),
+  }, { sort: { createdAt: -1 } });
 
   return successResponse({ bookmarks }, '获取收藏夹成功');
 });
@@ -36,6 +35,7 @@ export const POST = withErrorHandler<[Request], { bookmark: IBookmark }>(async (
 
   // 创建收藏夹
   const result = await bookmarkDb.insertOne(bookmark);
+  invalidateBookmarkCategoryCounts();
 
   // 更新分类中的收藏夹列表（这里简化处理，不直接维护关联）
   // 实际使用时可以通过查询来获取分类下的收藏夹
@@ -65,6 +65,7 @@ export const PUT = withErrorHandler<[Request], { bookmark: any }>(async (request
   const result = await bookmarkDb.updateById(data._id!, { $set: updateData });
 
   if (result.matchedCount > 0) {
+    if (data.categoryId && data.categoryId !== oldBookmark.categoryId) invalidateBookmarkCategoryCounts();
     return successResponse({ bookmark: result }, '更新收藏夹成功');
   }
 
@@ -87,6 +88,7 @@ export const DELETE = withErrorHandler<[Request], { bookmark: any }>(async (requ
   const result = await bookmarkDb.deleteById(id!);
 
   if (result.deletedCount > 0) {
+    invalidateBookmarkCategoryCounts();
     return successResponse({ bookmark: result }, '删除收藏夹成功');
   }
 

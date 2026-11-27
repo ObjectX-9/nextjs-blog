@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { IDemo, IDemoCategory } from "@/app/model/demo";
 import Image from "next/image";
-import imageCompression from "browser-image-compression";
 import {
   Button,
   Input,
@@ -141,6 +140,7 @@ export default function DemosManagementPage() {
     };
 
     try {
+      const { default: imageCompression } = await import("browser-image-compression");
       return await imageCompression(file, options);
     } catch (error) {
       console.error("压缩失败:", error);

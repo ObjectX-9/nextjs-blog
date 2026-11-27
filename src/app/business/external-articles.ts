@@ -6,7 +6,15 @@ class ExternalArticlesService {
   /**
    * 获取外部文章列表
    */
-  async getExternalArticles(params: ExternalArticleQueryParams = {}): Promise<PaginatedExternalArticles> {
+  async getExternalArticles(params: ExternalArticleQueryParams = {}, signal?: AbortSignal): Promise<PaginatedExternalArticles> {
+    return this.fetchList<PaginatedExternalArticles>(params, signal);
+  }
+
+  async getExternalArticleItems(params: ExternalArticleQueryParams, signal: AbortSignal): Promise<{ items: IExternalArticle[] }> {
+    return this.fetchList<{ items: IExternalArticle[] }>(params, signal, 'list');
+  }
+
+  private async fetchList<T>(params: ExternalArticleQueryParams, signal?: AbortSignal, view?: 'list'): Promise<T> {
     const searchParams = new URLSearchParams();
     
     if (params.page) searchParams.append('page', params.page.toString());
@@ -14,8 +22,12 @@ class ExternalArticlesService {
     if (params.categoryId) searchParams.append('categoryId', params.categoryId);
     if (params.search) searchParams.append('search', params.search);
     if (params.sortBy) searchParams.append('sortBy', params.sortBy);
+    if (view) {
+      searchParams.set('view', view);
+      searchParams.set('fields', 'card');
+    }
 
-    const response = await fetch(`${this.baseUrl}?${searchParams}`);
+    const response = await fetch(`${this.baseUrl}?${searchParams}`, { signal });
     const result = await response.json();
     
     if (!response.ok) {

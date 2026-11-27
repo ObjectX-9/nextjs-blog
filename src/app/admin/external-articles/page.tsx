@@ -12,7 +12,11 @@ const { Option } = Select;
 export default function ExternalArticlesAdminPage() {
   const [articles, setArticles] = useState<IExternalArticle[]>([]);
   const [categories, setCategories] = useState<IExternalArticleCategory[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [total, setTotal] = useState(0);
+  const [listRevision, setListRevision] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
   const [categoryModalVisible, setCategoryModalVisible] = useState(false);
   const [editingArticle, setEditingArticle] = useState<IExternalArticle | null>(null);
@@ -31,25 +35,32 @@ export default function ExternalArticlesAdminPage() {
   }, []);
 
   // 获取外部文章列表
-  const fetchArticles = useCallback(async () => {
-    try {
-      setLoading(true);
-      const data = await externalArticlesService.getExternalArticles({
-        page: 1,
-        limit: 100
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    externalArticlesService.getExternalArticles({ page, limit: pageSize }, controller.signal)
+      .then(({ items, pagination }) => {
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(pagination.total / pageSize));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setArticles(items);
+        setTotal(pagination.total);
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) message.error('获取外部文章失败: ' + error);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
-      setArticles(data.items);
-    } catch (error) {
-      message.error('获取外部文章失败: ' + error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    return () => controller.abort();
+  }, [page, pageSize, listRevision]);
 
   useEffect(() => {
     fetchCategories();
-    fetchArticles();
-  }, [fetchCategories, fetchArticles]);
+  }, [fetchCategories]);
 
   // 打开新增/编辑弹窗
   const openModal = (article?: IExternalArticle) => {
@@ -96,9 +107,10 @@ export default function ExternalArticlesAdminPage() {
       } else {
         await externalArticlesService.createExternalArticle(values);
         message.success('创建成功');
+        setPage(1);
       }
       closeModal();
-      fetchArticles();
+      setListRevision(revision => revision + 1);
     } catch (error) {
       message.error('保存失败: ' + error);
     }
@@ -109,7 +121,7 @@ export default function ExternalArticlesAdminPage() {
     try {
       await externalArticlesService.deleteExternalArticle(id);
       message.success('删除成功');
-      fetchArticles();
+      setListRevision(revision => revision + 1);
     } catch (error) {
       message.error('删除失败: ' + error);
     }
@@ -237,7 +249,13 @@ export default function ExternalArticlesAdminPage() {
           rowKey="_id"
           loading={loading}
           pagination={{
-            pageSize: 20,
+            current: page,
+            pageSize,
+            total,
+            onChange: (nextPage, nextSize) => {
+              setPage(nextSize === pageSize ? nextPage : 1);
+              setPageSize(nextSize);
+            },
             showSizeChanger: true,
             showQuickJumper: true,
             showTotal: (total) => `共 ${total} 条记录`,

@@ -1,5 +1,6 @@
 import { request } from "@/utils/request";
-import { IProjectRequirements, ProjectRequirementsStatus, ProjectRequirementsType, ProjectRequirementsDifficultyLevel } from "../model/types/project-requirements";
+import { IProjectRequirements, ProjectRequirementsStatus, ProjectRequirementsType, type ProjectRequirementsStats } from "../model/types/project-requirements";
+import type { ProjectRequirementOption } from "../model/types/project-requirements";
 
 interface GetProjectRequirementsParams {
   type?: ProjectRequirementsType;
@@ -11,22 +12,18 @@ interface GetProjectRequirementsParams {
   };
 }
 
-interface ProjectRequirementsStats {
-  total: number;
-  byStatus: Record<ProjectRequirementsStatus, number>;
-  byType: Record<ProjectRequirementsType, number>;
-  byDifficultyLevel: Record<number, number>;
-  inProgress: number;
-  completed: number;
-  overdue: number;
-  completionRate: number;
-}
-
 class ProjectRequirementsBusiness {
+  async getProjectRequirementOptions(signal: AbortSignal): Promise<ProjectRequirementOption[]> {
+    const { data } = await request.get<{ projectRequirements: ProjectRequirementOption[] }>(
+      'project-requirements', { view: 'options' }, { signal },
+    );
+    return data.projectRequirements;
+  }
+
   /**
    * 获取项目需求列表
    */
-  async getProjectRequirements(params?: GetProjectRequirementsParams): Promise<IProjectRequirements[]> {
+  async getProjectRequirements(params?: GetProjectRequirementsParams, signal?: AbortSignal): Promise<IProjectRequirements[]> {
     const queryParams: Record<string, string> = {};
 
     if (params?.type) {
@@ -41,7 +38,7 @@ class ProjectRequirementsBusiness {
       queryParams.difficultyLevel = params.difficultyLevel.toString();
     }
 
-    const response = await request.get<{ projectRequirements: IProjectRequirements[] }>('project-requirements', queryParams);
+    const response = await request.get<{ projectRequirements: IProjectRequirements[] }>('project-requirements', queryParams, { signal });
 
     let projectRequirements = response.data.projectRequirements;
 
@@ -119,62 +116,8 @@ class ProjectRequirementsBusiness {
    * 获取项目需求统计信息
    */
   async getProjectRequirementsStats(type?: ProjectRequirementsType): Promise<ProjectRequirementsStats> {
-    const params: GetProjectRequirementsParams = {};
-    if (type) {
-      params.type = type;
-    }
-
-    const requirements = await this.getProjectRequirements(params);
-
-    const stats: ProjectRequirementsStats = {
-      total: requirements.length,
-      byStatus: {
-        [ProjectRequirementsStatus.TODO]: 0,
-        [ProjectRequirementsStatus.IN_PROGRESS]: 0,
-        [ProjectRequirementsStatus.COMPLETED]: 0,
-        [ProjectRequirementsStatus.DELAYED]: 0,
-        [ProjectRequirementsStatus.CANCELLED]: 0,
-        [ProjectRequirementsStatus.DELETED]: 0,
-        [ProjectRequirementsStatus.ARCHIVED]: 0,
-      },
-      byType: {
-        [ProjectRequirementsType.work]: 0,
-        [ProjectRequirementsType.personal]: 0,
-      },
-      byDifficultyLevel: { 1: 0, 2: 0, 3: 0, 4: 0 },
-      inProgress: 0,
-      completed: 0,
-      overdue: 0,
-      completionRate: 0,
-    };
-
-    const now = new Date();
-
-    requirements.forEach(req => {
-      // 状态统计
-      stats.byStatus[req.status]++;
-
-      // 类型统计
-      stats.byType[req.type]++;
-
-      // 难度级别统计
-      const difficultyLevel = req.difficultyLevel || 2;
-      stats.byDifficultyLevel[difficultyLevel]++;
-
-      // 逾期统计
-      if (req.endDate) {
-        const endDate = new Date(req.endDate);
-        if (endDate < now && req.status !== ProjectRequirementsStatus.COMPLETED && req.status !== ProjectRequirementsStatus.CANCELLED) {
-          stats.overdue++;
-        }
-      }
-    });
-
-    stats.inProgress = stats.byStatus[ProjectRequirementsStatus.IN_PROGRESS];
-    stats.completed = stats.byStatus[ProjectRequirementsStatus.COMPLETED];
-    stats.completionRate = stats.total > 0 ? Math.round((stats.completed / stats.total) * 100) : 0;
-
-    return stats;
+    const response = await request.get<{ stats: ProjectRequirementsStats }>('project-requirements', { type, view: 'stats' });
+    return response.data.stats;
   }
 
   /**

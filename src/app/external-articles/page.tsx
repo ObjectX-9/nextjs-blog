@@ -1,105 +1,115 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { IExternalArticle, ExternalArticleCountByCategory } from '@/app/model/external-article';
+import { useState, useEffect, useMemo } from 'react';
+import type { IExternalArticle, ExternalArticleCountByCategory } from '@/app/model/external-article';
 import { externalArticlesService } from '@/app/business/external-articles';
 import { externalArticleCategoriesService } from '@/app/business/external-article-categories';
 import WebLayout from './components/WebLayout';
 import MobileLayout from './components/MobileLayout';
+import { useDeviceDetection } from '@/hooks/useDeviceDetection';
+
+const EMPTY_ARTICLES: IExternalArticle[] = [];
+const MOBILE_BREAKPOINT = 1024;
 
 export default function ExternalArticlesPage() {
+    const isMobile = useDeviceDetection(MOBILE_BREAKPOINT);
     const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
     const [categories, setCategories] = useState<ExternalArticleCountByCategory[]>([]);
-    const [articles, setArticles] = useState<IExternalArticle[]>([]);
+    const [articlesByCategory, setArticlesByCategory] = useState(() => new Map<string, IExternalArticle[]>());
     const [showMobileList, setShowMobileList] = useState(false);
-    const [categoryArticleCounts, setCategoryArticleCounts] = useState<Record<string, number>>({});
     const [loading, setLoading] = useState(true);
+    const [loadingCategory, setLoadingCategory] = useState<string | null>(null);
+    const categoryNames = useMemo(() => new Map(
+        categories.map(({ categoryId, categoryName }) => [categoryId, categoryName]),
+    ), [categories]);
 
-    // 获取分类统计
-    const fetchCategories = useCallback(async () => {
-        try {
-            const data = await externalArticleCategoriesService.getCategoriesWithCount();
+    useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
+        queueMicrotask(() => {
+            if (signal.aborted) return;
+            const startsOnMobile = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 0.02}px)`).matches;
+            const initialData = startsOnMobile
+                ? externalArticleCategoriesService.getCategoriesWithCount(signal).then(categories => ({ categories, articles: null }))
+                : externalArticleCategoriesService.getOverview(signal);
 
-            const counts: Record<string, number> = {};
+            initialData
+                .then(({ categories, articles }) => {
+                    if (signal.aborted) return;
+                    setCategories(categories);
+                    const first = categories[0]?.categoryId;
+                    if (first && articles) {
+                        setArticlesByCategory((previous) => new Map(previous).set(first, articles));
+                    }
+                    setSelectedCategory((previous) => previous ?? first ?? null);
+                })
+                .catch((error) => {
+                    if (!signal.aborted) console.error('获取外部文章分类失败:', error);
+                })
+                .finally(() => {
+                    if (!signal.aborted) setLoading(false);
+                });
+        });
 
-            data.forEach((category) => {
-                counts[category.categoryId] = category.count;
+        return () => controller.abort();
+    }, []);
+
+    const categoryArticles = selectedCategory ? articlesByCategory.get(selectedCategory) : undefined;
+    const articles = categoryArticles ?? EMPTY_ARTICLES;
+    const showArticles = !isMobile || showMobileList;
+    useEffect(() => {
+        if (!showArticles || !selectedCategory || categoryArticles !== undefined) return;
+
+        const controller = new AbortController();
+        setLoadingCategory(selectedCategory);
+        externalArticlesService.getExternalArticleItems({
+            categoryId: selectedCategory,
+            page: 1,
+            limit: 100,
+            sortBy: 'latest',
+        }, controller.signal)
+            .then(({ items }) => {
+                if (!controller.signal.aborted) {
+                    setArticlesByCategory((previous) => new Map(previous).set(selectedCategory, items));
+                }
+            })
+            .catch((error) => {
+                if (controller.signal.aborted) return;
+                console.error('获取外部文章失败:', error);
+            })
+            .finally(() => {
+                if (!controller.signal.aborted) setLoadingCategory(null);
             });
 
-            setCategories(data);
-            setCategoryArticleCounts(counts);
-
-            if (!selectedCategory && data.length > 0) {
-                setSelectedCategory(data[0].categoryId);
-            }
-        } catch (error) {
-            console.error('获取外部文章分类失败:', error);
-        } finally {
-            setLoading(false);
-        }
-    }, [selectedCategory]);
-
-    // 获取外部文章
-    const fetchArticles = async (categoryId: string) => {
-        if (!categoryId) return;
-
-        try {
-            const data = await externalArticlesService.getExternalArticles({
-                categoryId: categoryId,
-                page: 1,
-                limit: 100,
-                sortBy: 'latest'
-            });
-            setArticles(data.items);
-        } catch (error) {
-            console.error('获取外部文章失败:', error);
-            setArticles([]);
-        }
-    };
-
-    // 初始加载分类
-    useEffect(() => {
-        fetchCategories();
-    }, [fetchCategories]);
-
-    // 当选中的分类改变时获取文章
-    useEffect(() => {
-        if (selectedCategory) {
-            fetchArticles(selectedCategory);
-        }
-    }, [selectedCategory]);
+        return () => controller.abort();
+    }, [showArticles, selectedCategory, categoryArticles]);
 
     // 获取分类名称
-    const getCategoryName = (categoryId: string) => {
-        const category = categories.find(c => c.categoryId === categoryId);
-        return category?.categoryName || '未知分类';
-    };
+    const getCategoryName = (categoryId: string) => categoryNames.get(categoryId) || '未知分类';
 
     return (
         <div className="min-h-screen bg-white flex-1">
-            <div className="lg:hidden">
+            {isMobile ? (
                 <MobileLayout
                     categories={categories}
                     articles={articles}
                     selectedCategory={selectedCategory}
-                    categoryArticleCounts={categoryArticleCounts}
+                    loading={loadingCategory !== null && loadingCategory === selectedCategory && categoryArticles === undefined}
                     showMobileList={showMobileList}
                     onCategorySelect={setSelectedCategory}
                     onShowMobileList={setShowMobileList}
                     getCategoryName={getCategoryName}
                 />
-            </div>
-            <div className="hidden lg:block">
+            ) : (
                 <WebLayout
                     categories={categories}
                     articles={articles}
                     selectedCategory={selectedCategory}
-                    categoryArticleCounts={categoryArticleCounts}
                     loading={loading}
                     onCategorySelect={setSelectedCategory}
                     getCategoryName={getCategoryName}
                 />
-            </div>
+            )}
         </div>
     );
 }

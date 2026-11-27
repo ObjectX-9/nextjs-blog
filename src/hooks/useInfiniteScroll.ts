@@ -1,5 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react';
-import { debounce } from 'lodash-es';
+import { useEffect, useRef } from 'react';
 
 interface UseInfiniteScrollProps {
     /**
@@ -19,7 +18,7 @@ interface UseInfiniteScrollProps {
      */
     threshold?: number;
     /**
-     * 防抖时间
+     * 滚动位置检查的最长等待时间
      */
     debounceMs?: number;
 }
@@ -32,53 +31,48 @@ export const useInfiniteScroll = ({
     debounceMs = 150,
 }: UseInfiniteScrollProps) => {
     const scrollContainerRef = useRef<HTMLDivElement>(null);
-
-    // 创建检查滚动位置的函数
-    const checkScrollPosition = useCallback(() => {
-        const scrollContainer = scrollContainerRef.current;
-        if (!scrollContainer || !hasMore || isLoadingMore) return;
-
-        const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
-
-        // 当滚动到底部附近时触发加载更多
-        // 已经滚动的距离 + 当前视口的高度 >= 总高度 - 触发加载的阈值
-        if (scrollTop + clientHeight >= scrollHeight - threshold) {
-            loadMore();
-        }
-    }, [hasMore, isLoadingMore, loadMore, threshold]);
-
-    // 创建防抖的滚动处理函数
-    const debouncedHandleScroll = useCallback(
-        debounce(checkScrollPosition, debounceMs),
-        [checkScrollPosition, debounceMs]
-    );
+    const scrollEndRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         const scrollContainer = scrollContainerRef.current;
+        if (!scrollContainer || !hasMore || isLoadingMore) return;
 
-        if (scrollContainer) {
-            scrollContainer.addEventListener("scroll", debouncedHandleScroll, { passive: true });
-
-            // 检查初始内容是否需要加载更多
-            setTimeout(() => {
-                if (
-                    scrollContainer.scrollHeight <= scrollContainer.clientHeight &&
-                    hasMore &&
-                    !isLoadingMore
-                ) {
-                    loadMore();
-                }
-            }, 100);
+        const scrollEnd = scrollEndRef.current;
+        if (scrollEnd && typeof IntersectionObserver !== 'undefined') {
+            let active = true;
+            const observer = new IntersectionObserver(([entry]) => {
+                if (active && entry.isIntersecting) loadMore();
+            }, { root: scrollContainer, rootMargin: `0px 0px ${threshold}px` });
+            observer.observe(scrollEnd);
+            return () => {
+                active = false;
+                observer.disconnect();
+            };
         }
 
-        return () => {
-            if (scrollContainer) {
-                scrollContainer.removeEventListener("scroll", debouncedHandleScroll);
-            }
-            // 清理防抖函数
-            debouncedHandleScroll.cancel();
+        let scrollCheck: ReturnType<typeof setTimeout> | undefined;
+        const handleScroll = () => {
+            if (scrollCheck !== undefined) return;
+            scrollCheck = setTimeout(() => {
+                scrollCheck = undefined;
+                const { scrollTop, scrollHeight, clientHeight } = scrollContainer;
+                if (scrollTop + clientHeight >= scrollHeight - threshold) loadMore();
+            }, debounceMs);
         };
-    }, [debouncedHandleScroll, hasMore, isLoadingMore, loadMore]);
 
-    return scrollContainerRef;
+        scrollContainer.addEventListener("scroll", handleScroll, { passive: true });
+        const fillViewport = setTimeout(() => {
+            if (scrollContainer.clientHeight > 0 && scrollContainer.scrollHeight <= scrollContainer.clientHeight) {
+                loadMore();
+            }
+        }, 100);
+
+        return () => {
+            clearTimeout(fillViewport);
+            clearTimeout(scrollCheck);
+            scrollContainer.removeEventListener("scroll", handleScroll);
+        };
+    }, [debounceMs, hasMore, isLoadingMore, loadMore, threshold]);
+
+    return { scrollContainerRef, scrollEndRef };
 }; 

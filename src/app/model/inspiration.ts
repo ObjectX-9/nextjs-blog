@@ -59,3 +59,8 @@ export interface IInspirationFilter {
 export interface PaginatedInspirations extends PaginatedData<IInspiration> {
   data: IInspiration[];
 }
+
+export interface InspirationFeedPage {
+  data: IInspiration[];
+  hasMore: boolean;
+}

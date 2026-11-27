@@ -1,5 +1,6 @@
-import { Metadata } from 'next';
+import type { Metadata } from 'next';
 import { articleDb } from '@/utils/db-instances';
+import { IdHelper } from '@/utils/db-helpers';
 
 interface Props {
     params: Promise<{ id: string }>;
@@ -11,7 +12,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const { id } = await params;
 
     try {
-        const article = await articleDb.findById(id);
+        const [article] = await articleDb.aggregate<{ title: string; excerpt: string }>([
+            { $match: { _id: IdHelper.toObjectId(id) } },
+            { $project: { _id: 0, title: 1, excerpt: { $substrCP: [{ $ifNull: ['$content', ''] }, 0, 160] } } },
+        ]);
 
         if (!article) {
             return {
@@ -20,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         }
 
         const title = article.title;
-        const description = article.content?.slice(0, 160).replace(/[#*`\n]/g, '') || '';
+        const description = article.excerpt.replace(/[#*`\n]/g, '');
         const url = `https://object-x.com.cn/articles/${id}`;
 
         return {

@@ -1,13 +1,13 @@
 "use client";
 
 import { Modal, Form, Input, DatePicker, Button, Select } from "antd";
-import { IProjectRequirements } from "@/app/model/types/project-requirements";
+import type { ProjectRequirementOption } from "@/app/model/types/project-requirements";
 
 interface CreateTodoModalProps {
     open: boolean;
     onCancel: () => void;
     onSubmit: (values: any) => void;
-    projectRequirements: IProjectRequirements[];
+    projectRequirements: ProjectRequirementOption[];
     loading?: boolean;
 }
 

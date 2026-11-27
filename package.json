@@ -29,6 +29,7 @@
     "@radix-ui/react-tooltip": "^1.0.7",
     "@shadcn/ui": "^0.0.4",
     "@tailwindcss/typography": "^0.5.12",
+    "@toast-ui/editor": "3.2.2",
     "@toast-ui/editor-plugin-code-syntax-highlight": "^3.1.0",
     "@toast-ui/react-editor": "^3.2.3",
     "@types/ali-oss": "^6.16.11",

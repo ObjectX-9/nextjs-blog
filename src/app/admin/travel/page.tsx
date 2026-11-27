@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import imageCompression from "browser-image-compression";
+import { useState, useEffect } from "react";
 import Image from "next/image";
+import { useAdminPagination } from "@/hooks/useAdminPagination";
 import {
     Button,
     Modal,
@@ -14,6 +14,8 @@ import {
     message,
     Typography,
     Popconfirm,
+    Pagination,
+    Spin,
     Switch,
     Rate,
     Select,
@@ -35,14 +37,19 @@ import { travelBusiness } from "@/app/business/travel";
 import { ITravelRecord, ITravelImage, ITravelVideo } from "@/app/model/travel";
 
 const { Text, Paragraph } = Typography;
+
+async function loadPage(page: number, limit: number, signal: AbortSignal) {
+  const { records, pagination } = await travelBusiness.getTravelRecordsWithPagination({ page, limit }, signal);
+  return { items: records, total: pagination?.total ?? records.length };
+}
 const { Option } = Select;
 
 export default function TravelAdmin() {
     const [form] = Form.useForm();
-    const [records, setRecords] = useState<ITravelRecord[]>([]);
+    const { items: records, page, pageSize, total, loading, error, setPage, refresh } = useAdminPagination(loadPage);
     const [editingRecord, setEditingRecord] = useState<ITravelRecord | null>(null);
     const [expandedDescriptions, setExpandedDescriptions] = useState<{
-        [key: number]: boolean;
+        [key: string]: boolean;
     }>({});
     const [isUploading, setIsUploading] = useState(false);
     const [selectedImages, setSelectedImages] = useState<File[]>([]);
@@ -52,20 +59,9 @@ export default function TravelAdmin() {
     const [isCompressing, setIsCompressing] = useState(false);
     const [douyinUrl, setDouyinUrl] = useState('');
 
-    // Fetch records on component mount
-    const fetchRecords = useCallback(async () => {
-        try {
-            const records = await travelBusiness.getTravelRecords();
-            setRecords(sortRecords(records));
-        } catch (error) {
-            console.error("Error fetching travel records:", error);
-            message.error("加载失败，请刷新页面重试");
-        }
-    }, []);
-
     useEffect(() => {
-        fetchRecords();
-    }, [fetchRecords]);
+      if (error) message.error("加载失败，请刷新页面重试");
+    }, [error]);
 
     const handleAddRecord = () => {
         const now = new Date();
@@ -106,7 +102,7 @@ export default function TravelAdmin() {
         try {
             await travelBusiness.deleteTravelRecord(record._id);
             message.success("删除成功");
-            await fetchRecords();
+            refresh();
         } catch (error) {
             console.error("Error deleting travel record:", error);
             message.error("删除失败，请重试");
@@ -125,6 +121,7 @@ export default function TravelAdmin() {
             console.log("开始压缩图片...");
             console.log("原始文件大小:", (file.size / 1024 / 1024).toFixed(2), "MB");
 
+            const { default: imageCompression } = await import("browser-image-compression");
             const compressedFile = await imageCompression(file, options);
             console.log(
                 "压缩后文件大小:",
@@ -247,7 +244,7 @@ export default function TravelAdmin() {
                 }
 
                 message.success("保存成功");
-                await fetchRecords();
+                refresh(!recordToSave._id);
                 setEditingRecord(null);
                 form.resetFields();
                 clearMedia();
@@ -298,16 +295,10 @@ export default function TravelAdmin() {
         message.success('抖音视频已添加');
     };
 
-    const sortRecords = (records: ITravelRecord[]) => {
-        return [...records].sort((a, b) => {
-            return new Date(b.date).getTime() - new Date(a.date).getTime();
-        });
-    };
-
-    const toggleDescription = (index: number) => {
+    const toggleDescription = (id: string) => {
         setExpandedDescriptions((prev) => ({
             ...prev,
-            [index]: !prev[index],
+            [id]: !prev[id],
         }));
     };
 
@@ -399,8 +390,8 @@ export default function TravelAdmin() {
             </div>
 
             <div className="space-y-4">
-                {records.map((record, index) => (
-                    <Card key={index} className="w-full shadow-sm hover:shadow-md transition-shadow">
+                {loading ? <Spin /> : records.map((record, index) => (
+                    <Card key={record._id ?? index} className="w-full shadow-sm hover:shadow-md transition-shadow">
                         <div className="flex flex-col space-y-4">
                             <div className="flex flex-col space-y-2">
                                 <Space align="start" className="flex-wrap">
@@ -473,6 +464,7 @@ export default function TravelAdmin() {
                                                     <DouyinVideoPreview url={video.url} />
                                                 ) : (
                                                     <video
+                                                        preload="metadata"
                                                         src={video.url}
                                                         controls
                                                         className="w-full h-full object-cover"
@@ -488,11 +480,11 @@ export default function TravelAdmin() {
 
                                 <Paragraph
                                     ellipsis={
-                                        !expandedDescriptions[index]
+                                        !expandedDescriptions[record._id ?? String(index)]
                                             ? { rows: 3, expandable: true, symbol: "展开" }
                                             : false
                                     }
-                                    onClick={() => toggleDescription(index)}
+                                    onClick={() => toggleDescription(record._id ?? String(index))}
                                     className="text-gray-600 mb-0"
                                 >
                                     {record.description}
@@ -536,6 +528,16 @@ export default function TravelAdmin() {
                     </Card>
                 ))}
             </div>
+            {total > pageSize && (
+              <Pagination
+                className="mt-6"
+                current={page}
+                pageSize={pageSize}
+                total={total}
+                showSizeChanger={false}
+                onChange={setPage}
+              />
+            )}
 
             <Modal
                 title={editingRecord?._id ? "编辑记录" : "添加记录"}
@@ -753,6 +755,7 @@ export default function TravelAdmin() {
                                             <DouyinVideoPreview url={video.url} />
                                         ) : (
                                             <video
+                                                preload="metadata"
                                                 src={video.url}
                                                 controls
                                                 className="w-full h-full object-cover rounded"
@@ -787,6 +790,7 @@ export default function TravelAdmin() {
                                     {videoPreviewUrls.map((url, index) => (
                                         <div key={index} className="relative">
                                             <video
+                                                preload="metadata"
                                                 src={url}
                                                 controls
                                                 className="w-full h-32 object-cover rounded"

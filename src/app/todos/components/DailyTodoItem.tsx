@@ -1,13 +1,13 @@
 import { CheckSquare, Square, Edit } from "lucide-react";
 import { ITodo, TodoStatus } from "@/app/model/types/todo";
-import { IProjectRequirements } from "@/app/model/types/project-requirements";
+import type { ProjectRequirementOption } from "@/app/model/types/project-requirements";
 
 interface DailyTodoItemProps {
     todo: ITodo;
     onStatusChange: (id: string, status: TodoStatus) => void;
     onEdit: (todo: ITodo) => void;
     type: 'today' | 'overdue' | 'upcoming';
-    projectRequirements: IProjectRequirements[];
+    projectRequirements: ProjectRequirementOption[];
 }
 
 export const DailyTodoItem = ({

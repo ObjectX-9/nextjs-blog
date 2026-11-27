@@ -1,23 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
+
+const getServerSnapshot = () => false;
 
 export const useDeviceDetection = (breakpoint: number = 640) => {
-    const [isMobile, setIsMobile] = useState(false);
+    const media = useMemo(() => typeof window === 'undefined' ? null
+        : window.matchMedia(`(max-width: ${breakpoint - 0.02}px)`), [breakpoint]);
 
-    useEffect(() => {
-        const checkMobile = () => {
-            setIsMobile(window.innerWidth < breakpoint);
-        };
+    const subscribe = useCallback((onChange: () => void) => {
+        media?.addEventListener('change', onChange);
+        return () => media?.removeEventListener('change', onChange);
+    }, [media]);
+    const getSnapshot = useCallback(() => media?.matches ?? false, [media]);
 
-        // 初始检查
-        checkMobile();
-
-        // 添加resize监听器
-        window.addEventListener("resize", checkMobile);
-
-        return () => {
-            window.removeEventListener("resize", checkMobile);
-        };
-    }, [breakpoint]);
-
-    return isMobile;
+    return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }; 

@@ -1,5 +1,10 @@
+import { fetchSiteData } from '@/store/site';
+
 export const api = {
   async fetchSite() {
+    if (process.env.NODE_ENV !== 'production' || !process.env.NEXT_PUBLIC_API_URL) {
+      return fetchSiteData();
+    }
     const response = await fetch("/api/site");
     if (!response.ok) throw new Error("获取网站信息失败");
     return response.json();

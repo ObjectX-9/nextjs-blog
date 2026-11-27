@@ -1,20 +1,25 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { IPhoto } from "@/app/model/photo";
+import { useState, useEffect, useRef } from "react";
+import type { IPhoto, PhotoTableItem } from "@/app/model/photo";
 import { photosBusiness } from "@/app/business/photos";
-import { exifBusiness } from "@/app/business/exif";
-import imageCompression from "browser-image-compression";
 import { Button, Table, Modal, Input, Upload, message, Space, Collapse, Drawer } from 'antd';
 import { UploadOutlined, DeleteOutlined, EditOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import type { UploadProps } from 'antd';
 import Image from 'next/image';
-import PhotoInfo from '@/app/album/components/PhotoInfo';
+import dynamic from 'next/dynamic';
+
+const PhotoInfo = dynamic(() => import('@/app/album/components/PhotoInfo'));
 
 const { Panel } = Collapse;
 
 export default function PhotosManagementPage() {
-  const [photos, setPhotos] = useState<IPhoto[]>([]);
+  const [photos, setPhotos] = useState<PhotoTableItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [loadingPhotos, setLoadingPhotos] = useState(true);
+  const [photosRevision, setPhotosRevision] = useState(0);
+  const pageSize = 20;
   const [showAddPhoto, setShowAddPhoto] = useState(false);
   const [editingPhoto, setEditingPhoto] = useState<{
     photo: IPhoto;
@@ -33,24 +38,44 @@ export default function PhotosManagementPage() {
   const [isCompressing, setIsCompressing] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const analysisRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => analysisRequest.current?.abort(), []);
+  useEffect(() => {
+    if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
+  }, [previewUrl]);
 
   // 新增状态：照片详情展示
   const [showPhotoInfo, setShowPhotoInfo] = useState(false);
   const [selectedPhotoForInfo, setSelectedPhotoForInfo] = useState<IPhoto | null>(null);
 
   useEffect(() => {
-    fetchPhotos();
-  }, []);
+    const controller = new AbortController();
+    setLoadingPhotos(true);
+    photosBusiness.getPhotoTable(page, pageSize, controller.signal)
+      .then(({ items, pagination }) => {
+        if (controller.signal.aborted) return;
+        const lastPage = Math.max(1, Math.ceil(pagination.total / pageSize));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setPhotos(items);
+        setTotal(pagination.total);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.error("Error fetching photos:", error);
+        message.error("获取相册失败，请重试。");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingPhotos(false);
+      });
+    return () => controller.abort();
+  }, [page, pageSize, photosRevision]);
 
-  const fetchPhotos = async () => {
-    try {
-      const photos = await photosBusiness.getPhotos();
-      setPhotos(photos);
-    } catch (error) {
-      console.error("Error fetching photos:", error);
-      message.error("获取相册失败，请重试。");
-    }
-  };
+  const refreshPhotos = () => setPhotosRevision(revision => revision + 1);
 
   // 显示照片详细信息
   const showPhotoDetails = (photo: IPhoto) => {
@@ -119,6 +144,7 @@ export default function PhotosManagementPage() {
     };
 
     try {
+      const { default: imageCompression } = await import('browser-image-compression');
       let compressedFile = await imageCompression(file, options);
 
       let quality = 0.8;
@@ -151,7 +177,7 @@ export default function PhotosManagementPage() {
   };
 
   const getImageDimensions = (
-    file: File
+    url: string
   ): Promise<{ width: number; height: number }> => {
     return new Promise((resolve, reject) => {
       const img = new window.Image();
@@ -160,18 +186,22 @@ export default function PhotosManagementPage() {
           width: img.width,
           height: img.height,
         });
-        URL.revokeObjectURL(img.src);
       };
       img.onerror = () => {
         reject(new Error("Failed to load image"));
-        URL.revokeObjectURL(img.src);
       };
-      img.src = URL.createObjectURL(file);
+      img.src = url;
     });
   };
 
   const handleFileSelect = async (file: File) => {
     if (!file.type.startsWith("image/")) return;
+
+    analysisRequest.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    analysisRequest.current = controller;
+    setIsAnalyzing(true);
 
     try {
       setSelectedFile(file);
@@ -179,7 +209,8 @@ export default function PhotosManagementPage() {
       setPreviewUrl(url);
 
       // 获取图片尺寸
-      const dimensions = await getImageDimensions(file);
+      const dimensions = await getImageDimensions(url);
+      if (signal.aborted) return;
 
       // 使用文件名作为默认标题
       const defaultTitle = file.name.replace(/\.[^/.]+$/, "");
@@ -187,87 +218,63 @@ export default function PhotosManagementPage() {
       // 立即分析EXIF信息和影调信息
       message.info("正在分析EXIF信息和影调特征...");
 
+      let exif: IPhoto['exif'];
+      let imageAnalysis: IPhoto['imageAnalysis'];
       try {
-        // 使用业务层方法提取EXIF信息
-        const exifResult = await exifBusiness.extractExifFromFile(file);
+        const formData = new FormData();
+        formData.append('file', file);
+        const response = await fetch('/api/image-analysis?includeExif=true', {
+          method: 'POST',
+          body: formData,
+          signal,
+        });
+        const result = await response.json();
+        if (signal.aborted) return;
+        if (!response.ok || !result.success) throw new Error(result.message || "照片分析失败");
 
-        // 分析影调信息
-        let imageAnalysis = null;
-        try {
-          message.info("正在进行影调分析...");
-          const formData = new FormData();
-          formData.append('file', file);
-
-          const analysisResponse = await fetch('/api/image-analysis', {
-            method: 'POST',
-            body: formData
-          });
-
-          const analysisResult = await analysisResponse.json();
-          if (analysisResult.success) {
-            imageAnalysis = analysisResult.data.analysis;
-            message.success("影调分析完成");
-          } else {
-            console.warn("影调分析失败:", analysisResult.error);
-          }
-        } catch (analysisError) {
-          console.warn("影调分析出错:", analysisError);
-        }
-
-        if (exifResult.success && exifResult.exif) {
-          // 更新照片信息，包含EXIF数据和影调分析
-          setNewPhoto((prev) => ({
-            ...prev,
-            width: dimensions.width,
-            height: dimensions.height,
-            title: prev.title || defaultTitle,
-            exif: exifResult.exif,
-            imageAnalysis: imageAnalysis
-          }));
-
-          const analysisMsg = imageAnalysis
-            ? `照片已选择，EXIF信息和影调分析完成（识别为：${imageAnalysis.toneAnalysis.type}）`
-            : "照片已选择，EXIF信息分析完成";
-          message.success(analysisMsg);
-        } else {
-          // EXIF分析失败，但仍然设置基本信息
-          setNewPhoto((prev) => ({
-            ...prev,
-            width: dimensions.width,
-            height: dimensions.height,
-            title: prev.title || defaultTitle,
-            exif: {},
-            imageAnalysis: imageAnalysis
-          }));
-
-          const analysisMsg = imageAnalysis
-            ? `照片已选择，影调分析完成（识别为：${imageAnalysis.toneAnalysis.type}），但EXIF信息分析失败: ${exifResult.error || '未知错误'}`
-            : `照片已选择，但EXIF信息分析失败: ${exifResult.error || '未知错误'}`;
-          message.warning(analysisMsg);
-        }
+        exif = result.data.exif;
+        imageAnalysis = result.data.analysis;
       } catch (error) {
+        if (signal.aborted) return;
         console.error("分析出错:", error);
+      }
 
-        // 分析失败，但仍然设置基本信息
-        setNewPhoto((prev) => ({
-          ...prev,
-          width: dimensions.width,
-          height: dimensions.height,
-          title: prev.title || defaultTitle,
-          exif: {},
-          imageAnalysis: undefined
-        }));
+      setNewPhoto((prev) => ({
+        ...prev,
+        width: dimensions.width,
+        height: dimensions.height,
+        title: prev.title || defaultTitle,
+        exif: exif ?? {},
+        imageAnalysis,
+      }));
 
+      if (imageAnalysis && exif) {
+        message.success(`照片已选择，EXIF信息和影调分析完成（识别为：${imageAnalysis.toneAnalysis.type}）`);
+      } else if (imageAnalysis) {
+        message.warning(`影调分析完成（识别为：${imageAnalysis.toneAnalysis.type}），EXIF信息提取失败`);
+      } else if (exif) {
+        message.warning("EXIF信息分析完成，影调分析失败");
+      } else {
         message.warning("照片已选择，但信息分析失败");
       }
 
     } catch (error: any) {
-      console.error("Error processing image:", error);
-      message.error(error.message || "处理图片时出错");
+      if (!signal.aborted) {
+        setSelectedFile(null);
+        setPreviewUrl("");
+        console.error("Error processing image:", error);
+        message.error(error.message || "处理图片时出错");
+      }
+    } finally {
+      if (analysisRequest.current === controller && !signal.aborted) {
+        analysisRequest.current = null;
+        setIsAnalyzing(false);
+      }
     }
   };
 
   const handleAddPhoto = async () => {
+    if (isAnalyzing) return;
     if (!selectedFile) {
       message.error("请选择要上传的图片");
       return;
@@ -325,7 +332,8 @@ export default function PhotosManagementPage() {
         message.success("照片添加成功");
       }
 
-      await fetchPhotos();
+      setPage(1);
+      refreshPhotos();
       setShowAddPhoto(false);
       setSelectedFile(null);
       setPreviewUrl("");
@@ -354,7 +362,7 @@ export default function PhotosManagementPage() {
         const updatedPhoto = await photosBusiness.updatePhoto(editingPhoto.photo);
         console.log("照片更新成功:", updatedPhoto);
 
-        await fetchPhotos();
+        refreshPhotos();
         setEditingPhoto(null);
         message.success("照片更新成功");
       } catch (error: any) {
@@ -374,7 +382,7 @@ export default function PhotosManagementPage() {
       onOk: async () => {
         try {
           await photosBusiness.deletePhoto(id);
-          await fetchPhotos();
+          refreshPhotos();
           message.success('删除成功');
         } catch (error: any) {
           console.error("Error deleting photo:", error);
@@ -396,7 +404,6 @@ export default function PhotosManagementPage() {
           width={64}
           height={64}
           className="w-16 h-16 object-cover rounded"
-          priority
         />
       ),
     },
@@ -425,7 +432,7 @@ export default function PhotosManagementPage() {
     {
       title: '分析信息',
       key: 'analysisInfo',
-      render: (record: IPhoto) => (
+      render: (record: PhotoTableItem) => (
         <div className="text-xs space-y-1">
           {/* EXIF信息 */}
           {record.exif ? (
@@ -442,16 +449,16 @@ export default function PhotosManagementPage() {
           )}
 
           {/* 影调分析信息 */}
-          {record.imageAnalysis ? (
+          {record.toneSummary ? (
             <div className="mt-1 pt-1 border-t border-gray-200">
               <div className="text-blue-600 font-medium">
-                🎨 {record.imageAnalysis.toneAnalysis.type}
+                🎨 {record.toneSummary.type}
               </div>
               <div className="text-gray-500">
-                置信度: {Math.round(record.imageAnalysis.toneAnalysis.confidence * 100)}%
+                置信度: {Math.round(record.toneSummary.confidence * 100)}%
               </div>
               <div className="text-gray-500">
-                记号: {record.imageAnalysis.toneAnalysis.notation}
+                记号: {record.toneSummary.notation}
               </div>
             </div>
           ) : (
@@ -526,7 +533,8 @@ export default function PhotosManagementPage() {
         columns={columns}
         dataSource={photos}
         rowKey={(record) => record._id!.toString()}
-        pagination={false}
+        loading={loadingPhotos}
+        pagination={{ current: page, pageSize, total, showSizeChanger: false, onChange: setPage }}
       />
 
       {/* Add Photo Modal */}
@@ -542,7 +550,7 @@ export default function PhotosManagementPage() {
             key="submit"
             type="primary"
             onClick={handleAddPhoto}
-            disabled={isUploading || isCompressing || !selectedFile || !newPhoto.title}
+            disabled={isUploading || isCompressing || isAnalyzing || !selectedFile || !newPhoto.title}
             loading={isUploading || isCompressing}
           >
             确定

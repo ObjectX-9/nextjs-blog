@@ -1,50 +1,36 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useDeviceDetection } from "@/hooks/useDeviceDetection";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import { IDemo, IDemoCategory } from "../model/demo";
 
 // Cache management functions
 const CACHE_KEYS = {
-  CATEGORIES: "demo_categories",
+  CATEGORIES: "demo_category_counts",
   DEMOS: "demo_demos_",
-  LAST_FETCH: "demo_last_fetch_",
   LIKED_DEMOS: "demo_liked_",
   VIEWED_DEMOS: "demo_viewed_",
 };
-
-interface WithDates {
-  createdAt?: string | Date;
-  updatedAt?: string | Date;
-}
+const DEMO_REFRESH_INTERVAL = 30_000;
+const MOBILE_BREAKPOINT = 1024;
 
 interface CacheData<T> {
   data: T;
   timestamp: number;
 }
 
-function getFromCache<T extends WithDates | WithDates[]>(key: string): T | null {
+function getFromCache<T>(key: string): CacheData<T[]> | null {
   try {
     const item = localStorage.getItem(key);
     if (!item) return null;
 
-    const parsed = JSON.parse(item) as CacheData<T>;
-    if (!parsed || !parsed.data) return null;
+    const parsed = JSON.parse(item) as CacheData<T[]>;
+    if (!Array.isArray(parsed?.data)) return null;
 
-    if (Array.isArray(parsed.data)) {
-      return parsed.data.map(item => ({
-        ...item,
-        createdAt: item.createdAt ? new Date(item.createdAt) : undefined,
-        updatedAt: item.updatedAt ? new Date(item.updatedAt) : undefined,
-      })) as T;
-    }
-
-    return {
-      ...parsed.data,
-      createdAt: parsed.data.createdAt ? new Date(parsed.data.createdAt) : undefined,
-      updatedAt: parsed.data.updatedAt ? new Date(parsed.data.updatedAt) : undefined,
-    } as T;
+    return parsed;
   } catch (error) {
     console.error('Error reading from cache:', error);
     return null;
@@ -53,157 +39,159 @@ function getFromCache<T extends WithDates | WithDates[]>(key: string): T | null 
 
 function setCache<T>(key: string, data: T): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(
-    key,
-    JSON.stringify({
-      data,
-      timestamp: Date.now(),
-    })
-  );
+  try {
+    localStorage.setItem(key, JSON.stringify({ data, timestamp: Date.now() }));
+  } catch {
+    // Keep serving the fetched data if storage is unavailable.
+  }
 }
 
-// 检查是否已经点赞或浏览
-const hasInteracted = (type: 'like' | 'view', demoId: string): boolean => {
-  if (typeof window === "undefined") return false;
-  const key = type === 'like' ? CACHE_KEYS.LIKED_DEMOS : CACHE_KEYS.VIEWED_DEMOS;
-  const interactions = localStorage.getItem(key);
-  if (!interactions) return false;
-  return JSON.parse(interactions).includes(demoId);
-};
+function readInteractions(key: string): Set<string> {
+  try {
+    const interactions: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    if (Array.isArray(interactions)) {
+      return new Set(interactions.filter((id): id is string => typeof id === "string"));
+    }
+  } catch {
+    // 可继续使用当前标签页的交互状态。
+  }
+  return new Set();
+}
 
 // 记录交互
 const recordInteraction = (type: 'like' | 'view', demoId: string): void => {
-  if (typeof window === "undefined") return;
   const key = type === 'like' ? CACHE_KEYS.LIKED_DEMOS : CACHE_KEYS.VIEWED_DEMOS;
-  const interactions = JSON.parse(localStorage.getItem(key) || '[]');
-  if (!interactions.includes(demoId)) {
-    interactions.push(demoId);
-    localStorage.setItem(key, JSON.stringify(interactions));
+  const interactions = readInteractions(key);
+  if (interactions.has(demoId)) return;
+  try {
+    localStorage.setItem(key, JSON.stringify([...interactions.add(demoId)]));
+  } catch {
+    // 当前标签页仍保留这次交互。
   }
 };
 
+type DemoCategoryWithCount = IDemoCategory & { count: number };
+type DemoList = { categoryId: string; items: IDemo[]; loading: boolean };
+const EMPTY_DEMOS: IDemo[] = [];
+
+function DemoPreview({ src, title }: { src?: string; title: string }) {
+  const { ref, nearViewport } = useNearViewport<HTMLDivElement>(Boolean(src));
+
+  return (
+    <div ref={ref} className="aspect-video bg-gray-100 p-4">
+      {src && nearViewport && (
+        <Image src={src} alt={title} width={400} height={225} className="w-full h-full object-contain rounded-lg" />
+      )}
+    </div>
+  );
+}
+
 export default function Demos() {
+  const isMobile = useDeviceDetection(MOBILE_BREAKPOINT);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [categories, setCategories] = useState<IDemoCategory[]>([]);
-  const [demos, setDemos] = useState<IDemo[]>([]);
+  const [categories, setCategories] = useState<DemoCategoryWithCount[]>([]);
+  const [demoList, setDemoList] = useState<DemoList | null>(null);
   const [showMobileList, setShowMobileList] = useState(false);
-  const [categoryDemoCounts, setCategoryDemoCounts] = useState<Record<string, number>>({});
-  const [likedDemos, setLikedDemos] = useState<string[]>([]);
-  const [viewedDemos, setViewedDemos] = useState<string[]>([]);
+  const [likedDemos, setLikedDemos] = useState(() => new Set<string>());
+  const viewedDemos = useRef(new Set<string>());
+  const [overviewPending, setOverviewPending] = useState(true);
+  const overviewDemos = useRef<{ categoryId: string; items: IDemo[] } | null>(null);
+  const showDemos = !isMobile || showMobileList;
+  const currentList = demoList?.categoryId === selectedCategory ? demoList : null;
+  const demos = currentList?.items ?? EMPTY_DEMOS;
+  const loadingDemos = Boolean(selectedCategory && (currentList?.loading ?? true));
 
-  // 提取获取分类的函数
-  const fetchCategories = useCallback(async () => {
-    try {
-      console.log('Fetching categories...');
-      const cachedCategories = getFromCache<IDemoCategory[]>(CACHE_KEYS.CATEGORIES);
-      if (cachedCategories && Array.isArray(cachedCategories)) {
-        console.log('Using cached categories:', cachedCategories);
-        setCategories(cachedCategories);
-        if (!selectedCategory && cachedCategories.length > 0 && cachedCategories[0]._id) {
-          setSelectedCategory(cachedCategories[0]._id.toString());
-        }
-      }
+  const incrementDemoCount = (demoId: string, field: 'likes' | 'views') => {
+    setDemoList((previous) => {
+      if (!previous || previous.categoryId !== selectedCategory) return previous;
 
-      // 获取所有demos
-      const demosResponse = await fetch("/api/demos");
-      const demosData = await demosResponse.json();
-      const demoCounts: Record<string, number> = {};
-
-      if (demosData.success && Array.isArray(demosData.demos)) {
-        console.log('Demos data:', demosData.demos);
-        demosData.demos.forEach((demo: IDemo) => {
-          const categoryId = typeof demo.categoryId === 'string'
-            ? demo.categoryId
-            : demo.categoryId.toString();
-          demoCounts[categoryId] = (demoCounts[categoryId] || 0) + 1;
-        });
-        console.log('Demo counts:', demoCounts);
-      }
-
-      const response = await fetch("/api/demos/categories");
-      if (response.ok) {
-        const data = await response.json();
-        if (Array.isArray(data.categories)) {
-          console.log('Categories data:', data.categories);
-          const processedCategories = data.categories.map((category: IDemoCategory) => {
-            const categoryId = typeof category._id === 'string'
-              ? category._id
-              : category._id!.toString();
-            return {
-              ...category,
-              _id: categoryId
-            };
-          });
-
-          console.log('Processed categories:', processedCategories);
-          setCategories(processedCategories);
-          setCache(CACHE_KEYS.CATEGORIES, processedCategories);
-          setCategoryDemoCounts(demoCounts);
-
-          if (!selectedCategory && processedCategories.length > 0 && processedCategories[0]._id) {
-            setSelectedCategory(processedCategories[0]._id);
-          }
-        } else {
-          console.error("Invalid categories data format:", data);
-          setCategories([]);
-        }
-      } else {
-        console.error("Failed to fetch categories:", response.statusText);
-        setCategories([]);
-      }
-    } catch (error) {
-      console.error("Error fetching categories:", error);
-      setCategories([]);
-    }
-  }, [selectedCategory]);
-
-  // 初始加载和定时刷新分类
-  useEffect(() => {
-    console.log('Initial categories fetch');
-    fetchCategories();
-
-    const categoryInterval = setInterval(() => {
-      console.log('Refreshing categories');
-      fetchCategories();
-    }, 30000);
-
-    return () => clearInterval(categoryInterval);
-  }, [fetchCategories]);
-
-  // 提取获取demos的函数
-  const fetchDemos = async (categoryId: string) => {
-    if (!categoryId) return;
-
-    try {
-      const cacheKey = `${CACHE_KEYS.DEMOS}${categoryId}`;
-      const cachedDemos = getFromCache<IDemo[]>(cacheKey);
-      if (cachedDemos && Array.isArray(cachedDemos)) {
-        setDemos(cachedDemos);
-      }
-
-      const response = await fetch(`/api/demos?categoryId=${categoryId}`);
-      if (response.ok) {
-        const data = await response.json();
-        if (Array.isArray(data.demos)) {
-          setDemos(data.demos);
-          setCache(cacheKey, data.demos);
-        } else {
-          console.error("Invalid demos data format:", data);
-          setDemos([]);
-        }
-      } else {
-        console.error("Failed to fetch demos:", response.statusText);
-        setDemos([]);
-      }
-    } catch (error) {
-      console.error("Error fetching demos:", error);
-      setDemos([]);
-    }
+      const items = previous.items.map((demo) => demo._id?.toString() === demoId
+        ? { ...demo, [field]: (demo[field] || 0) + 1 }
+        : demo);
+      return { ...previous, items };
+    });
   };
+
+  useEffect(() => {
+    setLikedDemos(readInteractions(CACHE_KEYS.LIKED_DEMOS));
+    viewedDemos.current = readInteractions(CACHE_KEYS.VIEWED_DEMOS);
+
+    const syncInteractions = (event: StorageEvent) => {
+      if (event.key === null || event.key === CACHE_KEYS.LIKED_DEMOS) {
+        setLikedDemos(readInteractions(CACHE_KEYS.LIKED_DEMOS));
+      }
+      if (event.key === null || event.key === CACHE_KEYS.VIEWED_DEMOS) {
+        viewedDemos.current = readInteractions(CACHE_KEYS.VIEWED_DEMOS);
+      }
+    };
+    window.addEventListener("storage", syncInteractions);
+    return () => window.removeEventListener("storage", syncInteractions);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let requesting = false;
+    const applyCategories = (items: DemoCategoryWithCount[]) => {
+      setCategories(items);
+      setSelectedCategory(current => (
+        items.some(item => item._id?.toString() === current)
+          ? current
+          : items[0]?._id?.toString() ?? null
+      ));
+    };
+
+    const cached = getFromCache<DemoCategoryWithCount>(CACHE_KEYS.CATEGORIES);
+    if (cached) applyCategories(cached.data);
+    const cachedAge = cached ? Date.now() - cached.timestamp : Infinity;
+    const refreshDelay = cachedAge >= 0 && cachedAge < DEMO_REFRESH_INTERVAL
+      ? DEMO_REFRESH_INTERVAL - cachedAge
+      : 0;
+    if (refreshDelay > 0) setOverviewPending(false);
+
+    const fetchCategories = async (initial = false) => {
+      if (requesting || (!initial && document.hidden)) return;
+      requesting = true;
+      try {
+        const useOverview = initial && !window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 0.02}px)`).matches;
+        const response = await fetch(`/api/demos/categories?view=${useOverview ? 'overview' : 'counts'}`, { signal: controller.signal });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const { categories: items, initialDemos }: {
+          categories: DemoCategoryWithCount[];
+          initialDemos?: { categoryId: string; items: IDemo[] } | null;
+        } = await response.json();
+        if (controller.signal.aborted) return;
+        if (initialDemos) {
+          setCache(`${CACHE_KEYS.DEMOS}${initialDemos.categoryId}`, initialDemos.items);
+          overviewDemos.current = initialDemos;
+        }
+        applyCategories(items);
+        setCache(CACHE_KEYS.CATEGORIES, items);
+      } catch (error) {
+        if (!controller.signal.aborted) console.error('Error fetching categories:', error);
+      } finally {
+        requesting = false;
+        if (initial && !controller.signal.aborted) setOverviewPending(false);
+      }
+    };
+
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const startRefreshing = (initial: boolean) => {
+      if (controller.signal.aborted) return;
+      void fetchCategories(initial);
+      interval = setInterval(() => void fetchCategories(), DEMO_REFRESH_INTERVAL);
+    };
+    const firstRefresh = refreshDelay > 0 ? setTimeout(() => startRefreshing(false), refreshDelay) : undefined;
+    if (firstRefresh === undefined) queueMicrotask(() => startRefreshing(true));
+    return () => {
+      clearTimeout(firstRefresh);
+      clearInterval(interval);
+      controller.abort();
+    };
+  }, []);
 
   // 处理点赞
   const handleLike = async (demoId: string) => {
-    if (hasInteracted('like', demoId)) return;
+    if (likedDemos.has(demoId)) return;
     
     try {
       const response = await fetch(`/api/demos/${demoId}`, {
@@ -216,15 +204,9 @@ export default function Demos() {
       
       if (response.ok) {
         recordInteraction('like', demoId);
-        setLikedDemos(prev => [...prev, demoId]);
+        setLikedDemos(previous => new Set(previous).add(demoId));
         // 更新本地数据
-        setDemos(prevDemos => 
-          prevDemos.map(demo => 
-            demo._id === demoId 
-              ? { ...demo, likes: (demo.likes || 0) + 1 }
-              : demo
-          )
-        );
+        incrementDemoCount(demoId, 'likes');
       }
     } catch (error) {
       console.error('Error liking demo:', error);
@@ -233,7 +215,7 @@ export default function Demos() {
 
   // 处理浏览
   const handleView = async (demoId: string) => {
-    if (hasInteracted('view', demoId)) return;
+    if (viewedDemos.current.has(demoId)) return;
     
     try {
       const response = await fetch(`/api/demos/${demoId}`, {
@@ -246,36 +228,78 @@ export default function Demos() {
       
       if (response.ok) {
         recordInteraction('view', demoId);
-        setViewedDemos(prev => [...prev, demoId]);
+        viewedDemos.current.add(demoId);
         // 更新本地数据
-        setDemos(prevDemos => 
-          prevDemos.map(demo => 
-            demo._id === demoId 
-              ? { ...demo, views: (demo.views || 0) + 1 }
-              : demo
-          )
-        );
+        incrementDemoCount(demoId, 'views');
       }
     } catch (error) {
       console.error('Error updating view count:', error);
     }
   };
 
-  // 当选中的分类改变或定时刷新时获取demos
   useEffect(() => {
-    if (selectedCategory) {
-      fetchDemos(selectedCategory);
+    if (!showDemos) return;
 
-      const demoInterval = setInterval(() => {
-        fetchDemos(selectedCategory);
-      }, 30000);
-
-      return () => clearInterval(demoInterval);
+    if (!selectedCategory) {
+      setDemoList(null);
+      return;
     }
-  }, [selectedCategory]);
+
+    const controller = new AbortController();
+    const cacheKey = `${CACHE_KEYS.DEMOS}${selectedCategory}`;
+    const initialItems = overviewDemos.current?.categoryId === selectedCategory ? overviewDemos.current.items : undefined;
+    const cached = initialItems === undefined ? getFromCache<IDemo>(cacheKey) : null;
+    setDemoList({ categoryId: selectedCategory, items: initialItems ?? cached?.data ?? EMPTY_DEMOS, loading: !initialItems && !cached });
+    if (overviewPending) return;
+
+    let requesting = false;
+    const fetchDemos = async () => {
+      if (requesting || document.hidden) return;
+      requesting = true;
+      try {
+        const response = await fetch(`/api/demos?categoryId=${encodeURIComponent(selectedCategory)}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const { demos: items } = await response.json();
+        if (controller.signal.aborted) return;
+        setDemoList({ categoryId: selectedCategory, items, loading: false });
+        setCache(cacheKey, items);
+      } catch (error) {
+        if (!controller.signal.aborted) console.error('Error fetching demos:', error);
+      } finally {
+        requesting = false;
+        if (!controller.signal.aborted) {
+          setDemoList((previous) => previous?.categoryId === selectedCategory && previous.loading
+            ? { ...previous, loading: false }
+            : previous);
+        }
+      }
+    };
+
+    const cachedAge = initialItems ? 0 : cached ? Date.now() - cached.timestamp : Infinity;
+    const firstRefreshDelay = cachedAge >= 0 && cachedAge < DEMO_REFRESH_INTERVAL
+      ? DEMO_REFRESH_INTERVAL - cachedAge
+      : 0;
+    overviewDemos.current = null;
+
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const startRefreshing = () => {
+      void fetchDemos();
+      interval = setInterval(fetchDemos, DEMO_REFRESH_INTERVAL);
+    };
+    const firstRefresh = firstRefreshDelay > 0 ? setTimeout(startRefreshing, firstRefreshDelay) : undefined;
+    if (firstRefresh === undefined) startRefreshing();
+
+    return () => {
+      clearTimeout(firstRefresh);
+      clearInterval(interval);
+      controller.abort();
+    };
+  }, [selectedCategory, overviewPending, showDemos]);
 
   // Web layout
-  const WebLayout = () => (
+  const renderWebLayout = () => (
     <div className="flex min-h-screen">
       {/* Sidebar */}
       <aside className="w-64 border-r bg-white">
@@ -294,7 +318,7 @@ export default function Demos() {
               <div className="flex justify-between items-center">
                 <span>{category.name}</span>
                 <span className="text-sm opacity-60">
-                  {categoryDemoCounts[category._id?.toString() || ""] || 0} 个Demo
+                  {category.count} 个Demo
                 </span>
               </div>
             </button>
@@ -318,17 +342,7 @@ export default function Demos() {
                 }
               }}
             >
-              <div className="aspect-video bg-gray-100 p-4">
-                {demo.gifUrl && (
-                  <Image
-                    src={demo.gifUrl}
-                    alt={demo.name}
-                    width={400}
-                    height={225}
-                    className="w-full h-full object-contain rounded-lg"
-                  />
-                )}
-              </div>
+              <DemoPreview src={demo.gifUrl} title={demo.name} />
               <div className="p-4">
                 <h3 className="font-medium mb-2">{demo.name}</h3>
                 <p className="text-sm text-gray-600 mb-2">
@@ -359,12 +373,12 @@ export default function Demos() {
                       if (demo._id) handleLike(demo._id.toString());
                     }}
                     className={`flex items-center gap-1 ${
-                      demo._id && hasInteracted('like', demo._id.toString())
+                      demo._id && likedDemos.has(demo._id.toString())
                         ? 'text-red-500' 
                         : 'hover:text-red-500'
                     }`}
                   >
-                    <svg className="w-4 h-4" fill={demo._id && hasInteracted('like', demo._id.toString()) ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24">
+                    <svg className="w-4 h-4" fill={demo._id && likedDemos.has(demo._id.toString()) ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
                     </svg>
                     {demo.likes || 0}
@@ -385,7 +399,7 @@ export default function Demos() {
   );
 
   // Mobile layout
-  const MobileLayout = () => (
+  const renderMobileLayout = () => (
     <>
       {showMobileList ? (
         <div className="flex flex-col min-h-screen bg-white h-[100vh]">
@@ -405,6 +419,7 @@ export default function Demos() {
             </div>
           </div>
           <div className="p-4 space-y-4 overflow-y-auto">
+            {loadingDemos && <p role="status" className="text-sm text-gray-500">正在加载演示…</p>}
             {demos.map((demo) => (
               <div
                 key={demo._id?.toString()}
@@ -416,17 +431,7 @@ export default function Demos() {
                   }
                 }}
               >
-                <div className="aspect-video bg-gray-100 p-4">
-                  {demo.gifUrl && (
-                    <Image
-                      src={demo.gifUrl}
-                      alt={demo.name}
-                      width={400}
-                      height={225}
-                      className="w-full h-full object-contain rounded-lg"
-                    />
-                  )}
-                </div>
+                <DemoPreview src={demo.gifUrl} title={demo.name} />
                 <div className="p-4">
                   <h3 className="font-medium mb-2">{demo.name}</h3>
                   <p className="text-sm text-gray-600 mb-2">
@@ -457,12 +462,12 @@ export default function Demos() {
                         if (demo._id) handleLike(demo._id.toString());
                       }}
                       className={`flex items-center gap-1 ${
-                        demo._id && hasInteracted('like', demo._id.toString())
+                        demo._id && likedDemos.has(demo._id.toString())
                           ? 'text-red-500' 
                           : 'hover:text-red-500'
                       }`}
                     >
-                      <svg className="w-4 h-4" fill={demo._id && hasInteracted('like', demo._id.toString()) ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24">
+                      <svg className="w-4 h-4" fill={demo._id && likedDemos.has(demo._id.toString()) ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
                       </svg>
                       {demo.likes || 0}
@@ -495,7 +500,7 @@ export default function Demos() {
                 <div className="flex justify-between items-center">
                   <span>{category.name}</span>
                   <span className="text-sm text-gray-500">
-                    {categoryDemoCounts[category._id?.toString() || ""] || 0} 个Demo
+                    {category.count} 个Demo
                   </span>
                 </div>
               </button>
@@ -508,12 +513,7 @@ export default function Demos() {
 
   return (
     <div className="min-h-screen bg-white flex-1">
-      <div className="lg:hidden">
-        <MobileLayout />
-      </div>
-      <div className="hidden lg:block">
-        <WebLayout />
-      </div>
+      {isMobile ? renderMobileLayout() : renderWebLayout()}
     </div>
   );
 }

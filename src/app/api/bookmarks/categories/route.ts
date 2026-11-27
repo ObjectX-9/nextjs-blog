@@ -1,23 +1,32 @@
-import { IBookmarkCategory } from "@/app/model/bookmark";
+import { IBookmark, IBookmarkCategory } from "@/app/model/bookmark";
 import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../../data";
 import { bookmarkDb, bookmarkCategoryDb } from "@/utils/db-instances";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
+import { invalidateBookmarkCategoryCounts } from "../category-counts";
 
 export const GET = withErrorHandler<[Request], { categories: IBookmarkCategory[] }>(async (request: Request) => {
   // 获取所有分类
   const categories = await bookmarkCategoryDb.find({}, { sort: { createdAt: -1 } });
 
-  // 为每个分类获取对应的收藏夹
-  const categoriesWithBookmarksPromises = categories.map(async (category) => {
-    const bookmarks = await bookmarkDb.find({ categoryId: category._id }, { sort: { createdAt: -1 } });
+  const categoryIds = categories.flatMap(({ _id }) => _id ? [_id] : []);
+  const bookmarks = categoryIds.length > 0
+    ? await bookmarkDb.find({ categoryId: { $in: categoryIds } }, { sort: { createdAt: -1 } })
+    : [];
 
-    return {
-      ...category,
-      bookmarks
-    };
-  });
+  const bookmarksByCategory = new Map<string, IBookmark[]>();
+  for (const bookmark of bookmarks) {
+    const group = bookmarksByCategory.get(bookmark.categoryId);
+    if (group) {
+      group.push(bookmark);
+    } else {
+      bookmarksByCategory.set(bookmark.categoryId, [bookmark]);
+    }
+  }
 
-  const categoriesWithBookmarks = await Promise.all(categoriesWithBookmarksPromises);
+  const categoriesWithBookmarks = categories.map((category) => ({
+    ...category,
+    bookmarks: (category._id && bookmarksByCategory.get(category._id)) || [],
+  }));
 
   return successResponse({ categories: categoriesWithBookmarks }, '获取收藏夹分类成功');
 });
@@ -69,7 +78,8 @@ export const DELETE = withErrorHandler<[Request], { category: any }>(async (requ
   }
 
   // 删除该分类下的所有收藏夹
-  await bookmarkDb.deleteMany({ categoryId: id });
+  const deletedBookmarks = await bookmarkDb.deleteMany({ categoryId: id });
+  if (deletedBookmarks.deletedCount > 0) invalidateBookmarkCategoryCounts();
 
   // 删除分类
   const result = await bookmarkCategoryDb.deleteById(id!);

@@ -1,5 +1,6 @@
 import { request } from "@/utils/request";
-import { Article, ArticleCountByCategory, PaginatedArticles, ArticleCategory } from "../model/article";
+import type { ArticleOverview } from "../model/article";
+import { Article, ArticleCountByCategory, ArticleStatus, ArticleTableItem, ArticleTitle, PaginatedArticleList, PaginatedArticles, ArticleCategory } from "../model/article";
 
 interface GetArticlesParams {
   page?: number;
@@ -67,13 +68,38 @@ class ArticlesBusiness {
     return response.data;
   }
 
+  async getPublishedArticleList({ page, limit, categoryId, sortBy }: Pick<GetArticlesParams, 'page' | 'limit' | 'categoryId' | 'sortBy'>, signal?: AbortSignal): Promise<PaginatedArticleList> {
+    const response = await request.get<PaginatedArticleList>('articles', {
+      page,
+      limit,
+      categoryId,
+      sortBy,
+      status: ArticleStatus.PUBLISHED,
+      view: 'list',
+    }, { signal });
+    return response.data;
+  }
+
+  async getArticleTitles(limit: number): Promise<ArticleTitle[]> {
+    const response = await request.get<PaginatedArticleList<ArticleTitle>>('articles', { limit, view: 'titles' });
+    return response.data.items;
+  }
+
+  async getArticleTable(params: GetArticlesParams, signal: AbortSignal): Promise<PaginatedArticles<ArticleTableItem>> {
+    const response = await request.get<PaginatedArticles<ArticleTableItem>>('articles', {
+      ...params,
+      view: 'table',
+    }, { signal });
+    return response.data;
+  }
+
   /**
    * 获取单篇文章
    */
-  async getArticle(id: string): Promise<Article> {
+  async getArticle(id: string, signal?: AbortSignal): Promise<Article> {
     const response = await request.get<Article>(`articles`, {
       id,
-    });
+    }, { signal });
     return response.data;
   }
 
@@ -96,9 +122,14 @@ class ArticlesBusiness {
   /**
    * 获取每个分类的文章数量
    */
-  async getArticleCountByCategory(): Promise<ArticleCountByCategory[]> {
+  async getArticleCountByCategory(signal?: AbortSignal): Promise<ArticleCountByCategory[]> {
     // 直接调用统计API，避免获取大量文章数据
-    const response = await request.get<ArticleCountByCategory[]>('articles/categories/stats');
+    const response = await request.get<ArticleCountByCategory[]>('articles/categories/stats', undefined, { signal });
+    return response.data;
+  }
+
+  async getArticleOverview(signal: AbortSignal, category?: string): Promise<ArticleOverview> {
+    const response = await request.get<ArticleOverview>('articles/categories/stats', { view: 'overview', category }, { signal });
     return response.data;
   }
 

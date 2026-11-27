@@ -1,91 +1,113 @@
-import { useState, useEffect, useCallback } from 'react';
-import { IPhoto } from '@/app/model/photo';
-import { photosBusiness } from '@/app/business/photos';
-import { useLocalCache } from './useLocalCache';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { IPhoto, PhotoGridPage } from '@/app/model/photo';
+import { ALBUM_PAGE_SIZE, photosBusiness } from '@/app/business/photos';
 
-// 缓存键常量
-const CACHE_KEYS = {
-    PHOTOS: 'album_photos',
-    LAST_FETCH: 'album_last_fetch',
-} as const;
+const EMPTY_PHOTOS: IPhoto[] = [];
 
-// 缓存时间设置
-const CACHE_DURATION = 5 * 60 * 1000; // 5分钟
-const REFRESH_INTERVAL = 30000; // 30秒
-
-export interface UsePhotosReturn {
+interface PhotosState {
+    query: string;
     photos: IPhoto[];
+    page: number;
+    cursor?: Pick<IPhoto, '_id' | 'date'>;
+    total: number;
+    hasMore: boolean;
     loading: boolean;
-    error: string | null;
-    refetch: () => Promise<void>;
+    error: boolean;
 }
 
-export const usePhotos = (): UsePhotosReturn => {
-    const [photos, setPhotos] = useState<IPhoto[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-    const { getFromCache, setCache } = useLocalCache(CACHE_DURATION);
+function initialState(query: string): PhotosState {
+    return { query, photos: EMPTY_PHOTOS, page: 0, total: 0, hasMore: false, loading: true, error: false };
+}
 
-    const shouldFetchData = useCallback((): boolean => {
-        const lastFetch = getFromCache<{ timestamp: number }>(CACHE_KEYS.LAST_FETCH);
-        if (!lastFetch) return true;
-        return Date.now() - lastFetch.timestamp > REFRESH_INTERVAL;
-    }, [getFromCache]);
+export function usePhotos(query: string) {
+    const [state, setState] = useState(() => initialState(query));
+    const pending = useRef<AbortController | null>(null);
+    const paginationProgress = useRef({ query, page: 0 });
+    const loadedIds = useRef(new Set<string>());
+    const current = state.query === query ? state : initialState(query);
 
-    const updateLastFetchTime = useCallback((): void => {
-        setCache(CACHE_KEYS.LAST_FETCH, { timestamp: Date.now() });
-    }, [setCache]);
+    const fetchPage = useCallback(async (page: number, cursor?: PhotosState['cursor'], cached?: PhotoGridPage) => {
+        const progress = paginationProgress.current;
+        if (pending.current || progress.query !== query || (page > 1 && page !== progress.page + 1)) return;
 
-    const fetchPhotos = useCallback(async (force: boolean = false) => {
-        if (!force && !shouldFetchData()) {
-            return;
+        const controller = new AbortController();
+        pending.current = controller;
+        const firstPage = page === 1;
+        if (!cached) {
+            setState((previous) => firstPage
+                ? initialState(query)
+                : { ...previous, loading: true, error: false });
         }
 
         try {
-            setError(null);
-            const fetchedPhotos = await photosBusiness.getPhotos();
-            setPhotos(fetchedPhotos);
-            setCache(CACHE_KEYS.PHOTOS, fetchedPhotos);
-            updateLastFetchTime();
-        } catch (err) {
-            console.error('Error fetching photos:', err);
+            const { items, pagination } = cached ?? await photosBusiness.getPhotoGrid(page, ALBUM_PAGE_SIZE, query, controller.signal, cursor);
+            if (controller.signal.aborted) return;
 
-            // 如果请求失败，尝试使用缓存
-            const cached = getFromCache<IPhoto[]>(CACHE_KEYS.PHOTOS);
-            if (cached) {
-                setPhotos(cached);
-            } else {
-                setError(err instanceof Error ? err.message : 'Failed to fetch photos');
+            // Reject stale scroll or preview callbacks before React commits the new page.
+            progress.page = page;
+            const ids = loadedIds.current;
+            if (firstPage) ids.clear();
+            const newPhotos = items.filter(({ _id }) => {
+                if (!_id) return true;
+                if (ids.has(_id)) return false;
+                ids.add(_id);
+                return true;
+            });
+
+            setState((previous) => {
+                const photos = firstPage ? newPhotos
+                    : newPhotos.length ? [...previous.photos, ...newPhotos] : previous.photos;
+                return {
+                    query,
+                    photos,
+                    page,
+                    cursor: items[items.length - 1],
+                    total: pagination.total ?? Math.max(previous.total, photos.length),
+                    hasMore: items.length > 0 && pagination.hasMore,
+                    loading: false,
+                    error: false,
+                };
+            });
+        } catch {
+            if (!controller.signal.aborted) {
+                setState((previous) => ({ ...previous, loading: false, error: true }));
             }
         } finally {
-            setLoading(false);
+            if (pending.current === controller) pending.current = null;
         }
-    }, [shouldFetchData, setCache, updateLastFetchTime, getFromCache]);
+    }, [query]);
 
-    // 公开的refetch方法
-    const refetch = useCallback(() => fetchPhotos(true), [fetchPhotos]);
-
-    useEffect(() => {
-        // 首先尝试使用缓存数据
-        const cached = getFromCache<IPhoto[]>(CACHE_KEYS.PHOTOS);
-        if (cached && cached.length > 0) {
-            setPhotos(cached);
-            setLoading(false);
+    useLayoutEffect(() => {
+        let active = true;
+        paginationProgress.current = { query, page: 0 };
+        const cached = photosBusiness.peekPhotoGrid(ALBUM_PAGE_SIZE, query);
+        if (cached) void fetchPage(1, undefined, cached);
+        else {
+            queueMicrotask(() => {
+                if (active) void fetchPage(1);
+            });
         }
+        return () => {
+            active = false;
+            pending.current?.abort();
+            pending.current = null;
+        };
+    }, [fetchPage, query]);
 
-        // 检查是否需要获取新数据
-        fetchPhotos(true);
-
-        // 每30秒尝试刷新一次
-        const interval = setInterval(() => fetchPhotos(false), REFRESH_INTERVAL);
-
-        return () => clearInterval(interval);
-    }, [fetchPhotos, getFromCache]);
+    const refetch = useCallback(() => fetchPage(1), [fetchPage]);
+    const loadMore = useCallback(() => {
+        if (!current.loading && current.hasMore) void fetchPage(current.page + 1, current.cursor);
+    }, [current.hasMore, current.loading, current.page, current.cursor, fetchPage]);
 
     return {
-        photos,
-        loading,
-        error,
+        photos: current.photos,
+        total: current.total,
+        hasMore: current.hasMore,
+        loading: current.page === 0 && current.loading,
+        error: current.page === 0 && current.error,
+        loadingMore: current.page > 0 && current.loading,
+        moreError: current.page > 0 && current.error,
         refetch,
+        loadMore,
     };
-}; 
+}

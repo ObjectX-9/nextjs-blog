@@ -13,7 +13,7 @@ interface WorkExperienceProps {
   calculateDuration: (startDate: string, endDate: string | null) => { years: number; months: number };
 }
 
-export const WorkExperience = ({ experiences, calculateDuration }: WorkExperienceProps) => {
+export const WorkExperience = memo(function WorkExperience({ experiences, calculateDuration }: WorkExperienceProps) {
   const ensureHttps = (url: string) => {
     if (!url) return '';
     if (url.startsWith('http://') || url.startsWith('https://')) {
@@ -58,4 +58,6 @@ export const WorkExperience = ({ experiences, calculateDuration }: WorkExperienc
       })}
     </div>
   );
-};
+});
+import { memo } from "react";
+

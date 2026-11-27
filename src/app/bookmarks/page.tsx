@@ -1,30 +1,36 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
-import { IBookmark, IBookmarkCategory } from "../model/bookmark";
+import { useState, useEffect, useLayoutEffect, useCallback } from "react";
+import type { BookmarkOverview, IBookmark, IBookmarkCategory } from "../model/bookmark";
 import { bookmarksBusiness } from "@/app/business/bookmarks";
 import { BookmarksSkeleton } from "@/components/bookmarks/BookmarksSkeleton";
 import { WebBookmarksView } from "./WebBookmarksView";
 import { MobileBookmarksView } from "./MobileBookmarksView";
 import { SearchBox } from "./SearchBox";
+import { useDeviceDetection } from "@/hooks/useDeviceDetection";
+
+const EMPTY_BOOKMARKS: IBookmark[] = [];
+const MOBILE_BREAKPOINT = 1024;
+const CATEGORY_CACHE_TTL = 30_000;
+type CategoryBookmarks = { bookmarks: IBookmark[]; fetchedAt: number };
 
 export default function Bookmarks() {
+  const isMobile = useDeviceDetection(MOBILE_BREAKPOINT);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [categories, setCategories] = useState<IBookmarkCategory[]>([]);
-  const [bookmarks, setBookmarks] = useState<IBookmark[]>([]);
+  const [bookmarksByCategory, setBookmarksByCategory] = useState(() => new Map<string, CategoryBookmarks>());
   const [categoryBookmarkCounts, setCategoryBookmarkCounts] = useState<
     Record<string, number>
   >({});
   const [isLoading, setIsLoading] = useState(true);
+  const [showMobileList, setShowMobileList] = useState(false);
+  const [loadingCategory, setLoadingCategory] = useState<string | null>(null);
 
   // 搜索相关状态
   const [searchResults, setSearchResults] = useState<IBookmark[]>([]);
   const [isSearchMode, setIsSearchMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearchBox, setShowSearchBox] = useState(false);
-
-  // 跟踪是否已经设置了初始分类
-  const hasSetInitialCategory = useRef(false);
 
   // 处理搜索结果
   const handleSearchResults = useCallback((results: IBookmark[], isSearching: boolean, query: string) => {
@@ -38,92 +44,79 @@ export default function Bookmarks() {
     setShowSearchBox(prev => !prev);
   }, []);
 
-  // 获取分类和统计数据
-  const fetchCategories = useCallback(async () => {
-    try {
-      // 使用统计API获取分类和书签数量
-      const [categoriesData, categoryStats] = await Promise.all([
-        bookmarksBusiness.getBookmarkCategories(),
-        bookmarksBusiness.getBookmarkCategoryStats()
-      ]);
-
-      if (Array.isArray(categoriesData)) {
-        const processedCategories = categoriesData.map(
-          (category: IBookmarkCategory) => {
-            const categoryId = category._id || '';
-            return {
-              ...category,
-              _id: categoryId,
-            };
-          }
-        );
-
-        // 从统计数据中构建书签数量映射
-        const bookmarkCounts: Record<string, number> = {};
-        if (Array.isArray(categoryStats)) {
-          categoryStats.forEach((stat) => {
-            bookmarkCounts[stat.categoryId] = stat.count;
-          });
-        }
-
-        setCategories(processedCategories);
-        setCategoryBookmarkCounts(bookmarkCounts);
-
-        // 只在首次加载时设置默认分类
-        if (
-          !hasSetInitialCategory.current &&
-          processedCategories.length > 0 &&
-          processedCategories[0]._id
-        ) {
-          setSelectedCategory(processedCategories[0]._id);
-          hasSetInitialCategory.current = true;
-        }
-      } else {
-        setCategories([]);
-      }
-      setIsLoading(false);
-    } catch (error) {
-      setCategories([]);
-      setIsLoading(false);
-    }
+  const saveCategoryBookmarks = useCallback((categoryId: string, bookmarks: IBookmark[]) => {
+    const entry = { bookmarks, fetchedAt: Date.now() };
+    setBookmarksByCategory(previous => new Map(previous).set(categoryId, entry));
   }, []);
 
-  // 获取书签数据
-  const fetchBookmarks = useCallback(
-    async (categoryId: string) => {
-      if (!categoryId) return;
-
-      try {
-        const bookmarksData = await bookmarksBusiness.getBookmarks({ categoryId });
-        if (Array.isArray(bookmarksData)) {
-          setBookmarks(bookmarksData);
-        } else {
-          console.error("Invalid bookmarks data format:", bookmarksData);
-          setBookmarks([]);
-        }
-      } catch (error) {
-        console.error("Error fetching bookmarks:", error);
-        setBookmarks([]);
+  useLayoutEffect(() => {
+    const applyOverview = ({ categories: stats, bookmarks }: BookmarkOverview) => {
+      setCategories(stats.map(({ categoryId, categoryName }) => ({
+        _id: categoryId,
+        name: categoryName,
+        bookmarks: [],
+      })));
+      setCategoryBookmarkCounts(Object.fromEntries(stats.map(({ categoryId, count }) => [categoryId, count])));
+      const first = stats[0]?.categoryId;
+      if (first) {
+        if (bookmarks) saveCategoryBookmarks(first, bookmarks);
+        setSelectedCategory(first);
       }
-    },
-    []
-  );
+    };
 
-  // 初始加载
-  useEffect(() => {
-    setIsLoading(true);
-    fetchCategories();
-  }, [fetchCategories]);
-
-  // 当选中的分类改变时获取书签
-  useEffect(() => {
-    if (selectedCategory && !isSearchMode) {
-      fetchBookmarks(selectedCategory);
+    const startsOnMobile = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 0.02}px)`).matches;
+    const cached = bookmarksBusiness.peekBookmarkOverview(startsOnMobile);
+    if (cached) {
+      applyOverview(cached);
+      setIsLoading(false);
+      return;
     }
-  }, [selectedCategory, fetchBookmarks, isSearchMode]);
 
-  // 确定要显示的书签和标题
-  const displayBookmarks = isSearchMode ? searchResults : bookmarks;
+    const controller = new AbortController();
+    const { signal } = controller;
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      const initialData = startsOnMobile
+        ? bookmarksBusiness.getBookmarkCategoryStats('recent', signal).then(categories => ({ categories, bookmarks: null }))
+        : bookmarksBusiness.getBookmarkOverview(signal);
+      initialData
+        .then((overview) => {
+          if (!signal.aborted) applyOverview(overview);
+        })
+        .catch((error) => {
+          if (!signal.aborted) console.error("Failed to load bookmarks:", error);
+        })
+        .finally(() => {
+          if (!signal.aborted) setIsLoading(false);
+        });
+    });
+    return () => controller.abort();
+  }, [saveCategoryBookmarks]);
+
+  const categoryEntry = selectedCategory ? bookmarksByCategory.get(selectedCategory) : undefined;
+  const showCategoryBookmarks = !isMobile || showMobileList;
+  useEffect(() => {
+    if (!showCategoryBookmarks || !selectedCategory || isSearchMode) return;
+    if (categoryEntry && Date.now() - categoryEntry.fetchedAt < CATEGORY_CACHE_TTL) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoadingCategory(selectedCategory);
+    bookmarksBusiness.getBookmarks({ categoryId: selectedCategory }, signal)
+      .then((bookmarks) => {
+        if (!signal.aborted) saveCategoryBookmarks(selectedCategory, bookmarks);
+      })
+      .catch((error) => {
+        if (!signal.aborted) console.error("Failed to load bookmarks:", error);
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoadingCategory(null);
+      });
+    return () => controller.abort();
+  }, [showCategoryBookmarks, selectedCategory, isSearchMode, categoryEntry, saveCategoryBookmarks]);
+
+  const categoryBookmarks = categoryEntry?.bookmarks;
+  const displayBookmarks = isSearchMode ? searchResults : categoryBookmarks ?? EMPTY_BOOKMARKS;
   const displayTitle = isSearchMode
     ? `搜索结果: "${searchQuery}" (${searchResults.length}个)`
     : null;
@@ -141,36 +134,28 @@ export default function Bookmarks() {
     );
   }
 
+  const viewProps = {
+    categories,
+    selectedCategory,
+    setSelectedCategory,
+    bookmarks: displayBookmarks,
+    categoryBookmarkCounts,
+    searchBox: <SearchBox onSearchResults={handleSearchResults} />,
+    displayTitle,
+    isSearchMode,
+    showSearchBox,
+    toggleSearchBox,
+  };
   return (
     <div className="min-h-screen bg-white flex-1">
-      <div className="lg:hidden">
+      {isMobile ? (
         <MobileBookmarksView
-          categories={categories}
-          selectedCategory={selectedCategory}
-          setSelectedCategory={setSelectedCategory}
-          bookmarks={displayBookmarks}
-          categoryBookmarkCounts={categoryBookmarkCounts}
-          searchBox={<SearchBox onSearchResults={handleSearchResults} />}
-          displayTitle={displayTitle}
-          isSearchMode={isSearchMode}
-          showSearchBox={showSearchBox}
-          toggleSearchBox={toggleSearchBox}
+          {...viewProps}
+          showMobileList={showMobileList}
+          setShowMobileList={setShowMobileList}
+          loading={!isSearchMode && loadingCategory !== null && loadingCategory === selectedCategory && !categoryBookmarks}
         />
-      </div>
-      <div className="hidden lg:block">
-        <WebBookmarksView
-          categories={categories}
-          selectedCategory={selectedCategory}
-          setSelectedCategory={setSelectedCategory}
-          bookmarks={displayBookmarks}
-          categoryBookmarkCounts={categoryBookmarkCounts}
-          searchBox={<SearchBox onSearchResults={handleSearchResults} />}
-          displayTitle={displayTitle}
-          isSearchMode={isSearchMode}
-          showSearchBox={showSearchBox}
-          toggleSearchBox={toggleSearchBox}
-        />
-      </div>
+      ) : <WebBookmarksView {...viewProps} />}
     </div>
   );
 }

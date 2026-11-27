@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import imageCompression from "browser-image-compression";
+import { useState, useEffect } from "react";
 import Image from "next/image";
+import { useAdminPagination } from "@/hooks/useAdminPagination";
+import { DouyinVideoPreview } from "@/components/DouyinVideoPreview";
 import {
     Button,
     Modal,
@@ -14,6 +15,8 @@ import {
     message,
     Typography,
     Popconfirm,
+    Pagination,
+    Spin,
     Switch,
 } from "antd";
 import {
@@ -28,74 +31,17 @@ import { IFitnessRecord, IFitnessImage, IFitnessVideo } from "@/app/model/fitnes
 
 const { Text, Paragraph } = Typography;
 
-// 抖音视频预览组件 - 自动加载
-function DouyinVideoPreview({ url }: { url: string }) {
-    const [videoInfo, setVideoInfo] = useState<{ videoUrl: string; coverUrl: string; title: string } | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-
-    useEffect(() => {
-        const fetchVideo = async () => {
-            try {
-                const res = await fetch('/api/douyin/parse', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url }),
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error);
-                setVideoInfo(data);
-            } catch (e) {
-                setError(e instanceof Error ? e.message : '解析失败');
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchVideo();
-    }, [url]);
-
-    if (loading) {
-        return (
-            <div className="w-full h-full bg-gray-100 rounded-lg flex items-center justify-center">
-                <div className="text-center">
-                    <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-pink-500 mx-auto mb-2"></div>
-                    <Text className="text-xs text-gray-500">解析中...</Text>
-                </div>
-            </div>
-        );
-    }
-
-    if (error || !videoInfo?.videoUrl) {
-        return (
-            <div className="w-full h-full bg-gradient-to-br from-pink-50 to-purple-50 rounded-lg flex flex-col items-center justify-center">
-                <VideoCameraOutlined className="text-3xl text-pink-500 mb-2" />
-                <Text className="text-sm text-gray-600">抖音视频</Text>
-                {error && <Text className="text-xs text-red-500 mt-1">{error}</Text>}
-                <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-500 mt-2 hover:underline">
-                    查看原视频 →
-                </a>
-            </div>
-        );
-    }
-
-    const proxyUrl = `/api/douyin/proxy?url=${encodeURIComponent(videoInfo.videoUrl)}`;
-    return (
-        <video
-            src={proxyUrl}
-            controls
-            className="w-full h-full object-contain bg-black rounded-lg"
-            poster={videoInfo.coverUrl}
-            playsInline
-        />
-    );
+async function loadPage(page: number, limit: number, signal: AbortSignal) {
+  const { records, pagination } = await fitnessBusiness.getFitnessRecordsWithPagination({ page, limit }, signal);
+  return { items: records, total: pagination?.total ?? records.length };
 }
 
 export default function FitnessAdmin() {
     const [form] = Form.useForm();
-    const [records, setRecords] = useState<IFitnessRecord[]>([]);
+    const { items: records, page, pageSize, total, loading, error, setPage, refresh } = useAdminPagination(loadPage);
     const [editingRecord, setEditingRecord] = useState<IFitnessRecord | null>(null);
     const [expandedDescriptions, setExpandedDescriptions] = useState<{
-        [key: number]: boolean;
+        [key: string]: boolean;
     }>({});
     const [isUploading, setIsUploading] = useState(false);
     const [selectedImages, setSelectedImages] = useState<File[]>([]);
@@ -105,20 +51,9 @@ export default function FitnessAdmin() {
     const [isCompressing, setIsCompressing] = useState(false);
     const [douyinUrl, setDouyinUrl] = useState('');
 
-    // Fetch records on component mount
-    const fetchRecords = useCallback(async () => {
-        try {
-            const records = await fitnessBusiness.getFitnessRecords();
-            setRecords(sortRecords(records));
-        } catch (error) {
-            console.error("Error fetching fitness records:", error);
-            message.error("加载失败，请刷新页面重试");
-        }
-    }, []);
-
     useEffect(() => {
-        fetchRecords();
-    }, [fetchRecords]);
+      if (error) message.error("加载失败，请刷新页面重试");
+    }, [error]);
 
     const handleAddRecord = () => {
         const now = new Date();
@@ -150,7 +85,7 @@ export default function FitnessAdmin() {
         try {
             await fitnessBusiness.deleteFitnessRecord(record._id);
             message.success("删除成功");
-            await fetchRecords();
+            refresh();
         } catch (error) {
             console.error("Error deleting fitness record:", error);
             message.error("删除失败，请重试");
@@ -169,6 +104,7 @@ export default function FitnessAdmin() {
             console.log("开始压缩图片...");
             console.log("原始文件大小:", (file.size / 1024 / 1024).toFixed(2), "MB");
 
+            const { default: imageCompression } = await import("browser-image-compression");
             const compressedFile = await imageCompression(file, options);
             console.log(
                 "压缩后文件大小:",
@@ -284,7 +220,7 @@ export default function FitnessAdmin() {
                 }
 
                 message.success("保存成功");
-                await fetchRecords();
+                refresh(!recordToSave._id);
                 setEditingRecord(null);
                 form.resetFields();
                 clearMedia();
@@ -341,16 +277,10 @@ export default function FitnessAdmin() {
         message.success('抖音视频已添加');
     };
 
-    const sortRecords = (records: IFitnessRecord[]) => {
-        return [...records].sort((a, b) => {
-            return new Date(b.date).getTime() - new Date(a.date).getTime(); // 降序排列，最新的在前
-        });
-    };
-
-    const toggleDescription = (index: number) => {
+    const toggleDescription = (id: string) => {
         setExpandedDescriptions((prev) => ({
             ...prev,
-            [index]: !prev[index],
+            [id]: !prev[id],
         }));
     };
 
@@ -452,8 +382,8 @@ export default function FitnessAdmin() {
             </div>
 
             <div className="space-y-4">
-                {records.map((record, index) => (
-                    <Card key={index} className="w-full shadow-sm hover:shadow-md transition-shadow">
+                {loading ? <Spin /> : records.map((record, index) => (
+                    <Card key={record._id ?? index} className="w-full shadow-sm hover:shadow-md transition-shadow">
                         <div className="flex flex-col space-y-4">
                             <div className="flex flex-col space-y-2">
                                 <Space align="start" className="flex-wrap">
@@ -502,6 +432,7 @@ export default function FitnessAdmin() {
                                                     <DouyinVideoPreview url={video.url} />
                                                 ) : (
                                                     <video
+                                                        preload="metadata"
                                                         src={video.url}
                                                         controls
                                                         className="w-full h-full object-cover"
@@ -517,11 +448,11 @@ export default function FitnessAdmin() {
 
                                 <Paragraph
                                     ellipsis={
-                                        !expandedDescriptions[index]
+                                        !expandedDescriptions[record._id ?? String(index)]
                                             ? { rows: 3, expandable: true, symbol: "展开" }
                                             : false
                                     }
-                                    onClick={() => toggleDescription(index)}
+                                    onClick={() => toggleDescription(record._id ?? String(index))}
                                     className="text-gray-600 mb-0"
                                 >
                                     {record.description}
@@ -551,6 +482,16 @@ export default function FitnessAdmin() {
                     </Card>
                 ))}
             </div>
+            {total > pageSize && (
+              <Pagination
+                className="mt-6"
+                current={page}
+                pageSize={pageSize}
+                total={total}
+                showSizeChanger={false}
+                onChange={setPage}
+              />
+            )}
 
             <Modal
                 title={editingRecord?._id ? "编辑记录" : "添加记录"}
@@ -697,6 +638,7 @@ export default function FitnessAdmin() {
                                             <DouyinVideoPreview url={video.url} />
                                         ) : (
                                             <video
+                                                preload="metadata"
                                                 src={video.url}
                                                 controls
                                                 className="w-full h-32 object-cover rounded"
@@ -731,6 +673,7 @@ export default function FitnessAdmin() {
                                     {videoPreviewUrls.map((url, index) => (
                                         <div key={index} className="relative">
                                             <video
+                                                preload="metadata"
                                                 src={url}
                                                 controls
                                                 className="w-full h-32 object-cover rounded"

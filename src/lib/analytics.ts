@@ -35,7 +35,7 @@ class Analytics {
         document.addEventListener('visibilitychange', this.handleVisibilityChange);
 
         // 监听页面卸载
-        window.addEventListener('beforeunload', this.handleBeforeUnload);
+        window.addEventListener('pagehide', this.handlePageHide);
 
         // 开始心跳
         this.startHeartbeat();
@@ -142,16 +142,20 @@ class Analytics {
         const bypassRateLimit = type === 'heartbeat' || type === 'duration';
 
         if (!bypassRateLimit && this.isRateLimited()) {
+            if (type === 'pageview' && data.previousPage) {
+                void this.send('duration', { sessionId: data.sessionId, ...data.previousPage });
+            }
             return;
         }
 
-        this.recordRequest();
+        if (!bypassRateLimit) this.recordRequest();
 
         try {
             await fetch(ANALYTICS_ENDPOINT, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ type, data }),
+                priority: 'low',
                 keepalive: true, // 确保页面卸载时也能发送
             });
         } catch (error) {
@@ -170,16 +174,9 @@ class Analytics {
             return;
         }
 
-        // 发送上一页的停留时间
-        if (this.currentPath && this.pageEnterTime && this.currentPath !== newPath) {
-            const duration = Math.round((Date.now() - this.pageEnterTime) / 1000);
-            this.send('duration', {
-                sessionId: this.sessionId,
-                path: this.currentPath,
-                duration,
-            });
-        }
-
+        const previousPage = this.currentPath && this.pageEnterTime && this.currentPath !== newPath
+            ? { path: this.currentPath, duration: Math.round((Date.now() - this.pageEnterTime) / 1000) }
+            : undefined;
         this.currentPath = newPath;
         this.pageEnterTime = Date.now();
 
@@ -189,6 +186,7 @@ class Analytics {
             sessionId: this.sessionId,
             visitorId: this.visitorId,
             path: this.currentPath,
+            previousPage,
             title: document.title,
             referrer: document.referrer,
             ...utmParams,
@@ -244,6 +242,8 @@ class Analytics {
 
     // 心跳
     private startHeartbeat() {
+        if (document.hidden || this.heartbeatTimer !== null) return;
+
         this.heartbeatTimer = setInterval(() => {
             this.send('heartbeat', {
                 sessionId: this.sessionId,
@@ -271,7 +271,9 @@ class Analytics {
     };
 
     // 页面卸载处理
-    private handleBeforeUnload = () => {
+    private handlePageHide = (event: PageTransitionEvent) => {
+        if (event.persisted) return;
+
         // 发送最后的停留时间
         if (this.currentPath && this.pageEnterTime) {
             const duration = Math.round((Date.now() - this.pageEnterTime) / 1000);
@@ -287,7 +289,7 @@ class Analytics {
     destroy() {
         this.stopHeartbeat();
         document.removeEventListener('visibilitychange', this.handleVisibilityChange);
-        window.removeEventListener('beforeunload', this.handleBeforeUnload);
+        window.removeEventListener('pagehide', this.handlePageHide);
         this.initialized = false;
     }
 }

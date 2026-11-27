@@ -6,14 +6,12 @@ interface TodoSidebarProps {
     activeTab: string;
     onTabChange: (tab: string) => void;
     stats: any;
-    onTimelineClick: () => void;
 }
 
 export function TodoSidebar({
     activeTab,
     onTabChange,
-    stats,
-    onTimelineClick
+    stats
 }: TodoSidebarProps) {
     return (
         <div className="w-64 border-r border-gray-200 h-full flex-shrink-0 overflow-y-auto">
@@ -67,7 +65,7 @@ export function TodoSidebar({
                             ? 'bg-white shadow-md border border-gray-300 text-gray-800'
                             : 'hover:bg-gray-50 text-gray-600 hover:text-gray-800'
                             }`}
-                        onClick={onTimelineClick}
+                        onClick={() => onTabChange('timeline')}
                     >
                         <div className={`relative p-2 rounded-lg transition-all duration-200 ${activeTab === 'timeline'
                             ? 'bg-gray-600 shadow-sm'

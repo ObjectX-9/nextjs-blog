@@ -13,12 +13,13 @@ class ExifBusiness {
      * @param file 图片文件
      * @returns EXIF信息提取结果
      */
-    async extractExifFromFile(file: File): Promise<ExifExtractionResult> {
+    async extractExifFromFile(file: File, signal?: AbortSignal): Promise<ExifExtractionResult> {
         try {
             const formData = new FormData();
             formData.append("file", file);
 
             const response = await request.post<{ exif: Tags }>('exif', formData, {
+                signal,
                 headers: {
                     'Content-Type': 'multipart/form-data'
                 }
@@ -36,7 +37,7 @@ class ExifBusiness {
                 };
             }
         } catch (error: any) {
-            console.error("EXIF extraction from file failed:", error);
+            if (!signal?.aborted) console.error("EXIF extraction from file failed:", error);
             return {
                 success: false,
                 error: error.message || "网络请求失败"

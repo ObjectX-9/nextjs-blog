@@ -1,28 +1,16 @@
 import { Target, Calendar } from "lucide-react";
-import { IProjectRequirements } from "@/app/model/types/project-requirements";
 
 interface SidebarProps {
     activeTab: string;
     onTabChange: (tab: string) => void;
     stats: any;
-    projectRequirements: IProjectRequirements[];
-    onTimelineGroup: (requirements: IProjectRequirements[]) => void;
 }
 
 export const Sidebar = ({
     activeTab,
     onTabChange,
-    stats,
-    projectRequirements,
-    onTimelineGroup
+    stats
 }: SidebarProps) => {
-    const handleTabClick = (tab: string) => {
-        onTabChange(tab);
-        if (tab === 'timeline' && activeTab !== 'timeline') {
-            onTimelineGroup(projectRequirements);
-        }
-    };
-
     return (
         <div className="w-64 border-r border-gray-200 h-full flex-shrink-0 overflow-y-auto">
             {/* 标题部分 */}
@@ -40,7 +28,7 @@ export const Sidebar = ({
                             ? 'bg-white shadow-md border border-gray-200 text-gray-800'
                             : 'hover:bg-gray-50 text-gray-600 hover:text-gray-800'
                             }`}
-                        onClick={() => handleTabClick('all')}
+                        onClick={() => onTabChange('all')}
                     >
                         <div className={`relative p-2 rounded-lg transition-all duration-200 ${activeTab === 'all'
                             ? 'bg-gray-800 shadow-sm'
@@ -58,7 +46,7 @@ export const Sidebar = ({
                             ? 'bg-white shadow-md border border-gray-200 text-gray-800'
                             : 'hover:bg-gray-50 text-gray-600 hover:text-gray-800'
                             }`}
-                        onClick={() => handleTabClick('timeline')}
+                        onClick={() => onTabChange('timeline')}
                     >
                         <div className={`relative p-2 rounded-lg transition-all duration-200 ${activeTab === 'timeline'
                             ? 'bg-gray-800 shadow-sm'

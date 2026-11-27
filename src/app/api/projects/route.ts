@@ -84,6 +84,19 @@ export async function GET(request: Request) {
     const categoryId = searchParams.get("categoryId");
     const db = await getDb();
 
+    if (searchParams.get("view") === "overview" && !categoryId) {
+      const [projects, categories] = await Promise.all([
+        db.collection<ProjectDB>("projects").find({}, {
+          projection: { title: 1, description: 1, status: 1, tags: 1, github: 1, url: 1, imageUrl: 1, categoryId: 1 },
+        }).toArray(),
+        db.collection<ProjectCategoryDB>("projectCategories").find({}, {
+          projection: { name: 1, description: 1 },
+        }).toArray(),
+      ]);
+
+      return NextResponse.json({ success: true, projects, categories });
+    }
+
     if (categoryId) {
       const category = await db
         .collection<ProjectCategoryDB>("projectCategories")
@@ -139,9 +152,9 @@ export async function PUT(request: Request) {
     const updateData: Partial<ProjectDB> = {
       ...(data.title && { title: data.title }),
       ...(data.description && { description: data.description }),
-      ...(data.url && { url: data.url }),
+      ...(typeof data.url === "string" && { url: data.url }),
       ...(data.github && { github: data.github }),
-      ...(data.imageUrl && { imageUrl: data.imageUrl }),
+      ...(typeof data.imageUrl === "string" && { imageUrl: data.imageUrl }),
       ...(data.tags && { tags: data.tags }),
       ...(data.status && { status: data.status }),
       ...(data.categoryId && { categoryId: new ObjectId(data.categoryId) }),

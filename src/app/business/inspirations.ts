@@ -1,9 +1,26 @@
 import { request } from "@/utils/request";
 import { IInspiration, IInspirationCreate, PaginatedInspirations } from "../model/inspiration";
+import type { InspirationFeedPage } from "../model/inspiration";
+
+const INSPIRATION_FEED_PAGE_SIZE = 10;
+const feedPageParams = (page: number) => ({ page, limit: INSPIRATION_FEED_PAGE_SIZE, view: 'feed' });
 
 class Inspirations {
-    async getInspirations(page: number = 1, limit: number = 10): Promise<PaginatedInspirations> {
-        const response = await request.get<PaginatedInspirations>(`inspirations?page=${page}&limit=${limit}`);
+    peekFirstFeedPage(): InspirationFeedPage | undefined {
+        return request.peekCached<InspirationFeedPage>('inspirations', feedPageParams(1))?.data;
+    }
+
+    async getFeedPage(page: number, signal?: AbortSignal): Promise<InspirationFeedPage> {
+        const params = feedPageParams(page);
+        // 首批可复用导航预取，页面发起的请求可在离开时取消。
+        const response = page === 1
+            ? await request.getCached<InspirationFeedPage>('inspirations', params, { signal })
+            : await request.get<InspirationFeedPage>('inspirations', params, { signal });
+        return response.data;
+    }
+
+    async getInspirations(page: number = 1, limit: number = 10, signal?: AbortSignal): Promise<PaginatedInspirations> {
+        const response = await request.get<PaginatedInspirations>('inspirations', { page, limit }, { signal });
         return response.data;
     }
 

@@ -1,10 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Typography } from 'antd';
-import { VideoCameraOutlined } from '@ant-design/icons';
-
-const { Text } = Typography;
+import { useEffect, useState } from 'react';
+import { Video } from 'lucide-react';
+import { useNearViewport } from '@/hooks/useNearViewport';
 
 interface DouyinVideoInfo {
     videoUrl: string;
@@ -18,38 +16,92 @@ interface DouyinVideoPreviewProps {
     className?: string;
 }
 
-// 抖音视频预览组件 - 自动加载
-export function DouyinVideoPreview({ url, className = '' }: DouyinVideoPreviewProps) {
-    const [videoInfo, setVideoInfo] = useState<DouyinVideoInfo | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+const VIDEO_INFO_TTL = 30_000;
+const VIDEO_INFO_CACHE_LIMIT = 24;
+const cachedVideoInfo = new Map<string, { data: DouyinVideoInfo; expiresAt: number }>();
+const pendingVideoInfo = new Map<string, {
+    controller: AbortController;
+    promise: Promise<DouyinVideoInfo>;
+    subscribers: number;
+}>();
+
+function loadVideoInfo(url: string) {
+    const pending = pendingVideoInfo.get(url);
+    if (pending) return pending;
+
+    const controller = new AbortController();
+    const promise = fetch('/api/douyin/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+        signal: controller.signal,
+    }).then(async (response): Promise<DouyinVideoInfo> => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        if (data.videoUrl && !controller.signal.aborted) {
+            cachedVideoInfo.delete(url);
+            cachedVideoInfo.set(url, { data, expiresAt: Date.now() + VIDEO_INFO_TTL });
+            if (cachedVideoInfo.size > VIDEO_INFO_CACHE_LIMIT) {
+                const oldest = cachedVideoInfo.keys().next().value;
+                if (oldest !== undefined) cachedVideoInfo.delete(oldest);
+            }
+        }
+        return data;
+    }).finally(() => {
+        if (pendingVideoInfo.get(url)?.controller === controller) pendingVideoInfo.delete(url);
+    });
+
+    const entry = { controller, promise, subscribers: 0 };
+    pendingVideoInfo.set(url, entry);
+    return entry;
+}
+
+function useDouyinVideo(url: string) {
+    const { ref, nearViewport } = useNearViewport<HTMLDivElement>();
+    const [result, setResult] = useState<{ url: string; videoInfo?: DouyinVideoInfo; error?: string }>();
 
     useEffect(() => {
-        const fetchVideo = async () => {
-            try {
-                const res = await fetch('/api/douyin/parse', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url }),
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error);
-                setVideoInfo(data);
-            } catch (e) {
-                setError(e instanceof Error ? e.message : '解析失败');
-            } finally {
-                setLoading(false);
+        if (!nearViewport) return;
+
+        const cached = cachedVideoInfo.get(url);
+        if (cached && cached.expiresAt > Date.now()) {
+            setResult({ url, videoInfo: cached.data });
+            return;
+        }
+
+        const entry = loadVideoInfo(url);
+        let active = true;
+        entry.subscribers += 1;
+
+        entry.promise.then((videoInfo) => {
+            if (active) setResult({ url, videoInfo });
+        }).catch((error) => {
+            if (active) setResult({ url, error: error instanceof Error ? error.message : '解析失败' });
+        });
+
+        return () => {
+            active = false;
+            entry.subscribers -= 1;
+            if (entry.subscribers === 0 && pendingVideoInfo.get(url) === entry) {
+                pendingVideoInfo.delete(url);
+                entry.controller.abort();
             }
         };
-        fetchVideo();
-    }, [url]);
+    }, [nearViewport, url]);
+
+    const current = result?.url === url ? result : undefined;
+    return { ref, nearViewport, loading: !current, videoInfo: current?.videoInfo, error: current?.error };
+}
+
+export function DouyinVideoPreview({ url, className = '' }: DouyinVideoPreviewProps) {
+    const { ref, nearViewport, loading, videoInfo, error } = useDouyinVideo(url);
 
     if (loading) {
         return (
-            <div className={`w-full h-full bg-gray-100 rounded-lg flex items-center justify-center ${className}`}>
+            <div ref={ref} className={`w-full h-full bg-gray-100 rounded-lg flex items-center justify-center ${className}`}>
                 <div className="text-center">
-                    <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-pink-500 mx-auto mb-2"></div>
-                    <Text className="text-xs text-gray-500">解析中...</Text>
+                    {nearViewport && <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-pink-500 mx-auto mb-2" />}
+                    <p className="text-xs text-gray-500">{nearViewport ? "解析中…" : "抖音视频"}</p>
                 </div>
             </div>
         );
@@ -58,9 +110,9 @@ export function DouyinVideoPreview({ url, className = '' }: DouyinVideoPreviewPr
     if (error || !videoInfo?.videoUrl) {
         return (
             <div className={`w-full h-full bg-gradient-to-br from-pink-50 to-purple-50 rounded-lg flex flex-col items-center justify-center ${className}`}>
-                <VideoCameraOutlined className="text-3xl text-pink-500 mb-2" />
-                <Text className="text-sm text-gray-600">抖音视频</Text>
-                {error && <Text className="text-xs text-red-500 mt-1">{error}</Text>}
+                <Video size={30} className="mb-2 text-pink-500" aria-hidden="true" />
+                <p className="text-sm text-gray-600">抖音视频</p>
+                {error && <p className="text-xs text-red-500 mt-1">{error}</p>}
                 <a href={url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-500 mt-2 hover:underline">
                     查看原视频 →
                 </a>
@@ -75,6 +127,7 @@ export function DouyinVideoPreview({ url, className = '' }: DouyinVideoPreviewPr
             controls
             className={`w-full h-full object-contain bg-black rounded-lg ${className}`}
             poster={videoInfo.coverUrl}
+            preload="none"
             playsInline
         />
     );
@@ -82,36 +135,14 @@ export function DouyinVideoPreview({ url, className = '' }: DouyinVideoPreviewPr
 
 // 用于前端展示的抖音视频播放器
 export function DouyinVideoPlayer({ url, title, thumbnail }: { url: string; title?: string; thumbnail?: string }) {
-    const [videoInfo, setVideoInfo] = useState<DouyinVideoInfo | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
-
-    useEffect(() => {
-        const fetchVideo = async () => {
-            try {
-                const res = await fetch('/api/douyin/parse', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ url }),
-                });
-                const data = await res.json();
-                if (!res.ok) throw new Error(data.error);
-                setVideoInfo(data);
-            } catch (e) {
-                setError(e instanceof Error ? e.message : '解析失败');
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchVideo();
-    }, [url]);
+    const { ref, nearViewport, loading, videoInfo, error } = useDouyinVideo(url);
 
     if (loading) {
         return (
-            <div className="relative aspect-video overflow-hidden rounded-lg bg-gray-100 shadow-sm flex items-center justify-center">
+            <div ref={ref} className="relative aspect-video overflow-hidden rounded-lg bg-gray-100 shadow-sm flex items-center justify-center">
                 <div className="text-center">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto mb-2"></div>
-                    <p className="text-gray-500 text-sm">正在解析抖音视频...</p>
+                    {nearViewport && <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto mb-2" />}
+                    <p className="text-gray-500 text-sm">{nearViewport ? "正在解析抖音视频…" : title || "抖音视频"}</p>
                 </div>
             </div>
         );
@@ -158,7 +189,7 @@ export function DouyinVideoPlayer({ url, title, thumbnail }: { url: string; titl
                 controls
                 className="w-full h-full object-contain bg-black"
                 poster={videoInfo.coverUrl || thumbnail}
-                preload="metadata"
+                preload="none"
                 playsInline
                 crossOrigin="anonymous"
             />

@@ -3,11 +3,14 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import {
+  Bot,
+  ChevronRight,
   Forward,
   History,
   Home,
   Laptop,
   Menu,
+  Package,
   Slack,
   Users,
   Camera,
@@ -18,8 +21,12 @@ import {
   MapPin,
   FileEdit,
   Eye,
+  ImageIcon,
+  Video,
+  Workflow,
   BookOpen,
   Blocks,
+  Wrench,
   Lightbulb, // 添加 Lightbulb 图标
   CheckSquare, // 添加 CheckSquare 图标用于 Todo
   Target, // 添加 Target 图标用于项目需求
@@ -30,44 +37,123 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
-import { useState, useRef, useEffect } from "react";
-import { ISocialLink } from "@/app/model/social-link";
+import defaultAvatar from "../../public/avatar.png";
+import { usePathname, useRouter } from "next/navigation";
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { ISocialLink } from "@/app/model/social-link";
 import { useSiteStore } from "@/store/site";
 import { socialLinkBusiness } from "@/app/business/social-link";
-import { message } from "antd";
 
-const baseNavList = [
+type NavItem = {
+  title: string;
+  href: string;
+  prefix: ReactNode;
+  adminOnly?: boolean;
+  spaceBefore?: boolean;
+};
+
+const homeNavItem = { title: "首页&简介", href: "/", prefix: <Home size={16} /> };
+
+const navGroups: { title: string; items: NavItem[]; compact?: boolean }[] = [
   {
-    title: "首页&简介",
-    href: "/",
-    prefix: <Home size={16} />,
+    title: "技术积累",
+    items: [
+      { title: "技术栈", href: "/stack", prefix: <Slack size={16} /> },
+      { title: "技术文章", href: "/articles", prefix: <BookOpen size={16} /> },
+      { title: "收录文章", href: "/external-articles", prefix: <ExternalLink size={16} /> },
+    ],
   },
-  { title: "技术栈", href: "/stack", prefix: <Slack size={16} /> },
   {
-    title: "灵感笔记",
-    href: "/inspirations",
-    prefix: <Lightbulb size={16} />,
+    title: "AI 实践",
+    compact: true,
+    items: [
+      { title: "垂类 Agent 开发", href: "/ai-practice/vertical-agents", prefix: <Workflow size={16} /> },
+      { title: "Agent 开发笔记", href: "/agent-notes", prefix: <Bot size={16} /> },
+      { title: "工作 Skills", href: "/work-skills", prefix: <Wrench size={16} /> },
+      { title: "AI 生图", href: "/ai-practice/image", prefix: <ImageIcon size={16} />, spaceBefore: true },
+      { title: "AI 生视频", href: "/ai-practice/video", prefix: <Video size={16} /> },
+    ],
   },
-  { title: "技术文章", href: "/articles", prefix: <BookOpen size={16} /> },
-  { title: "收录文章", href: "/external-articles", prefix: <ExternalLink size={16} /> },
-  { title: "生活相册", href: "/album", prefix: <Camera size={16} /> },
-  { title: "健身打卡", href: "/fitness", prefix: <Dumbbell size={16} /> },
-  { title: "旅行记录", href: "/travel", prefix: <Plane size={16} /> },
-  { title: "工作空间", href: "/workspace", prefix: <Laptop size={16} /> },
-  { title: "导航站", href: "/bookmarks", prefix: <FolderHeart size={16} /> },
-  { title: "时间笔记", href: "/timeline", prefix: <History size={16} /> },
-  { title: "项目", href: "/projects", prefix: <Folder size={16} /> },
-  { title: "demo", href: "/demos", prefix: <Blocks size={16} /> },
-  { title: "留言板", href: "/guestbook", prefix: <MessageSquare size={16} /> },
-  { title: "友链", href: "/friends", prefix: <Users size={16} /> },
+  {
+    title: "自研产品",
+    items: [
+      { title: "我的产品", href: "/products", prefix: <Package size={16} /> },
+      { title: "垂类 Skills", href: "/vertical-skills", prefix: <Wrench size={16} /> },
+    ],
+  },
+  {
+    title: "项目与工作",
+    items: [
+      { title: "项目", href: "/projects", prefix: <Folder size={16} /> },
+      { title: "待办事项", href: "/todos", prefix: <CheckSquare size={16} />, adminOnly: true },
+      { title: "项目需求", href: "/project-requirements", prefix: <Target size={16} />, adminOnly: true },
+      { title: "demo", href: "/demos", prefix: <Blocks size={16} /> },
+      { title: "工作空间", href: "/workspace", prefix: <Laptop size={16} /> },
+      { title: "导航站", href: "/bookmarks", prefix: <FolderHeart size={16} /> },
+    ],
+  },
+  {
+    title: "生活记录",
+    items: [
+      { title: "灵感笔记", href: "/inspirations", prefix: <Lightbulb size={16} /> },
+      { title: "时间笔记", href: "/timeline", prefix: <History size={16} /> },
+      { title: "生活相册", href: "/album", prefix: <Camera size={16} /> },
+      { title: "健身打卡", href: "/fitness", prefix: <Dumbbell size={16} /> },
+      { title: "旅行记录", href: "/travel", prefix: <Plane size={16} /> },
+    ],
+  },
+  {
+    title: "交流互动",
+    items: [
+      { title: "留言板", href: "/guestbook", prefix: <MessageSquare size={16} /> },
+      { title: "友链", href: "/friends", prefix: <Users size={16} /> },
+    ],
+  },
 ];
 
-// 管理员专属导航项
-const adminNavList = [
-  { title: "待办事项", href: "/todos", prefix: <CheckSquare size={16} /> },
-  { title: "项目需求", href: "/project-requirements", prefix: <Target size={16} /> },
-];
+const preloadNavData: Partial<Record<string, () => Promise<unknown>>> = {
+  "/": () => import("@/app/business/work-experience").then(({ workExperienceBusiness }) =>
+    workExperienceBusiness.getWorkExperiences()),
+  "/stack": () => import("@/app/business/stacks").then(({ stacksBusiness }) => stacksBusiness.getStacks()),
+  "/work-skills": () => import("@/app/business/work-skills").then(({ getUploadedWorkSkills }) => getUploadedWorkSkills()),
+  "/inspirations": () => import("@/app/business/inspirations").then(({ inspirationsBusiness }) =>
+    inspirationsBusiness.getFeedPage(1)),
+  "/album": () => import("@/app/business/photos").then(({ ALBUM_PAGE_SIZE, photosBusiness }) =>
+    photosBusiness.getPhotoGrid(1, ALBUM_PAGE_SIZE, "")),
+  "/timeline": () => import("@/app/business/timelines").then(({ timelinesBusiness }) => timelinesBusiness.getTimelineEvents()),
+  "/fitness": () => import("@/app/business/fitness").then(({ fitnessBusiness }) => fitnessBusiness.getFitnessRecords()),
+  "/travel": () => import("@/app/business/travel").then(({ travelBusiness }) => travelBusiness.getTravelRecords()),
+  "/workspace": () => import("@/app/business/workspace").then(({ workspaceBusiness }) =>
+    workspaceBusiness.getWorkspaceItems()),
+  "/bookmarks": () => import("@/app/business/bookmarks").then<unknown>(({ bookmarksBusiness }) =>
+    window.matchMedia(DESKTOP_NAVIGATION).matches
+      ? bookmarksBusiness.getBookmarkOverview()
+      : bookmarksBusiness.getBookmarkCategoryStats("recent")),
+  "/projects": () => import("@/app/projects/public-data").then(({ loadProjectOverview }) =>
+    loadProjectOverview()),
+  "/products": () => import("@/app/projects/public-data").then(({ loadProjectOverview }) =>
+    loadProjectOverview()),
+  "/guestbook": () => socialLinkBusiness.getSharedSocialLinks(),
+};
+const pendingNavigationData = new Set<string>();
+const DESKTOP_NAVIGATION = "(min-width: 1024px)";
+const ROUTE_PREFETCH_DELAY = 150;
+const DATA_PREFETCH_DELAY_AFTER_ROUTE = 200;
+
+function canPrefetchNavigation() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !connection?.saveData && !connection?.effectiveType?.endsWith("2g");
+}
+
+function warmNavigationData(href: string) {
+  const preload = preloadNavData[href];
+  if (!preload || pendingNavigationData.has(href)) return;
+
+  pendingNavigationData.add(href);
+  void preload()
+    .catch(() => undefined)
+    .finally(() => { pendingNavigationData.delete(href); });
+}
 
 const iconMap = {
   博客: <Globe size={16} />,
@@ -78,59 +164,44 @@ const iconMap = {
   Follow: <Eye size={16} />,
 } as const;
 
-const SidebarContent = ({ onNavClick }: { onNavClick?: () => void }) => {
+interface SidebarContentProps {
+  navigationActive: boolean;
+  socialLinks: ISocialLink[];
+  loading: boolean;
+  error: string | null;
+  isAdmin: boolean;
+  onNavClick: () => void;
+}
+
+const SidebarContent = memo(function SidebarContent({ navigationActive, socialLinks, loading, error, isAdmin, onNavClick }: SidebarContentProps) {
   const currentPathname = usePathname();
-  const [socialLinks, setSocialLinks] = useState<ISocialLink[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [authLoading, setAuthLoading] = useState(true);
-  const { site } = useSiteStore();
+  const router = useRouter();
+  const avatar = useSiteStore((state) => state.site?.author?.avatar);
+  const siteReady = useSiteStore((state) => Boolean(state.site || state.error));
+  const authorName = useSiteStore((state) => state.site?.author?.name);
+  const authorBio = useSiteStore((state) => state.site?.author?.bio);
+  const preloadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const canWarmPublicData = !/^\/admin(?:\/|$)/.test(currentPathname);
 
-  // 检查管理员权限
-  useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        const response = await fetch("/api/auth");
-        const data = await response.json();
-        setIsAdmin(data.isAuthenticated || false);
-      } catch (error) {
-        console.error("Auth check failed:", error);
-        setIsAdmin(false);
-      } finally {
-        setAuthLoading(false);
+  useEffect(() => () => clearTimeout(preloadTimer.current), [currentPathname]);
+
+  const scheduleNavigationPrefetch = (href: string) => {
+    clearTimeout(preloadTimer.current);
+    if (!canPrefetchNavigation()) return;
+    preloadTimer.current = setTimeout(() => {
+      router.prefetch(href);
+      if (canWarmPublicData && preloadNavData[href]) {
+        preloadTimer.current = setTimeout(() => warmNavigationData(href), DATA_PREFETCH_DELAY_AFTER_ROUTE);
       }
-    };
-    checkAuth();
-  }, []);
+    }, ROUTE_PREFETCH_DELAY);
+  };
 
-  useEffect(() => {
-    const fetchSocialLinks = async () => {
-      try {
-        const socialLinks = await socialLinkBusiness.getSocialLinks();
-        setSocialLinks(socialLinks);
-      } catch (error) {
-        message.error("Error fetching social links:" + error);
-        setError(
-          error instanceof Error
-            ? error.message
-            : "Failed to fetch social links"
-        );
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchSocialLinks();
-  }, []);
-
-  // 根据管理员权限组合导航列表
-  const navList = [...baseNavList];
-  if (isAdmin) {
-    // 在"项目"后面插入管理员专属导航项
-    const projectIndex = baseNavList.findIndex(item => item.href === "/projects");
-    navList.splice(projectIndex + 1, 0, ...adminNavList);
-  }
+  const visibleNavGroups = navGroups.map(({ title, items, compact }) => ({
+    title,
+    compact,
+    items: items.filter((item) => isAdmin || !item.adminOnly),
+  }));
+  const navItems = [homeNavItem, ...visibleNavGroups.flatMap(({ items }) => items)];
 
   const socialList = socialLinks.map((link) => ({
     title: link.name,
@@ -162,66 +233,88 @@ const SidebarContent = ({ onNavClick }: { onNavClick?: () => void }) => {
     );
   };
 
+  const renderNavItem = (navItem: NavItem, compact = false) => {
+    const isSelected = currentPathname === navItem.href || currentPathname.startsWith(`${navItem.href}/`);
+    const commonClasses =
+      `group flex items-center justify-between rounded-lg ${compact ? "min-h-9 px-2 py-1.5 text-sm" : "p-2"}`;
+    const selectedClasses = isSelected
+      ? compact ? "bg-zinc-900 text-white" : "bg-black text-white"
+      : compact ? "hover:bg-gray-100" : "hover:bg-gray-200";
+    const borderClasses = isSelected
+      ? "border-gray-600 bg-gray-700 text-gray-200 group-hover:border-gray-600"
+      : "border-gray-200 bg-gray-100 text-gray-500 group-hover:border-gray-300";
+    return (
+      <Link
+        key={`nav-${navItem.href}`}
+        href={navItem.href}
+        aria-current={isSelected ? "page" : undefined}
+        prefetch={false}
+        onMouseEnter={() => {
+          if (!isSelected) scheduleNavigationPrefetch(navItem.href);
+        }}
+        onMouseLeave={() => clearTimeout(preloadTimer.current)}
+        onFocus={() => {
+          if (!isSelected) scheduleNavigationPrefetch(navItem.href);
+        }}
+        onBlur={() => clearTimeout(preloadTimer.current)}
+        onClick={(event) => {
+          clearTimeout(preloadTimer.current);
+          if (canWarmPublicData && !isSelected && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && canPrefetchNavigation()) {
+            warmNavigationData(navItem.href);
+          }
+          onNavClick();
+        }}
+        className={`${commonClasses} ${selectedClasses}${navItem.spaceBefore ? " mt-1.5" : ""}`}
+      >
+        <span className="flex items-center">
+          {navItem.prefix}
+          <span className="ml-2 font-medium">{navItem.title}</span>
+        </span>
+        <span
+          aria-hidden="true"
+          className={`hidden h-5 w-5 place-content-center rounded border text-xs font-medium tabular-nums transition-colors duration-200 lg:grid ${borderClasses}`}
+        >
+          {navItems.indexOf(navItem) + 1}
+        </span>
+      </Link>
+    );
+  };
+
   return (
     <div className="flex h-full w-full flex-col p-3">
       <div className="mb-4 p-2 flex flex-row flex-nowrap gap-2">
         <Avatar>
-          <AvatarImage
-            src={site?.author?.avatar || "./avatar.png"}
-            alt="vespser"
-          />
+          {navigationActive && siteReady && (
+            <AvatarImage src={!avatar || avatar === "/avatar.png" ? defaultAvatar.src : avatar} alt="vespser" />
+          )}
           <AvatarFallback>ObjectX</AvatarFallback>
         </Avatar>
         <div>
           <h1 className="font-semibold tracking-tight">
-            {site?.author?.name ?? "ObjectX-不知名程序员"}
+            {authorName ?? "ObjectX-不知名程序员"}
           </h1>
           <p className="text-gray-600">
-            {site?.author?.bio ?? "👨🏻‍💻 前端工程师"}
+            {authorBio ?? "👨🏻‍💻 前端工程师"}
           </p>
         </div>
       </div>
-      <nav className="flex flex-col gap-1">
-        {navList
-          .filter((navItem) => {
-            // 如果权限检查未完成，显示基础导航项
-            if (authLoading) {
-              return baseNavList.includes(navItem);
-            }
-            // 权限检查完成后，根据管理员状态过滤
-            const isAdminItem = adminNavList.some(adminItem => adminItem.href === navItem.href);
-            return !isAdminItem || isAdmin;
-          })
-          .map((navItem, index) => {
-            const isSelected =
-              currentPathname.split("/")[1] === navItem.href.replace("/", "");
-            const commonClasses =
-              "group flex items-center justify-between rounded-lg p-2";
-            const selectedClasses = isSelected
-              ? "bg-black text-white"
-              : "hover:bg-gray-200";
-            const borderClasses = isSelected
-              ? "border-gray-600 bg-gray-700 text-gray-200 group-hover:border-gray-600"
-              : "border-gray-200 bg-gray-100 text-gray-500 group-hover:border-gray-300";
-            return (
-              <Link
-                key={`nav-${navItem.href}`}
-                href={navItem.href}
-                onClick={onNavClick}
-                className={`${commonClasses} ${selectedClasses}`}
-              >
-                <span className="flex items-center">
-                  {navItem.prefix}
-                  <span className="ml-2 font-medium">{navItem.title}</span>
-                </span>
-                <span
-                  className={`hidden h-5 w-5 place-content-center rounded border text-xs font-medium transition-colors duration-200 lg:grid ${borderClasses}`}
-                >
-                  {index + 1}
-                </span>
-              </Link>
-            );
-          })}
+      <nav className="flex flex-col gap-3">
+        {renderNavItem(homeNavItem)}
+        {visibleNavGroups.map(({ title, items, compact }) => (
+          <details key={title} open className="group/nav">
+            <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between rounded-md px-2 text-xs font-semibold text-gray-600 hover:bg-gray-200/60 hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 [&::-webkit-details-marker]:hidden">
+              {title}
+              <ChevronRight
+                aria-hidden="true"
+                size={14}
+                className="shrink-0 motion-safe:transition-transform group-open/nav:rotate-90"
+              />
+            </summary>
+            <div className="mt-1 flex flex-col gap-0.5">
+              {items.map((item) => renderNavItem(item, compact))}
+            </div>
+          </details>
+        ))}
       </nav>
       <Separator className="my-5" />
       <span className="px-2 text-xs mb-2 font-medium leading-relaxed text-gray-600">
@@ -263,96 +356,133 @@ const SidebarContent = ({ onNavClick }: { onNavClick?: () => void }) => {
       </nav>
     </div>
   );
-};
+});
 
 export default function SidePanel() {
   const [isOpen, setIsOpen] = useState(false);
-  const [startY, setStartY] = useState(0);
-  const drawerRef = useRef<HTMLDivElement>(null);
+  const [navigationActive, setNavigationActive] = useState(false);
+  const [socialLinks, setSocialLinks] = useState<ISocialLink[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
+  const drawerContentRef = useRef<HTMLDivElement>(null);
+  const startY = useRef<number | null>(null);
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    setStartY(e.touches[0].clientY);
+  useEffect(() => {
+    if (navigationActive) return;
+
+    const desktop = window.matchMedia(DESKTOP_NAVIGATION);
+    const activateOnDesktop = () => {
+      if (desktop.matches) setNavigationActive(true);
+    };
+    activateOnDesktop();
+    desktop.addEventListener("change", activateOnDesktop);
+    return () => desktop.removeEventListener("change", activateOnDesktop);
+  }, [navigationActive]);
+
+  useEffect(() => {
+    if (!navigationActive) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+
+      fetch("/api/auth", { signal })
+        .then((response) => response.json())
+        .then((data) => {
+          if (!signal.aborted) setIsAdmin(data.isAuthenticated || false);
+        })
+        .catch((error) => {
+          if (!signal.aborted) console.error("Auth check failed:", error);
+        });
+
+      socialLinkBusiness.getSharedSocialLinks()
+        .then((links) => {
+          if (!signal.aborted) setSocialLinks(links);
+        })
+        .catch((error) => {
+          if (!signal.aborted) setError(error instanceof Error ? error.message : "Failed to fetch social links");
+        })
+        .finally(() => {
+          if (!signal.aborted) setLoading(false);
+        });
+    });
+    return () => controller.abort();
+  }, [navigationActive]);
+
+  const resetDrag = () => {
+    startY.current = null;
+    if (drawerRef.current) drawerRef.current.style.transform = "";
   };
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (!drawerRef.current) return;
-
-    const currentY = e.touches[0].clientY;
-    const deltaY = currentY - startY;
-
-    if (deltaY > 0) {
-      // Only allow downward swipe
-      drawerRef.current.style.transform = `translateY(${deltaY}px)`;
-    }
+  const handleTouchStart = (event: React.TouchEvent) => {
+    const content = drawerContentRef.current;
+    const scrolling = content?.contains(event.target as Node) && content.scrollTop > 0;
+    startY.current = !isOpen || scrolling || window.matchMedia(DESKTOP_NAVIGATION).matches
+      || event.touches.length !== 1 ? null : event.touches[0].clientY;
   };
 
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (!drawerRef.current) return;
+  const handleTouchMove = (event: React.TouchEvent) => {
+    if (startY.current === null || !drawerRef.current || event.touches.length !== 1) return;
+    const delta = Math.max(0, event.touches[0].clientY - startY.current);
+    drawerRef.current.style.transform = `translateY(${delta}px)`;
+  };
 
-    const currentY = e.changedTouches[0].clientY;
-    const deltaY = currentY - startY;
-
-    if (deltaY > 50) {
-      // If swiped down more than 50px, close the drawer
+  const handleTouchEnd = (event: React.TouchEvent) => {
+    if (startY.current !== null && event.changedTouches[0].clientY - startY.current > 50) {
       setIsOpen(false);
     }
-    drawerRef.current.style.transform = "";
+    resetDrag();
   };
 
-  const handleClose = () => {
-    setIsOpen(false);
-  };
+  const handleClose = useCallback(() => setIsOpen(false), []);
 
   return (
     <>
-      {/* Mobile Navigation Button */}
       <div className="fixed bottom-6 right-6 z-40 lg:hidden">
         <button
-          onClick={() => setIsOpen(true)}
+          type="button"
+          aria-label="打开网站导航"
+          aria-controls="site-navigation"
+          aria-expanded={isOpen}
+          onClick={() => {
+            setNavigationActive(true);
+            setIsOpen(true);
+          }}
           className="flex h-12 w-12 items-center justify-center rounded-full bg-black text-white shadow-lg transition-colors hover:bg-gray-800"
         >
-          <Menu className="h-6 w-6" />
+          <Menu className="h-6 w-6" aria-hidden="true" />
         </button>
       </div>
 
-      {/* Mobile Drawer */}
       <div
-        className={`fixed inset-0 z-50 transform transition-all duration-300 ease-in-out lg:hidden ${isOpen ? "pointer-events-auto" : "pointer-events-none"
-          }`}
+        aria-hidden="true"
+        className={`fixed inset-0 z-50 bg-black/30 backdrop-blur-sm transition-opacity duration-300 motion-reduce:transition-none lg:hidden ${isOpen ? "opacity-100" : "pointer-events-none opacity-0"}`}
+        onClick={handleClose}
+      />
+
+      <aside
+        id="site-navigation"
+        aria-label="网站导航"
+        ref={drawerRef}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={resetDrag}
+        className={`fixed inset-x-0 bottom-0 z-50 flex h-[65vh] flex-col rounded-t-[20px] bg-white shadow-xl transition-[transform,visibility] duration-300 ease-in-out motion-reduce:transition-none lg:visible lg:relative lg:inset-auto lg:z-auto lg:h-screen lg:w-60 lg:min-w-60 lg:shrink-0 lg:translate-y-0 lg:rounded-none lg:border-r lg:bg-zinc-50 lg:shadow-none lg:transition-none xl:w-72 ${isOpen ? "visible translate-y-0" : "invisible translate-y-full"}`}
       >
-        {/* Backdrop */}
         <div
-          className={`absolute inset-0 bg-black/30 backdrop-blur-sm transition-opacity duration-300 ${isOpen ? "opacity-100" : "opacity-0"
-            }`}
-          onClick={handleClose}
-        />
-
-        {/* Drawer Panel */}
-        <div
-          ref={drawerRef}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          className={`absolute bottom-0 left-0 right-0 h-[65vh] transform rounded-t-[20px] bg-white shadow-xl transition-transform duration-300 ease-in-out ${isOpen ? "translate-y-0" : "translate-y-full"
-            }`}
+          aria-hidden="true"
+          className="relative h-5 shrink-0 touch-none border-b lg:hidden"
         >
-          {/* Drawer Header */}
-          <div className="relative flex h-5 items-center justify-between border-b px-4">
-            <div className="absolute left-1/2 top-1/2 h-1 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-gray-300" />
-            <div className="flex-1" />
-          </div>
-
-          {/* Drawer Content */}
-          <div className="h-[calc(70vh-3.5rem)] overflow-y-auto overscroll-contain">
-            <SidebarContent onNavClick={handleClose} />
-          </div>
+          <div className="absolute left-1/2 top-1/2 h-1 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-gray-300" />
         </div>
-      </div>
 
-      {/* Desktop Sidebar */}
-      <aside className="min-w-60 relative hidden h-screen w-60 flex-col border-r bg-zinc-50 lg:flex xl:w-72">
-        <div className="overflow-y-auto scrollbar-hidden p-3 h-full">
-          <SidebarContent />
+        <div ref={drawerContentRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain lg:scrollbar-hidden lg:p-3">
+          <SidebarContent navigationActive={navigationActive} socialLinks={socialLinks} loading={loading} error={error} isAdmin={isAdmin} onNavClick={handleClose} />
         </div>
       </aside>
     </>

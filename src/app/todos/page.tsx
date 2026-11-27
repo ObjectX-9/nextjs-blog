@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import dynamic from "next/dynamic";
 import { message, Button } from "antd";
 import { Plus } from "lucide-react";
 import { ITodo, TodoStatus } from "@/app/model/types/todo";
 import { todosBusiness } from "../business/todos";
-import { IProjectRequirements } from "@/app/model/types/project-requirements";
+import type { ProjectRequirementOption } from "@/app/model/types/project-requirements";
 import { projectRequirementsBusiness } from "../business/project-requirements";
 
 
@@ -13,8 +14,129 @@ import { DailyTodoModule } from "./components/DailyTodoModule";
 import { CreateTodoModal } from "./components/CreateTodoModal";
 import { EditTodoModal } from "./components/EditTodoModal";
 import { TodoSidebar } from "./components/TodoSidebar";
-import { AllTodosTab } from "./components/AllTodosTab";
-import { TimelineTab } from "./components/TimelineTab";
+
+const loadingTaskView = () => <p role="status" className="text-sm text-gray-500">正在加载任务视图…</p>;
+const AllTodosTab = dynamic(() => import("./components/AllTodosTab").then((module) => module.AllTodosTab), {
+  loading: loadingTaskView,
+});
+const TimelineTab = dynamic(() => import("./components/TimelineTab").then((module) => module.TimelineTab), {
+  loading: loadingTaskView,
+});
+
+// 根据时间分组任务
+const groupTodosByTime = (todoList: ITodo[]) => {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  const nextWeek = new Date(today);
+  nextWeek.setDate(nextWeek.getDate() + 7);
+
+  const grouped = {
+    overdue: [] as ITodo[],
+    today: [] as ITodo[],
+    thisWeek: [] as ITodo[],
+    future: [] as ITodo[],
+    noDate: [] as ITodo[]
+  };
+
+  todoList.forEach(todo => {
+    if (!todo.dueDate) {
+      grouped.noDate.push(todo);
+    } else {
+      const dueDate = new Date(todo.dueDate);
+
+      if (dueDate < today) {
+        grouped.overdue.push(todo);
+      } else if (dueDate < tomorrow) {
+        grouped.today.push(todo);
+      } else if (dueDate < nextWeek) {
+        grouped.thisWeek.push(todo);
+      } else {
+        grouped.future.push(todo);
+      }
+    }
+  });
+
+  return grouped;
+};
+
+// 根据时间线分组任务（年月日）
+const groupTodosByTimeline = (todoList: ITodo[]) => {
+  const grouped: {
+    [year: string]: {
+      [month: string]: {
+        [day: string]: ITodo[]
+      }
+    }
+  } = {};
+
+  // 按有截止日期和无截止日期分组
+  const withDueDate = todoList.filter(todo => todo.dueDate);
+  const withoutDueDate = todoList.filter(todo => !todo.dueDate);
+
+  // 对有截止日期的任务按年月日分组
+  withDueDate.forEach(todo => {
+    const dueDate = new Date(todo.dueDate!);
+    const year = dueDate.getFullYear().toString();
+    const month = (dueDate.getMonth() + 1).toString().padStart(2, '0');
+    const day = dueDate.getDate().toString().padStart(2, '0');
+
+    if (!grouped[year]) {
+      grouped[year] = {};
+    }
+
+    if (!grouped[year][month]) {
+      grouped[year][month] = {};
+    }
+
+    if (!grouped[year][month][day]) {
+      grouped[year][month][day] = [];
+    }
+
+    grouped[year][month][day].push(todo);
+  });
+
+  // 对无截止日期的任务，放在特殊分组
+  if (withoutDueDate.length > 0) {
+    if (!grouped['无截止日期']) {
+      grouped['无截止日期'] = {};
+    }
+
+    if (!grouped['无截止日期']['00']) {
+      grouped['无截止日期']['00'] = {};
+    }
+
+    if (!grouped['无截止日期']['00']['00']) {
+      grouped['无截止日期']['00']['00'] = [];
+    }
+
+    withoutDueDate.forEach(todo => {
+      grouped['无截止日期']['00']['00'].push(todo);
+    });
+  }
+
+  // 对每个日期分组内的任务按状态和优先级排序
+  Object.keys(grouped).forEach(year => {
+    Object.keys(grouped[year]).forEach(month => {
+      Object.keys(grouped[year][month]).forEach(day => {
+        grouped[year][month][day].sort((a, b) => {
+          // 先按状态排序：未完成的排在前面
+          if (a.status !== b.status) {
+            if (a.status === TodoStatus.COMPLETED) return 1;
+            if (b.status === TodoStatus.COMPLETED) return -1;
+          }
+
+          // 再按优先级排序：高优先级排在前面
+          return (b.priority || 3) - (a.priority || 3);
+        });
+      });
+    });
+  });
+
+  return grouped;
+};
 
 export default function TodosPage() {
   const [todos, setTodos] = useState<ITodo[]>([]);
@@ -25,179 +147,36 @@ export default function TodosPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [currentTodo, setCurrentTodo] = useState<ITodo | null>(null);
-  const [projectRequirements, setProjectRequirements] = useState<IProjectRequirements[]>([]);
+  const [projectRequirements, setProjectRequirements] = useState<ProjectRequirementOption[]>([]);
   const [dailyTodoRefresh, setDailyTodoRefresh] = useState(0);
   const [activeTab, setActiveTab] = useState<string>("daily");
-  const [timeGroupedTodos, setTimeGroupedTodos] = useState<{
-    overdue: ITodo[];
-    today: ITodo[];
-    thisWeek: ITodo[];
-    future: ITodo[];
-    noDate: ITodo[];
-  }>({
-    overdue: [],
-    today: [],
-    thisWeek: [],
-    future: [],
-    noDate: []
-  });
-  const [timelineTodos, setTimelineTodos] = useState<{
-    [year: string]: {
-      [month: string]: {
-        [day: string]: ITodo[]
-      }
-    }
-  }>({});
+  const [listRevision, setListRevision] = useState(0);
+  const showTaskList = activeTab === 'all' || activeTab === 'timeline';
+  const timeGroupedTodos = useMemo(() => groupTodosByTime(activeTab === 'all' ? todos : []), [activeTab, todos]);
+  const timelineTodos = useMemo(() => groupTodosByTimeline(activeTab === 'timeline' ? todos : []), [activeTab, todos]);
 
-  // 获取 Todo 列表
-  const fetchTodos = useCallback(async () => {
-    try {
-      // 仅在全部任务tab下或时间线tab下加载数据
-      if (activeTab !== 'all' && activeTab !== 'timeline') {
-        return;
-      }
+  useEffect(() => {
+    if (!showTaskList) return;
 
-      setLoading(true);
-      const params: any = { includeSubTasks: true };
-
-      if (selectedProject !== "all") {
-        params.projectId = selectedProject;
-      }
-
-      if (selectedStatus !== "all") {
-        params.status = selectedStatus as TodoStatus;
-      }
-
-      const todoList = await todosBusiness.getTodos(params);
-      setTodos(todoList);
-
-      // 根据时间分组任务
-      if (activeTab === 'all') {
-        groupTodosByTime(todoList);
-      } else if (activeTab === 'timeline') {
-        groupTodosByTimeline(todoList);
-      }
-    } catch (error) {
-      message.error("获取待办事项失败: " + error);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedProject, selectedStatus, activeTab]);
-
-  // 根据时间分组任务
-  const groupTodosByTime = (todoList: ITodo[]) => {
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-
-    const nextWeek = new Date(today);
-    nextWeek.setDate(nextWeek.getDate() + 7);
-
-    const grouped = {
-      overdue: [] as ITodo[],
-      today: [] as ITodo[],
-      thisWeek: [] as ITodo[],
-      future: [] as ITodo[],
-      noDate: [] as ITodo[]
-    };
-
-    todoList.forEach(todo => {
-      if (!todo.dueDate) {
-        grouped.noDate.push(todo);
-      } else {
-        const dueDate = new Date(todo.dueDate);
-
-        if (dueDate < today) {
-          grouped.overdue.push(todo);
-        } else if (dueDate < tomorrow) {
-          grouped.today.push(todo);
-        } else if (dueDate < nextWeek) {
-          grouped.thisWeek.push(todo);
-        } else {
-          grouped.future.push(todo);
-        }
-      }
-    });
-
-    setTimeGroupedTodos(grouped);
-  };
-
-  // 根据时间线分组任务（年月日）
-  const groupTodosByTimeline = (todoList: ITodo[]) => {
-    const grouped: {
-      [year: string]: {
-        [month: string]: {
-          [day: string]: ITodo[]
-        }
-      }
-    } = {};
-
-    // 按有截止日期和无截止日期分组
-    const withDueDate = todoList.filter(todo => todo.dueDate);
-    const withoutDueDate = todoList.filter(todo => !todo.dueDate);
-
-    // 对有截止日期的任务按年月日分组
-    withDueDate.forEach(todo => {
-      const dueDate = new Date(todo.dueDate!);
-      const year = dueDate.getFullYear().toString();
-      const month = (dueDate.getMonth() + 1).toString().padStart(2, '0');
-      const day = dueDate.getDate().toString().padStart(2, '0');
-
-      if (!grouped[year]) {
-        grouped[year] = {};
-      }
-
-      if (!grouped[year][month]) {
-        grouped[year][month] = {};
-      }
-
-      if (!grouped[year][month][day]) {
-        grouped[year][month][day] = [];
-      }
-
-      grouped[year][month][day].push(todo);
-    });
-
-    // 对无截止日期的任务，放在特殊分组
-    if (withoutDueDate.length > 0) {
-      if (!grouped['无截止日期']) {
-        grouped['无截止日期'] = {};
-      }
-
-      if (!grouped['无截止日期']['00']) {
-        grouped['无截止日期']['00'] = {};
-      }
-
-      if (!grouped['无截止日期']['00']['00']) {
-        grouped['无截止日期']['00']['00'] = [];
-      }
-
-      withoutDueDate.forEach(todo => {
-        grouped['无截止日期']['00']['00'].push(todo);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    todosBusiness.getTodos({
+      includeSubTasks: true,
+      projectId: selectedProject === 'all' ? undefined : selectedProject,
+      status: selectedStatus === 'all' ? undefined : selectedStatus as TodoStatus,
+    }, signal)
+      .then((todoList) => {
+        if (!signal.aborted) setTodos(todoList);
+      })
+      .catch((error) => {
+        if (!signal.aborted) message.error("获取待办事项失败: " + error);
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoading(false);
       });
-    }
-
-    // 对每个日期分组内的任务按状态和优先级排序
-    Object.keys(grouped).forEach(year => {
-      Object.keys(grouped[year]).forEach(month => {
-        Object.keys(grouped[year][month]).forEach(day => {
-          grouped[year][month][day].sort((a, b) => {
-            // 先按状态排序：未完成的排在前面
-            if (a.status !== b.status) {
-              if (a.status === TodoStatus.COMPLETED) return 1;
-              if (b.status === TodoStatus.COMPLETED) return -1;
-            }
-
-            // 再按优先级排序：高优先级排在前面
-            return (b.priority || 3) - (a.priority || 3);
-          });
-        });
-      });
-    });
-
-    setTimelineTodos(grouped);
-  };
+    return () => controller.abort();
+  }, [showTaskList, selectedProject, selectedStatus, listRevision]);
 
   // 获取统计信息
   const fetchStats = useCallback(async () => {
@@ -209,34 +188,28 @@ export default function TodosPage() {
     }
   }, []);
 
-  // 获取项目需求列表
-  const fetchProjectRequirements = useCallback(async () => {
-    try {
-      const requirements = await projectRequirementsBusiness.getProjectRequirements();
-      setProjectRequirements(requirements);
-    } catch (error) {
-      console.error("获取项目需求失败:", error);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchTodos();
-  }, [fetchTodos, activeTab]);
-
   useEffect(() => {
     fetchStats();
   }, [fetchStats]);
 
   useEffect(() => {
-    fetchProjectRequirements();
-  }, [fetchProjectRequirements]);
+    const controller = new AbortController();
+    projectRequirementsBusiness.getProjectRequirementOptions(controller.signal)
+      .then((requirements) => {
+        if (!controller.signal.aborted) setProjectRequirements(requirements);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) console.error("获取项目需求失败:", error);
+      });
+    return () => controller.abort();
+  }, []);
 
   // 处理状态变更
   const handleStatusChange = async (id: string, status: TodoStatus) => {
     try {
       await todosBusiness.updateTodo(id, { status });
       message.success("状态更新成功");
-      fetchTodos();
+      setListRevision((revision) => revision + 1);
       fetchStats();
       setDailyTodoRefresh(prev => prev + 1);
     } catch (error) {
@@ -250,7 +223,7 @@ export default function TodosPage() {
       await todosBusiness.updateTodo(id, { status });
       message.success("状态更新成功");
       // 重新获取数据以更新所有相关显示
-      fetchTodos();
+      setListRevision((revision) => revision + 1);
       fetchStats();
       // 触发每日Todo模块刷新
       setDailyTodoRefresh(prev => prev + 1);
@@ -264,7 +237,7 @@ export default function TodosPage() {
     try {
       await todosBusiness.deleteTodo(id);
       message.success("删除成功");
-      fetchTodos();
+      setListRevision((revision) => revision + 1);
       fetchStats();
       setDailyTodoRefresh(prev => prev + 1);
     } catch (error) {
@@ -288,7 +261,7 @@ export default function TodosPage() {
       await todosBusiness.createTodo(todoData);
       message.success("创建成功");
       setIsCreateModalOpen(false);
-      fetchTodos();
+      setListRevision((revision) => revision + 1);
       fetchStats();
       setDailyTodoRefresh(prev => prev + 1);
     } catch (error) {
@@ -319,7 +292,7 @@ export default function TodosPage() {
       await todosBusiness.updateTodo(currentTodo._id, todoData);
       message.success("更新成功");
       setIsEditModalOpen(false);
-      fetchTodos();
+      setListRevision((revision) => revision + 1);
       fetchStats();
       setDailyTodoRefresh(prev => prev + 1);
     } catch (error) {
@@ -329,14 +302,6 @@ export default function TodosPage() {
 
 
 
-  const handleTimelineClick = () => {
-    setActiveTab('timeline');
-    // 切换到时间线视图时，重新获取数据
-    if (activeTab !== 'timeline') {
-      fetchTodos();
-    }
-  };
-
   return (
     <main className="flex h-screen w-full box-border bg-white">
       {/* 左侧导航 */}
@@ -344,7 +309,6 @@ export default function TodosPage() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         stats={stats}
-        onTimelineClick={handleTimelineClick}
       />
 
       {/* 右侧内容区域 */}

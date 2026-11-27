@@ -1,23 +1,25 @@
 'use client';
 
 import Link from "next/link";
+import { memo, type Ref } from "react";
 import ViewCounter from "./ViewCounter";
 import LikeButton from "./LikeButton";
-import { Article } from "@/app/model/article";
+import type { ArticleListItem } from "@/app/model/article";
 import { useDeviceDetection } from "@/hooks/useDeviceDetection";
 import { trackEvent } from "@/lib/analytics";
 
 interface ListSectionProps {
   title: string;
   titleLink: string;
-  items: Article[];
+  items: ArticleListItem[];
+  containerRef?: Ref<HTMLDivElement>;
 }
 
-export const ListSection = ({ title, titleLink, items }: ListSectionProps) => {
+export const ListSection = memo(function ListSection({ title, titleLink, items, containerRef }: ListSectionProps) {
   const isMobile = useDeviceDetection();
   if (!items) return null;
   return (
-    <div className="w-full max-w-3xl my-0 mx-auto mt-10">
+    <div ref={containerRef} className="w-full max-w-3xl my-0 mx-auto mt-10">
       <Link
         className="mb-4 mt-8 font-semibold cursor-pointer text-lg hover:underline text-gray-900 underline-offset-4"
         href={titleLink}
@@ -43,6 +45,7 @@ export const ListSection = ({ title, titleLink, items }: ListSectionProps) => {
               <Link
                 key={item._id?.toString() || ""}
                 href={`/articles/${item._id?.toString() || ""}`}
+                prefetch={false}
                 className="col-span-6 hover:text-gray-700"
                 onClick={() => trackEvent('article_click', {
                   category: 'click',
@@ -85,4 +88,4 @@ export const ListSection = ({ title, titleLink, items }: ListSectionProps) => {
       </div>
     </div>
   );
-};
+});

@@ -3,6 +3,7 @@ import { message } from "antd";
 import { SiteWithId, EditableSite, CaptchaDetail, FileState } from "../types";
 import { api } from "../api";
 import { useLocalCache } from "../../../hooks/useLocalCache";
+import { useSiteStore } from "@/store/site";
 import { verifyService } from "@/app/business/verify";
 
 // 缓存键常量
@@ -67,7 +68,24 @@ export const useSiteManagement = () => {
   const [isLoadingCaptchas, setIsLoadingCaptchas] = useState(false);
 
   // 使用本地缓存钩子
-  const { getFromCache, setCache, clearCache } = useLocalCache(CACHE_DURATION);
+  const { getFromCache, setCache } = useLocalCache(CACHE_DURATION);
+
+  const applySite = useCallback((data: SiteWithId) => {
+    const siteWithDefaults = {
+      ...data,
+      isOpenVerifyArticle: data.isOpenVerifyArticle ?? false,
+      verificationCodeExpirationTime: data.verificationCodeExpirationTime ?? 24,
+      wechatGroupName: data.wechatGroupName ?? "",
+      wechatKeyword: data.wechatKeyword ?? "",
+      googleTagManagerId: data.googleTagManagerId ?? "",
+      googleAdsenseId: data.googleAdsenseId ?? "",
+      isOpenGtm: data.isOpenGtm ?? false,
+      isOpenAdsense: data.isOpenAdsense ?? false,
+    };
+    setSite(siteWithDefaults);
+    setEditedSite(siteWithDefaults);
+    setCache(CACHE_KEYS.SITE_INFO, siteWithDefaults);
+  }, [setCache]);
 
   // 获取网站信息
   const fetchSite = useCallback(async () => {
@@ -82,27 +100,12 @@ export const useSiteManagement = () => {
 
       const data = await api.fetchSite();
       if (data.success && data.site) {
-        const siteWithDefaults = {
-          ...data.site,
-          isOpenVerifyArticle: data.site.isOpenVerifyArticle ?? false,
-          verificationCodeExpirationTime: data.site.verificationCodeExpirationTime ?? 24,
-          wechatGroupName: data.site.wechatGroupName ?? "",
-          wechatKeyword: data.site.wechatKeyword ?? "",
-          googleTagManagerId: data.site.googleTagManagerId ?? "",
-          googleAdsenseId: data.site.googleAdsenseId ?? "",
-          isOpenGtm: data.site.isOpenGtm ?? false,
-          isOpenAdsense: data.site.isOpenAdsense ?? false,
-        };
-        setSite(siteWithDefaults);
-        setEditedSite(siteWithDefaults as EditableSite);
-
-        // 缓存网站信息
-        setCache(CACHE_KEYS.SITE_INFO, siteWithDefaults);
+        applySite(data.site);
       }
     } catch (error) {
       messageApi.error("获取网站信息失败");
     }
-  }, [messageApi, getFromCache, setCache]);
+  }, [messageApi, getFromCache, applySite]);
 
   const handleInputChange = useCallback((field: string, value: any) => {
     setEditedSite((prev) => {
@@ -286,7 +289,7 @@ export const useSiteManagement = () => {
 
       const data = await api.saveSite(finalSiteData);
 
-      if (data.success) {
+      if (data.success && data.site) {
         messageApi.success("网站信息更新成功");
         // 清理文件状态
         setFileState({
@@ -296,16 +299,17 @@ export const useSiteManagement = () => {
         });
         setIsEditing(false);
 
-        // 清除缓存，确保下次获取最新数据
-        clearCache(CACHE_KEYS.SITE_INFO);
-        await fetchSite();
+        applySite(data.site);
+        if (process.env.NODE_ENV !== 'production' || !process.env.NEXT_PUBLIC_API_URL) {
+          useSiteStore.setState({ site: data.site });
+        }
       } else if (data.errors) {
         messageApi.error(data.errors.join("、"));
       }
     } catch (error: any) {
       messageApi.error(error.message || "更新网站信息失败");
     }
-  }, [editedSite, fileState.selectedFiles, uploadFile, messageApi, fetchSite, clearCache]);
+  }, [editedSite, fileState.selectedFiles, uploadFile, messageApi, applySite]);
 
   const handleCancel = useCallback(() => {
     setEditedSite(site as EditableSite);

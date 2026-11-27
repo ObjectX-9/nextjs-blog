@@ -1,5 +1,8 @@
 import { successResponse, withErrorHandler, errorResponse, ApiErrors } from "../data";
 import sharp from 'sharp';
+import type { Tags } from 'exiftool-vendored';
+import { readImageExif } from '@/lib/read-image-exif';
+import { verifyAdmin } from '@/utils/auth';
 
 // 辅助函数：计算直方图峰值数量
 function countHistogramPeaks(histogram: number[]): number {
@@ -16,6 +19,12 @@ function countHistogramPeaks(histogram: number[]): number {
     return peaks;
 }
 
+function sumHistogramRange(histogram: number[], start: number, end: number): number {
+    let count = 0;
+    for (let i = start; i < end; i++) count += histogram[i];
+    return count;
+}
+
 // 根据摄影理论重新设计的十大影调分析算法
 // 参考：https://www.sohu.com/a/409629203_166844
 function analyzeToneType(
@@ -28,23 +37,14 @@ function analyzeToneType(
 ) {
     const { average, histogram } = brightness;
 
-    // 按照摄影理论重新定义亮度区域
-    // 将0-255的亮度值按照摄影理论分为10个区域
-    const zones = [];
-    for (let i = 0; i < 10; i++) {
-        const start = Math.floor(i * 25.5);
-        const end = Math.floor((i + 1) * 25.5);
-        const count = histogram.slice(start, end).reduce((sum: number, val: number) => sum + val, 0);
-        zones.push(count);
-    }
-
-    const totalPixels = zones.reduce((sum, val) => sum + val, 0);
-    const zoneRatios = zones.map(count => count / totalPixels);
-
-    // 定义区域分组
-    const lowZones = zoneRatios.slice(0, 3).reduce((sum, val) => sum + val, 0);    // 区域1-3：低调区
-    const midZones = zoneRatios.slice(3, 7).reduce((sum, val) => sum + val, 0);    // 区域4-7：中调区  
-    const highZones = zoneRatios.slice(7, 10).reduce((sum, val) => sum + val, 0);  // 区域8-10：高调区
+    // 合并十个亮度区间中的低、中、高调，最后一组包含亮度值 255。
+    const lowCount = sumHistogramRange(histogram, 0, 76);
+    const midCount = sumHistogramRange(histogram, 76, 178);
+    const highCount = sumHistogramRange(histogram, 178, histogram.length);
+    const totalPixels = lowCount + midCount + highCount;
+    const lowZones = lowCount / totalPixels;
+    const midZones = midCount / totalPixels;
+    const highZones = highCount / totalPixels;
 
     // 计算亮度范围类型
     let rangeType = "中调范围"; // 默认6
@@ -182,120 +182,137 @@ interface ImageAnalysisResult {
     };
 }
 
-export const POST = withErrorHandler<[Request], { analysis: ImageAnalysisResult }>(async (request: Request) => {
-    try {
-        const formData = await request.formData();
-        const file = formData.get("file") as File;
+async function analyzeImage(buffer: Buffer): Promise<ImageAnalysisResult> {
+    // 获取图像基本信息
+    const image = sharp(buffer);
+    const { width = 0, height = 0 } = await image.metadata();
 
-        if (!file) {
-            return errorResponse(ApiErrors.BAD_REQUEST("No file provided"));
+    console.log(`开始分析图像: ${width}x${height}`);
+
+    // 确保图像转换为RGB格式并缩放
+    const maxSize = 600;
+    const { data: rgbBuffer, info } = await image
+        .resize({ width: maxSize, height: maxSize, fit: 'inside', withoutEnlargement: true })
+        .removeAlpha()
+        .toColorspace('srgb')
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+
+    // 复用已经缩小的 RGB 像素，避免再次解码原图。
+    const grayBuffer = await sharp(rgbBuffer, {
+        raw: { width: info.width, height: info.height, channels: info.channels },
+    }).toColorspace('b-w').raw().toBuffer();
+
+    // 计算灰度直方图
+    const histogram = new Array(256).fill(0);
+    let brightnessSum = 0;
+    let min = 255;
+    let max = 0;
+    for (let i = 0; i < grayBuffer.length; i++) {
+        const value = grayBuffer[i];
+        histogram[value]++;
+        brightnessSum += value;
+        min = Math.min(min, value);
+        max = Math.max(max, value);
+    }
+
+    // 获取RGB通道数据并计算RGB直方图
+    const rHistogram = new Array(256).fill(0);
+    const gHistogram = new Array(256).fill(0);
+    const bHistogram = new Array(256).fill(0);
+
+    for (let i = 0; i < rgbBuffer.length; i += info.channels) {
+        rHistogram[rgbBuffer[i]]++;
+        gHistogram[rgbBuffer[i + 1]]++;
+        bHistogram[rgbBuffer[i + 2]]++;
+    }
+
+    // 计算基础统计
+    const totalPixels = grayBuffer.length;
+    const shadowRatio = sumHistogramRange(histogram, 0, 85) / totalPixels;
+    const midtoneRatio = sumHistogramRange(histogram, 85, 170) / totalPixels;
+    const highlightRatio = sumHistogramRange(histogram, 170, histogram.length) / totalPixels;
+
+    // 计算亮度统计
+    const brightness = {
+        average: Math.round(brightnessSum / totalPixels),
+        min,
+        max,
+        histogram,
+        rgbHistograms: {
+            red: rHistogram,
+            green: gHistogram,
+            blue: bHistogram
+        }
+    };
+
+    // 计算影调分析所需参数
+    const tonalRange = brightness.max - brightness.min;
+    const histogramPeaks = countHistogramPeaks(histogram);
+
+    // 基于亮度数据的影调类型分析
+    const toneTypeResult = analyzeToneType(
+        brightness,
+        shadowRatio,
+        midtoneRatio,
+        highlightRatio,
+        tonalRange,
+        histogramPeaks
+    );
+
+    console.log(`✅ 影调分析完成: ${toneTypeResult.type} (置信度: ${Math.round(toneTypeResult.confidence * 100)}%)`);
+
+    const analysis: ImageAnalysisResult = {
+        dimensions: { width, height },
+        brightness,
+        toneAnalysis: {
+            type: toneTypeResult.type,
+            confidence: toneTypeResult.confidence,
+            shadowRatio: Math.round(shadowRatio * 100) / 100,
+            midtoneRatio: Math.round(midtoneRatio * 100) / 100,
+            highlightRatio: Math.round(highlightRatio * 100) / 100,
+            factors: toneTypeResult.factors,
+            notation: toneTypeResult.notation,
+            zones: toneTypeResult.zones
+        }
+    };
+    return analysis;
+}
+
+export const POST = withErrorHandler<[Request], {
+    analysis?: ImageAnalysisResult;
+    exif?: Tags;
+}>(async (request: Request) => {
+    try {
+        const includeExif = new URL(request.url).searchParams.get('includeExif') === 'true';
+        if (includeExif && !(await verifyAdmin())) {
+            return errorResponse(ApiErrors.UNAUTHORIZED('需要管理员权限'));
         }
 
-        if (!file.type.startsWith("image/")) {
-            return errorResponse(ApiErrors.BAD_REQUEST("Only image files are allowed"));
+        const file = (await request.formData()).get('file');
+        if (!file || typeof file === 'string') {
+            return errorResponse(ApiErrors.BAD_REQUEST('No file provided'));
+        }
+        if (!file.type.startsWith('image/')) {
+            return errorResponse(ApiErrors.BAD_REQUEST('Only image files are allowed'));
         }
 
         const buffer = Buffer.from(await file.arrayBuffer());
+        if (!includeExif) return successResponse({ analysis: await analyzeImage(buffer) });
 
-        // 获取图像基本信息
-        const image = sharp(buffer);
-        const metadata = await image.metadata();
-        const { width = 0, height = 0, channels, space } = metadata;
+        const [analysis, exif] = await Promise.allSettled([
+            analyzeImage(buffer),
+            readImageExif(buffer, file.name),
+        ]);
+        if (analysis.status === 'rejected') console.warn('Image analysis error:', analysis.reason);
+        if (exif.status === 'rejected') console.warn('EXIF extraction error:', exif.reason);
 
-        console.log(`开始分析图像: ${width}x${height}`);
-
-        // 确保图像转换为RGB格式并缩放
-        const maxSize = 600;
-        let processImage = image.removeAlpha().toColorspace('srgb');
-
-        if (width > maxSize || height > maxSize) {
-            const scale = Math.min(maxSize / width, maxSize / height);
-            processImage = processImage.resize({
-                width: Math.round(width * scale),
-                height: Math.round(height * scale),
-                fit: 'inside'
-            });
-        }
-
-        // 获取灰度图像统计信息
-        const stats = await processImage.stats();
-        const grayBuffer = await processImage.greyscale().raw().toBuffer();
-
-        // 计算灰度直方图
-        const histogram = new Array(256).fill(0);
-        for (let i = 0; i < grayBuffer.length; i++) {
-            histogram[grayBuffer[i]]++;
-        }
-
-        // 获取RGB通道数据并计算RGB直方图
-        const rgbBuffer = await processImage.raw().toBuffer();
-
-        const rHistogram = new Array(256).fill(0);
-        const gHistogram = new Array(256).fill(0);
-        const bHistogram = new Array(256).fill(0);
-
-        for (let i = 0; i < rgbBuffer.length; i += 3) {
-            rHistogram[rgbBuffer[i]]++;
-            gHistogram[rgbBuffer[i + 1]]++;
-            bHistogram[rgbBuffer[i + 2]]++;
-        }
-
-        // 计算基础统计
-        const totalPixels = grayBuffer.length;
-        const shadowRatio = histogram.slice(0, 85).reduce((sum, count) => sum + count, 0) / totalPixels;
-        const midtoneRatio = histogram.slice(85, 170).reduce((sum, count) => sum + count, 0) / totalPixels;
-        const highlightRatio = histogram.slice(170, 256).reduce((sum, count) => sum + count, 0) / totalPixels;
-
-        // 计算亮度统计
-        const channelStats = stats.channels[0];
-
-        const brightness = {
-            average: Math.round(channelStats.mean),
-            min: Math.round(channelStats.min),
-            max: Math.round(channelStats.max),
-            histogram,
-            rgbHistograms: {
-                red: rHistogram,
-                green: gHistogram,
-                blue: bHistogram
-            }
-        };
-
-        // 计算影调分析所需参数
-        const tonalRange = brightness.max - brightness.min;
-        const histogramPeaks = countHistogramPeaks(histogram);
-
-        // 基于亮度数据的影调类型分析
-        const toneTypeResult = analyzeToneType(
-            brightness,
-            shadowRatio,
-            midtoneRatio,
-            highlightRatio,
-            tonalRange,
-            histogramPeaks
-        );
-
-        console.log(`✅ 影调分析完成: ${toneTypeResult.type} (置信度: ${Math.round(toneTypeResult.confidence * 100)}%)`);
-
-        const analysis: ImageAnalysisResult = {
-            dimensions: { width, height },
-            brightness,
-            toneAnalysis: {
-                type: toneTypeResult.type,
-                confidence: toneTypeResult.confidence,
-                shadowRatio: Math.round(shadowRatio * 100) / 100,
-                midtoneRatio: Math.round(midtoneRatio * 100) / 100,
-                highlightRatio: Math.round(highlightRatio * 100) / 100,
-                factors: toneTypeResult.factors,
-                notation: toneTypeResult.notation,
-                zones: toneTypeResult.zones
-            }
-        };
-
-        return successResponse({ analysis });
-
+        return successResponse({
+            analysis: analysis.status === 'fulfilled' ? analysis.value : undefined,
+            exif: exif.status === 'fulfilled' ? exif.value : undefined,
+        });
     } catch (error: any) {
-        console.error("Image analysis error:", error);
+        console.error('Image analysis error:', error);
         return errorResponse(ApiErrors.INTERNAL_ERROR(`Failed to analyze image: ${error.message}`));
     }
-}); 
+});

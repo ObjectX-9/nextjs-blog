@@ -12,18 +12,23 @@ export default function Fitness() {
     const [error, setError] = useState<string | null>(null);
 
     useEffect(() => {
+        const controller = new AbortController();
+        const { signal } = controller;
         const fetchFitnessRecords = async () => {
             try {
-                const records = await fitnessBusiness.getFitnessRecords();
-                setFitnessRecords(records);
+                const records = await fitnessBusiness.getFitnessRecords(undefined, signal);
+                if (!signal.aborted) setFitnessRecords(records);
             } catch (err) {
-                setError(err instanceof Error ? err.message : '获取健身记录失败');
+                if (!signal.aborted) setError(err instanceof Error ? err.message : '获取健身记录失败');
             } finally {
-                setLoading(false);
+                if (!signal.aborted) setLoading(false);
             }
         };
 
-        fetchFitnessRecords();
+        queueMicrotask(() => {
+            if (!signal.aborted) void fetchFitnessRecords();
+        });
+        return () => controller.abort();
     }, []);
 
     // Group records by year-month

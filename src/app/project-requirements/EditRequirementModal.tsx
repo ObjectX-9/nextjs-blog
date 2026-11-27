@@ -2,7 +2,7 @@ import { Modal, Form, Input, DatePicker, Button, Select } from "antd";
 import { Plus, Trash2 } from "lucide-react";
 import { ProjectRequirementsType } from "@/app/model/types/project-requirements";
 import { IStack } from "@/app/model/stack";
-import { Article } from "@/app/model/article";
+import type { ArticleTitle } from "@/app/model/article";
 
 interface EditRequirementModalProps {
     open: boolean;
@@ -10,7 +10,7 @@ interface EditRequirementModalProps {
     onFinish: (values: any) => void;
     form: any;
     stacks: IStack[];
-    articles: Article[];
+    articles: ArticleTitle[];
 }
 
 export const EditRequirementModal = ({

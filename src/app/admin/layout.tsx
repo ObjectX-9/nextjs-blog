@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const navItems = [
   { name: "数据分析", href: "/admin/analytics" },
@@ -18,6 +18,8 @@ const navItems = [
   { name: "时间线管理", href: "/admin/timelines" },
   { name: "灵感管理", href: "/admin/inspirations" },
   { name: "项目管理", href: "/admin/projects" },
+  { name: "自研产品管理", href: "/admin/products" },
+  { name: "Skills 管理", href: "/admin/work-skills" },
   { name: "demo管理", href: "/admin/demos" },
   { name: "技术栈", href: "/admin/stacks" },
   { name: "工作空间管理", href: "/admin/workspaces" },
@@ -33,6 +35,15 @@ export default function AdminLayout({
   const pathname = usePathname();
   const router = useRouter();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const prefetchTimer = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => () => clearTimeout(prefetchTimer.current), [pathname]);
+
+  const schedulePrefetch = (href: string) => {
+    clearTimeout(prefetchTimer.current);
+    if (href === pathname) return;
+    prefetchTimer.current = setTimeout(() => router.prefetch(href), 150);
+  };
 
   // 检查是否是新建或编辑页面（文章、时间轴、项目需求编辑）
   const isFullScreenEditPage =
@@ -114,7 +125,15 @@ export default function AdminLayout({
                   <li key={item.href}>
                     <Link
                       href={item.href}
-                      onClick={() => setIsDrawerOpen(false)}
+                      prefetch={false}
+                      onMouseEnter={() => schedulePrefetch(item.href)}
+                      onMouseLeave={() => clearTimeout(prefetchTimer.current)}
+                      onFocus={() => schedulePrefetch(item.href)}
+                      onBlur={() => clearTimeout(prefetchTimer.current)}
+                      onClick={() => {
+                        clearTimeout(prefetchTimer.current);
+                        setIsDrawerOpen(false);
+                      }}
                       className={`block px-4 py-2 rounded-md ${isActive
                         ? "bg-gray-200 text-gray-900"
                         : "text-gray-600 hover:bg-gray-100"

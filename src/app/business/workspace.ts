@@ -18,20 +18,24 @@ interface PaginationParams {
 }
 
 class WorkspaceBusiness {
+    peekWorkspaceItems(): IWorkspaceItem[] | undefined {
+        return request.peekCached<{ workspaceItems: IWorkspaceItem[] }>('workspaces')?.data.workspaceItems;
+    }
+
     /**
      * 获取工作空间物品列表
      * @param params 分页参数，如果不传则获取所有数据
      */
-    async getWorkspaceItems(params?: PaginationParams): Promise<IWorkspaceItem[] | PaginatedWorkspaceResponse> {
+    async getWorkspaceItems(params?: PaginationParams, signal?: AbortSignal): Promise<IWorkspaceItem[] | PaginatedWorkspaceResponse> {
         if (params?.page && params?.limit) {
             // 分页查询
             const response = await request.get<PaginatedWorkspaceResponse>(
-                `workspaces?page=${params.page}&limit=${params.limit}`
+                `workspaces?page=${params.page}&limit=${params.limit}`, undefined, { signal },
             );
             return response.data;
         } else {
             // 获取所有数据
-            const response = await request.get<{ workspaceItems: IWorkspaceItem[] }>('workspaces');
+            const response = await request.getCached<{ workspaceItems: IWorkspaceItem[] }>('workspaces', undefined, { signal });
             return response.data.workspaceItems;
         }
     }

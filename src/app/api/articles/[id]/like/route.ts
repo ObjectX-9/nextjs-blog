@@ -10,28 +10,18 @@ export const POST = withErrorHandler<[Request, { params: { id: string } }], { li
   request: Request,
   { params }: { params: { id: string } }
 ) => {
-  const articleId = params.id;
-
-  // 先检查文章是否存在
-  const article = await articleDb.findOne({
-    _id: new ObjectId(articleId)
-  });
+  const collection = await articleDb.getRawCollection();
+  const article = await collection.findOneAndUpdate(
+    { _id: new ObjectId(params.id) },
+    { $inc: { likes: 1 } },
+    { returnDocument: "after", projection: { _id: 0, likes: 1 } }
+  );
 
   if (!article) {
     throw ApiErrors.ARTICLE_NOT_FOUND();
   }
 
-  const result = await articleDb.updateOne(
-    { _id: new ObjectId(articleId) },
-    { $inc: { likes: 1 } }
-  );
-
-  if (result.modifiedCount === 0) {
-    throw ApiErrors.INTERNAL_ERROR('更新点赞数失败');
-  }
-
-  // 返回更新后的点赞数
   return successResponse<{ likes: number }>({
-    likes: (article.likes || 0) + 1
+    likes: article.likes
   }, '点赞成功');
 });

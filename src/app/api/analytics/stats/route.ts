@@ -1,17 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { Db } from 'mongodb';
 import { getDb } from '@/lib/mongodb';
 
 export const dynamic = 'force-dynamic';
+
+type TrafficTotals = { pageViews: number; uniqueVisitors: number };
+const TRAFFIC_TOTALS_TTL = 30_000;
+let cachedTrafficTotals: { endTime: number; expiresAt: number; value: TrafficTotals } | undefined;
+let pendingTrafficTotals: { endTime: number; request: Promise<TrafficTotals> } | undefined;
 
 // 获取统计数据
 export async function GET(request: NextRequest) {
     try {
         const { searchParams } = new URL(request.url);
+        const view = searchParams.get('view');
         const range = searchParams.get('range') || '7d'; // 7d, 30d, 90d, custom
         const startDate = searchParams.get('start');
         const endDate = searchParams.get('end');
 
         const db = await getDb();
+        if (view === 'realtime') {
+            return NextResponse.json({ count: await countRealtimeVisitors(db) });
+        }
 
         // 计算日期范围
         const now = new Date();
@@ -35,38 +45,39 @@ export async function GET(request: NextRequest) {
             timestamp: { $gte: start, $lte: end }
         };
 
+        if (view === 'counts') {
+            const [overview, count] = await Promise.all([
+                range === 'all' && !startDate && !endDate
+                    ? getCachedTrafficTotals(db, dateFilter)
+                    : getTrafficTotals(db, dateFilter),
+                countRealtimeVisitors(db),
+            ]);
+            return NextResponse.json({ overview, realtimeCount: { count } });
+        }
+
         // 并行获取各项统计
         const [
             overview,
-            dailyStats,
+            dailyTraffic,
             topPages,
             topReferrers,
-            devices,
-            browsers,
-            countries,
-            trafficSources,
+            breakdowns,
             realtimeCount,
         ] = await Promise.all([
             getOverview(db, dateFilter),
             getDailyStats(db, start, end),
             getTopPages(db, dateFilter),
             getTopReferrers(db, dateFilter),
-            getDeviceStats(db, dateFilter),
-            getBrowserStats(db, dateFilter),
-            getCountryStats(db, dateFilter),
-            getTrafficSourceStats(db, dateFilter),
-            getRealtimeVisitors(db),
+            getTrafficBreakdowns(db, dateFilter),
+            view === 'overview' ? undefined : getRealtimeVisitors(db),
         ]);
 
         return NextResponse.json({
-            overview,
-            dailyStats,
+            overview: { ...overview, pageViews: dailyTraffic.pageViews, avgDuration: dailyTraffic.avgDuration },
+            dailyStats: dailyTraffic.days,
             topPages,
             topReferrers,
-            devices,
-            browsers,
-            countries,
-            trafficSources,
+            ...breakdowns,
             realtimeCount,
             dateRange: { start, end },
         });
@@ -76,16 +87,55 @@ export async function GET(request: NextRequest) {
     }
 }
 
-async function getOverview(db: any, dateFilter: any) {
-    const [pvResult, uvResult, sessionResult, bounceResult, durationResult] = await Promise.all([
-        // 页面浏览量
-        db.collection('analytics_pageviews').countDocuments(dateFilter),
-        // 独立访客
-        db.collection('analytics_pageviews').distinct('visitorId', dateFilter),
-        // 会话数
-        db.collection('analytics_sessions').countDocuments({
-            startTime: dateFilter.timestamp
-        }),
+function getCachedTrafficTotals(db: Db, dateFilter: { timestamp: { $gte: Date; $lte: Date } }) {
+    const endTime = dateFilter.timestamp.$lte.getTime();
+    if (cachedTrafficTotals?.endTime === endTime && cachedTrafficTotals.expiresAt > Date.now()) {
+        return Promise.resolve(cachedTrafficTotals.value);
+    }
+    if (pendingTrafficTotals?.endTime === endTime) return pendingTrafficTotals.request;
+
+    const request: Promise<TrafficTotals> = getTrafficTotals(db, dateFilter)
+        .then((value) => {
+            if (pendingTrafficTotals?.request === request) {
+                cachedTrafficTotals = { endTime, value, expiresAt: Date.now() + TRAFFIC_TOTALS_TTL };
+            }
+            return value;
+        })
+        .finally(() => {
+            if (pendingTrafficTotals?.request === request) pendingTrafficTotals = undefined;
+        });
+    pendingTrafficTotals = { endTime, request };
+    return request;
+}
+
+async function getTrafficTotals(db: Db, dateFilter: { timestamp: { $gte: Date; $lte: Date } }): Promise<TrafficTotals> {
+    const pageviews = db.collection('analytics_pageviews');
+    const [pageViews, uniqueVisitors] = await Promise.all([
+        pageviews.countDocuments(dateFilter),
+        countUniqueVisitors(db, dateFilter),
+    ]);
+    return { pageViews, uniqueVisitors };
+}
+
+async function countUniqueVisitors(db: Db, dateFilter: { timestamp: { $gte: Date; $lte: Date } }) {
+    const [result] = await db.collection('analytics_pageviews').aggregate<{ count: number }>([
+        { $match: { ...dateFilter, visitorId: { $exists: true } } },
+        {
+            $project: {
+                _id: 0,
+                visitorIds: { $cond: [{ $isArray: '$visitorId' }, '$visitorId', ['$visitorId']] },
+            },
+        },
+        { $unwind: '$visitorIds' },
+        { $group: { _id: '$visitorIds' } },
+        { $count: 'count' },
+    ], { allowDiskUse: true }).toArray();
+    return result?.count ?? 0;
+}
+
+async function getOverview(db: Db, dateFilter: { timestamp: { $gte: Date; $lte: Date } }) {
+    const [uniqueVisitors, bounceResult] = await Promise.all([
+        countUniqueVisitors(db, dateFilter),
         // 跳出率
         db.collection('analytics_sessions').aggregate([
             { $match: { startTime: dateFilter.timestamp } },
@@ -97,11 +147,6 @@ async function getOverview(db: any, dateFilter: any) {
                 }
             }
         ]).toArray(),
-        // 平均停留时间
-        db.collection('analytics_pageviews').aggregate([
-            { $match: { ...dateFilter, duration: { $exists: true, $gt: 0 } } },
-            { $group: { _id: null, avgDuration: { $avg: '$duration' } } }
-        ]).toArray(),
     ]);
 
     const bounceData = bounceResult[0] || { total: 0, bounced: 0 };
@@ -109,19 +154,23 @@ async function getOverview(db: any, dateFilter: any) {
         ? Math.round((bounceData.bounced / bounceData.total) * 100)
         : 0;
 
-    const avgDuration = durationResult[0]?.avgDuration || 0;
-
     return {
-        pageViews: pvResult,
-        uniqueVisitors: uvResult.length,
-        sessions: sessionResult,
+        uniqueVisitors,
+        sessions: bounceData.total,
         bounceRate,
-        avgDuration: Math.round(avgDuration),
     };
 }
 
-async function getDailyStats(db: any, start: Date, end: Date) {
-    const result = await db.collection('analytics_pageviews').aggregate([
+async function getDailyStats(db: Db, start: Date, end: Date) {
+    const hasPositiveDuration = { $and: [{ $isNumber: '$duration' }, { $gt: ['$duration', 0] }] };
+    const result = await db.collection('analytics_pageviews').aggregate<{
+        date: string;
+        pageViews: number;
+        uniqueVisitors: number;
+        sessions: number;
+        durationSum: number;
+        durationSamples: number;
+    }>([
         {
             $match: {
                 timestamp: { $gte: start, $lte: end }
@@ -135,6 +184,8 @@ async function getDailyStats(db: any, start: Date, end: Date) {
                 pageViews: { $sum: 1 },
                 visitors: { $addToSet: '$visitorId' },
                 sessions: { $addToSet: '$sessionId' },
+                durationSum: { $sum: { $cond: [hasPositiveDuration, '$duration', 0] } },
+                durationSamples: { $sum: { $cond: [hasPositiveDuration, 1, 0] } },
             }
         },
         {
@@ -143,12 +194,23 @@ async function getDailyStats(db: any, start: Date, end: Date) {
                 pageViews: 1,
                 uniqueVisitors: { $size: '$visitors' },
                 sessions: { $size: '$sessions' },
+                durationSum: 1,
+                durationSamples: 1,
             }
         },
         { $sort: { date: 1 } }
     ]).toArray();
 
-    return result;
+    let pageViews = 0;
+    let totalDuration = 0;
+    let totalSamples = 0;
+    const days = result.map(({ durationSum, durationSamples, ...day }) => {
+        pageViews += day.pageViews;
+        totalDuration += durationSum;
+        totalSamples += durationSamples;
+        return day;
+    });
+    return { days, pageViews, avgDuration: totalSamples ? Math.round(totalDuration / totalSamples) : 0 };
 }
 
 async function getTopPages(db: any, dateFilter: any, limit = 10) {
@@ -197,94 +259,61 @@ async function getTopReferrers(db: any, dateFilter: any, limit = 10) {
     ]).toArray();
 }
 
-async function getDeviceStats(db: any, dateFilter: any) {
-    const result = await db.collection('analytics_pageviews').aggregate([
-        { $match: dateFilter },
-        {
-            $group: {
-                _id: '$device',
-                count: { $sum: 1 },
-            }
-        },
-        { $sort: { count: -1 } }
-    ]).toArray();
+type BreakdownCount = { _id: string | null; count: number };
 
-    const total = result.reduce((sum: number, item: any) => sum + item.count, 0);
-    return result.map((item: any) => ({
-        device: item._id,
-        count: item.count,
-        percentage: Math.round((item.count / total) * 100),
-    }));
-}
-
-async function getBrowserStats(db: any, dateFilter: any) {
-    const result = await db.collection('analytics_pageviews').aggregate([
-        { $match: dateFilter },
-        {
-            $group: {
-                _id: '$browser',
-                count: { $sum: 1 },
-            }
-        },
+async function getTrafficBreakdowns(db: Db, dateFilter: { timestamp: { $gte: Date; $lte: Date } }) {
+    const groupBy = (field: string) => [
+        { $group: { _id: field, count: { $sum: 1 } } },
         { $sort: { count: -1 } },
-        { $limit: 10 }
+    ];
+
+    const [result] = await db.collection('analytics_pageviews').aggregate<{
+        devices: BreakdownCount[];
+        browsers: BreakdownCount[];
+        countries: BreakdownCount[];
+        trafficSources: BreakdownCount[];
+    }>([
+        { $match: dateFilter },
+        { $project: { _id: 0, device: 1, browser: 1, country: 1, trafficSource: 1 } },
+        {
+            $facet: {
+                devices: groupBy('$device'),
+                browsers: [...groupBy('$browser'), { $limit: 10 }],
+                countries: [...groupBy('$country'), { $limit: 10 }],
+                trafficSources: groupBy('$trafficSource'),
+            },
+        },
     ]).toArray();
 
-    const total = result.reduce((sum: number, item: any) => sum + item.count, 0);
-    return result.map((item: any) => ({
-        browser: item._id,
-        count: item.count,
-        percentage: Math.round((item.count / total) * 100),
-    }));
+    const withPercentages = (rows: BreakdownCount[] = []) => {
+        const total = rows.reduce((sum, row) => sum + row.count, 0);
+        return rows.map(({ _id, count }) => ({
+            _id,
+            count,
+            percentage: Math.round((count / total) * 100),
+        }));
+    };
+
+    return {
+        devices: withPercentages(result?.devices).map(({ _id, ...stats }) => ({ device: _id, ...stats })),
+        browsers: withPercentages(result?.browsers).map(({ _id, ...stats }) => ({ browser: _id, ...stats })),
+        countries: withPercentages(result?.countries).map(({ _id, ...stats }) => ({ country: _id || 'Unknown', ...stats })),
+        trafficSources: withPercentages(result?.trafficSources).map(({ _id, ...stats }) => ({ source: _id, ...stats })),
+    };
 }
 
-async function getCountryStats(db: any, dateFilter: any) {
-    const result = await db.collection('analytics_pageviews').aggregate([
-        { $match: dateFilter },
-        {
-            $group: {
-                _id: '$country',
-                count: { $sum: 1 },
-            }
-        },
-        { $sort: { count: -1 } },
-        { $limit: 10 }
-    ]).toArray();
-
-    const total = result.reduce((sum: number, item: any) => sum + item.count, 0);
-    return result.map((item: any) => ({
-        country: item._id || 'Unknown',
-        count: item.count,
-        percentage: Math.round((item.count / total) * 100),
-    }));
+function getRealtimeFilter() {
+    // 5分钟内活跃的访客视为在线
+    return { lastActiveAt: { $gte: new Date(Date.now() - 5 * 60 * 1000) } };
 }
 
-async function getTrafficSourceStats(db: any, dateFilter: any) {
-    const result = await db.collection('analytics_pageviews').aggregate([
-        { $match: dateFilter },
-        {
-            $group: {
-                _id: '$trafficSource',
-                count: { $sum: 1 },
-            }
-        },
-        { $sort: { count: -1 } }
-    ]).toArray();
-
-    const total = result.reduce((sum: number, item: any) => sum + item.count, 0);
-    return result.map((item: any) => ({
-        source: item._id,
-        count: item.count,
-        percentage: Math.round((item.count / total) * 100),
-    }));
+async function countRealtimeVisitors(db: any) {
+    return db.collection('analytics_realtime').countDocuments(getRealtimeFilter());
 }
 
 async function getRealtimeVisitors(db: any) {
-    // 5分钟内活跃的访客视为在线
-    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
-
     const result = await db.collection('analytics_realtime').aggregate([
-        { $match: { lastActiveAt: { $gte: fiveMinutesAgo } } },
+        { $match: getRealtimeFilter() },
         {
             $group: {
                 _id: null,

@@ -29,6 +29,15 @@ export enum TodoStatus {
     ARCHIVED = "archived",
 }
 
+export interface ProjectTodoStats {
+    projectId: string;
+    total: number;
+    completed: number;
+    inProgress: number;
+    pending: number;
+    completionRate: number;
+}
+
 export interface ITodo {
     _id?: string;
     /**

@@ -1,13 +1,12 @@
 'use client';
 
 import { IExternalArticle, ExternalArticleCountByCategory } from '@/app/model/external-article';
-import { LinkOutlined } from '@ant-design/icons';
+import { Link2 } from 'lucide-react';
 
 interface WebLayoutProps {
     categories: ExternalArticleCountByCategory[];
     articles: IExternalArticle[];
     selectedCategory: string | null;
-    categoryArticleCounts: Record<string, number>;
     loading: boolean;
     onCategorySelect: (categoryId: string) => void;
     getCategoryName: (categoryId: string) => string;
@@ -17,7 +16,6 @@ export default function WebLayout({
     categories,
     articles,
     selectedCategory,
-    categoryArticleCounts,
     loading,
     onCategorySelect,
     getCategoryName
@@ -52,7 +50,7 @@ export default function WebLayout({
                                 <div className="flex justify-between items-center">
                                     <span>{category.categoryName}</span>
                                     <span className="text-sm opacity-60">
-                                        {categoryArticleCounts[category.categoryId] || 0} 篇文章
+                                        {category.count || 0} 篇文章
                                     </span>
                                 </div>
                             </button>
@@ -84,7 +82,7 @@ export default function WebLayout({
                             >
                                 <div className="flex items-center justify-between">
                                     <h3 className="font-medium flex items-center gap-2 flex-1">
-                                        <LinkOutlined className="text-sm" />
+                                        <Link2 size={14} aria-hidden="true" />
                                         {article.title}
                                     </h3>
                                     <div className="flex items-center justify-between text-sm text-gray-500 ml-4 min-w-0">

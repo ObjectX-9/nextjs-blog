@@ -12,27 +12,13 @@ interface FitnessRecordResponse {
 }
 
 class FitnessBusiness {
-    async getFitnessRecords(params?: { page?: number; limit?: number }): Promise<IFitnessRecord[]> {
-        const queryParams = new URLSearchParams();
-        if (params?.page) queryParams.append('page', params.page.toString());
-        if (params?.limit) queryParams.append('limit', params.limit.toString());
-
-        const query = queryParams.toString();
-        const url = query ? `fitness?${query}` : 'fitness';
-
-        const response = await request.get<FitnessRecordResponse>(url);
+    async getFitnessRecords(params?: { page?: number; limit?: number }, signal?: AbortSignal): Promise<IFitnessRecord[]> {
+        const response = await request.getCached<FitnessRecordResponse>('fitness', { ...params, view: 'list', fields: 'card' }, { signal });
         return response.data.records;
     }
 
-    async getFitnessRecordsWithPagination(params?: { page?: number; limit?: number }): Promise<FitnessRecordResponse> {
-        const queryParams = new URLSearchParams();
-        if (params?.page) queryParams.append('page', params.page.toString());
-        if (params?.limit) queryParams.append('limit', params.limit.toString());
-
-        const query = queryParams.toString();
-        const url = query ? `fitness?${query}` : 'fitness';
-
-        const response = await request.get<FitnessRecordResponse>(url);
+    async getFitnessRecordsWithPagination(params?: { page?: number; limit?: number }, signal?: AbortSignal): Promise<FitnessRecordResponse> {
+        const response = await request.get<FitnessRecordResponse>('fitness', params, { signal });
         return response.data;
     }
 

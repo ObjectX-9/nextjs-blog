@@ -12,11 +12,11 @@ interface Education {
 }
 
 export const Education = () => {
-  const { site } = useSiteStore();
+  const education = useSiteStore(({ site }) => site?.author?.education);
 
   return (
     <div className="space-y-4">
-      {site?.author?.education?.map((edu: Education, index: number) => (
+      {education?.map((edu: Education, index: number) => (
         <div
           key={`${edu.school}-${index}`}
           className="group flex items-center space-x-2 py-2 hover:bg-gray-50 rounded-lg transition-colors duration-200"

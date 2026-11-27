@@ -8,6 +8,8 @@ import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api
 import { UpdateFilter } from "mongodb";
 import { verifyAdmin } from "@/utils/auth";
 import { createDbHelper, IdHelper } from "@/utils/db-helpers";
+import { invalidateExternalArticleCategoryCounts } from "./category-counts";
+import { EXTERNAL_ARTICLE_CARD_PROJECTION } from "./list-options";
 
 const externalArticleDb = createDbHelper("externalArticles");
 const externalArticleCategoryDb = createDbHelper("externalArticleCategories");
@@ -44,6 +46,7 @@ export const POST = withErrorHandler(async (request: Request) => {
   };
 
   const result = await externalArticleDb.insertOne(articleToInsert);
+  invalidateExternalArticleCategoryCounts();
 
   return successResponse({
     _id: result._id,
@@ -54,7 +57,7 @@ export const POST = withErrorHandler(async (request: Request) => {
 /**
  * 获取外部文章列表或单篇文章
  */
-export const GET = withErrorHandler<[Request], IExternalArticle | PaginatedExternalArticles>(async (request: Request) => {
+export const GET = withErrorHandler<[Request], IExternalArticle | PaginatedExternalArticles | { items: IExternalArticle[] }>(async (request: Request) => {
   const params = createApiParams(request);
   
   // 获取参数
@@ -75,7 +78,9 @@ export const GET = withErrorHandler<[Request], IExternalArticle | PaginatedExter
 
     // 检查文章所属分类是否为管理员专用
     if (article.categoryId && !isAdmin) {
-      const category = await externalArticleCategoryDb.findById(article.categoryId);
+      const category = await externalArticleCategoryDb.findOne(
+        { _id: article.categoryId }, { projection: { _id: 0, isAdminOnly: 1 } },
+      );
       if (category?.isAdminOnly) {
         throw ApiErrors.NOT_FOUND('外部文章不存在');
       }
@@ -90,7 +95,9 @@ export const GET = withErrorHandler<[Request], IExternalArticle | PaginatedExter
   if (categoryId) {
     // 如果指定了分类ID，需要检查该分类是否为管理员专用
     if (!isAdmin) {
-      const category = await externalArticleCategoryDb.findById(categoryId);
+      const category = await externalArticleCategoryDb.findOne(
+        { _id: categoryId }, { projection: { _id: 0, isAdminOnly: 1 } },
+      );
       if (category?.isAdminOnly) {
         return successResponse<PaginatedExternalArticles>({
           items: [],
@@ -113,12 +120,9 @@ export const GET = withErrorHandler<[Request], IExternalArticle | PaginatedExter
 
   // 如果没有指定分类且不是管理员，需要额外过滤掉管理员专用分类的文章
   if (!categoryId && !isAdmin) {
-    const publicCategories = await externalArticleCategoryDb.find({
-      $or: [
-        { isAdminOnly: { $ne: true } },
-        { isAdminOnly: { $exists: false } }
-      ]
-    });
+    const publicCategories = await externalArticleCategoryDb.find(
+      { isAdminOnly: { $ne: true } }, { projection: { _id: 1 } },
+    );
     const publicCategoryIds = publicCategories.map(cat => cat._id?.toString());
 
     if (publicCategoryIds.length > 0) {
@@ -139,6 +143,20 @@ export const GET = withErrorHandler<[Request], IExternalArticle | PaginatedExter
 
   // 按最新时间排序
   const sortOptions = { createdAt: -1, _id: -1 };
+
+  if (params.getString('view') === 'list') {
+    const skip = (page - 1) * limit;
+    if (!Number.isSafeInteger(skip) || page < 1 || limit < 1 || limit > 100) {
+      throw ApiErrors.BAD_REQUEST('分页参数无效');
+    }
+    const items = await externalArticleDb.find(query, {
+      sort: sortOptions,
+      skip,
+      limit,
+      projection: params.getString('fields') === 'card' ? EXTERNAL_ARTICLE_CARD_PROJECTION : undefined,
+    });
+    return successResponse({ items: items as IExternalArticle[] }, '获取外部文章列表成功');
+  }
 
   const paginatedData = await externalArticleDb.paginate(query, {
     page,
@@ -189,6 +207,7 @@ export const PUT = withErrorHandler(async (request: Request) => {
   if (result.matchedCount === 0) {
     throw ApiErrors.NOT_FOUND('外部文章不存在');
   }
+  if (articleToUpdate.categoryId !== undefined) invalidateExternalArticleCategoryCounts();
 
   return successResponse<IExternalArticle>({
     _id: id,
@@ -208,6 +227,7 @@ export const DELETE = withErrorHandler(async (request: Request) => {
   if (result.deletedCount === 0) {
     throw ApiErrors.NOT_FOUND('外部文章不存在');
   }
+  invalidateExternalArticleCategoryCounts();
 
   return successResponse(null, '外部文章删除成功');
 });

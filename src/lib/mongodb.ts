@@ -1,47 +1,38 @@
 import { MongoClient, Db } from "mongodb";
 
-if (!process.env.MONGODB_URI) {
+const uri = process.env.MONGODB_URI;
+if (!uri) {
   throw new Error("Please add your MongoDB URI to .env.local");
 }
 
-const uri = process.env.MONGODB_URI || "mongodb://localhost:27017/nextjs-blog";
-const options = {};
+const globalWithMongo = globalThis as typeof globalThis & {
+  _mongoClientPromise?: Promise<MongoClient>;
+};
 
-let client: MongoClient;
-let clientPromise: Promise<MongoClient>;
+function getClient(): Promise<MongoClient> {
+  if (globalWithMongo._mongoClientPromise) return globalWithMongo._mongoClientPromise;
 
-if (process.env.NODE_ENV === "development") {
-  // In development mode, use a global variable so that the value
-  // is preserved across module reloads caused by HMR (Hot Module Replacement).
-  let globalWithMongo = global as typeof globalThis & {
-    _mongoClientPromise?: Promise<MongoClient>;
-  };
-
-  if (!globalWithMongo._mongoClientPromise) {
-    client = new MongoClient(uri, options);
-    globalWithMongo._mongoClientPromise = client.connect();
-  }
-  clientPromise = globalWithMongo._mongoClientPromise;
-} else {
-  // In production mode, it's best to not use a global variable.
-  client = new MongoClient(uri, options);
-  clientPromise = client.connect();
+  const client = new MongoClient(uri);
+  const pending: Promise<MongoClient> = client.connect().catch((error) => {
+    if (globalWithMongo._mongoClientPromise === pending) {
+      globalWithMongo._mongoClientPromise = undefined;
+    }
+    throw error;
+  });
+  globalWithMongo._mongoClientPromise = pending;
+  return pending;
 }
-
-// Export a module-scoped MongoClient promise. By doing this in a
-// separate module, the client can be shared across functions.
-export { clientPromise };
 
 // Helper function to get database instance
 export async function getDb(): Promise<Db> {
-  const client = await clientPromise;
+  const client = await getClient();
   return client.db();
 }
 
 // Helper function to check database connection
 export async function checkConnection(): Promise<boolean> {
   try {
-    const client = await clientPromise;
+    const client = await getClient();
     await client.db().command({ ping: 1 });
     console.log("Successfully connected to MongoDB.");
     return true;

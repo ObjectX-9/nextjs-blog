@@ -2,34 +2,43 @@
 
 import { useSiteStore } from "@/store/site"
 import Image from 'next/image'
+import defaultAvatar from '../../../public/avatar.png'
+import defaultBackground from '../../../public/images/background.jpg'
 
 export default function HomeHeader() {
-  const { site } = useSiteStore()
+  const backgroundImage = useSiteStore((state) => state.site?.backgroundImage)
+  const avatar = useSiteStore((state) => state.site?.author?.avatar)
+  const siteReady = useSiteStore((state) => Boolean(state.site || state.error))
 
   return (
     <div className="relative w-full">
       {/* Background Image */}
-      <div className="w-[80%] h-[25vh] rounded-xl overflow-hidden relative mx-auto">
-        <Image
-          src={site?.backgroundImage || '/images/background.jpg'}
-          alt="Background"
-          fill
-          className="object-cover object-[center_12%]"
-          priority
-        />
+      <div className="w-[80%] h-[25vh] rounded-xl overflow-hidden relative mx-auto bg-gray-100">
+        {siteReady && (
+          <Image
+            src={!backgroundImage || backgroundImage === '/images/background.jpg' ? defaultBackground : backgroundImage}
+            alt="Background"
+            fill
+            sizes="(min-width: 1280px) calc(80vw - 17.6rem), (min-width: 1024px) calc(80vw - 15.2rem), calc(80vw - 3.2rem)"
+            className="object-cover object-[center_12%]"
+            priority
+          />
+        )}
       </div>
 
       {/* Avatar */}
       <div className="absolute left-1/2 -translate-x-1/2 -bottom-16">
         <div className="w-32 h-32 rounded-full bg-white p-2 shadow-lg">
-          <div className="relative w-full h-full rounded-full overflow-hidden">
-            <Image
-              src={site?.author?.avatar || '/avatar.png'}
-              alt="Avatar"
-              fill
-              className="object-cover"
-              priority
-            />
+          <div className="relative w-full h-full rounded-full overflow-hidden bg-gray-100">
+            {siteReady && (
+              <Image
+                src={!avatar || avatar === '/avatar.png' ? defaultAvatar : avatar}
+                alt="Avatar"
+                fill
+                sizes="112px"
+                className="object-cover"
+              />
+            )}
           </div>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import { getDb } from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
 import { IFriend } from "@/app/model/friend";
@@ -40,6 +41,7 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const isApproved = searchParams.get("approved");
+    const cards = isApproved === "true" && searchParams.get("view") === "cards";
 
     const db = await getDb();
     let query = {};
@@ -50,8 +52,10 @@ export async function GET(request: Request) {
 
     const friends = await db
       .collection<IFriend>("friends")
-      .find(query)
-      .sort({ createdAt: -1 })
+      .find(query, cards ? {
+        projection: { avatar: 1, name: 1, title: 1, description: 1, link: 1, location: 1, isApproved: 1 },
+      } : undefined)
+      .sort(cards ? [["createdAt", -1], ["_id", -1]] : [["createdAt", -1]])
       .toArray();
 
     // 确保每个文档的 _id 字段是字符串形式
@@ -60,7 +64,23 @@ export async function GET(request: Request) {
       _id: String(friend._id),
     }));
 
-    return NextResponse.json({ success: true, friends: friendsWithStringId });
+    const data = { success: true, friends: friendsWithStringId };
+    if (!cards) return NextResponse.json(data);
+
+    const body = JSON.stringify(data);
+    const etag = `"${createHash("sha256").update(body).digest("hex")}"`;
+    const headers = { ETag: etag, "Cache-Control": "private, no-cache" };
+    const validators = request.headers.get("if-none-match")?.split(",");
+    if (validators?.some((value) => {
+      const tag = value.trim().replace(/^W\//, "");
+      return tag === "*" || tag === etag;
+    })) {
+      return new NextResponse(null, { status: 304, headers });
+    }
+
+    return new NextResponse(body, {
+      headers: { ...headers, "Content-Type": "application/json" },
+    });
   } catch (error) {
     console.error("Error fetching friends:", error);
     return NextResponse.json(

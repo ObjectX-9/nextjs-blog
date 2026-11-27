@@ -13,62 +13,63 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
     const [query, setQuery] = useState("");
     const [isSearching, setIsSearching] = useState(false);
     const searchTimeoutRef = useRef<NodeJS.Timeout>();
+    const pendingSearch = useRef<AbortController>();
+    const composing = useRef(false);
 
     // 防抖搜索函数
     const performSearch = useCallback(async (searchQuery: string) => {
-        if (!searchQuery.trim()) {
-            onSearchResults([], false, "");
-            setIsSearching(false);
-            return;
-        }
-
+        const controller = new AbortController();
+        pendingSearch.current = controller;
         setIsSearching(true);
 
         try {
-            const results = await bookmarksBusiness.searchBookmarks(searchQuery);
-            onSearchResults(results, true, searchQuery);
+            const results = await bookmarksBusiness.searchBookmarks(searchQuery, controller.signal);
+            if (!controller.signal.aborted) onSearchResults(results, true, searchQuery);
         } catch (error) {
+            if (controller.signal.aborted) return;
             console.error("Search error:", error);
             onSearchResults([], true, searchQuery);
         } finally {
-            setIsSearching(false);
+            if (pendingSearch.current === controller) {
+                pendingSearch.current = undefined;
+                setIsSearching(false);
+            }
         }
     }, [onSearchResults]);
 
-    // 处理输入变化
-    const handleInputChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-        const value = e.target.value;
-        setQuery(value);
+    const cancelSearch = useCallback(() => {
+        clearTimeout(searchTimeoutRef.current);
+        pendingSearch.current?.abort();
+        pendingSearch.current = undefined;
+    }, []);
 
-        // 清除之前的搜索计时器
-        if (searchTimeoutRef.current) {
-            clearTimeout(searchTimeoutRef.current);
+    // 处理输入变化
+    const updateQuery = useCallback((value: string) => {
+        cancelSearch();
+        setQuery(value);
+        setIsSearching(false);
+
+        if (composing.current) return;
+
+        if (!value.trim()) {
+            onSearchResults([], false, "");
+            return;
         }
 
         // 设置新的搜索计时器（防抖 300ms）
         searchTimeoutRef.current = setTimeout(() => {
             performSearch(value);
         }, 300);
-    }, [performSearch]);
+    }, [cancelSearch, onSearchResults, performSearch]);
 
     // 清除搜索
     const clearSearch = useCallback(() => {
-        setQuery("");
-        onSearchResults([], false, "");
-
-        if (searchTimeoutRef.current) {
-            clearTimeout(searchTimeoutRef.current);
-        }
-    }, [onSearchResults]);
+        composing.current = false;
+        updateQuery("");
+    }, [updateQuery]);
 
     // 组件卸载时清理计时器
-    useEffect(() => {
-        return () => {
-            if (searchTimeoutRef.current) {
-                clearTimeout(searchTimeoutRef.current);
-            }
-        };
-    }, []);
+    useEffect(() => cancelSearch, [cancelSearch]);
 
     return (
         <div className="relative w-full max-w-md">
@@ -76,7 +77,16 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
                 <input
                     type="text"
                     value={query}
-                    onChange={handleInputChange}
+                    onChange={(event) => updateQuery(event.currentTarget.value)}
+                    onCompositionStart={() => {
+                        composing.current = true;
+                        cancelSearch();
+                        setIsSearching(false);
+                    }}
+                    onCompositionEnd={(event) => {
+                        composing.current = false;
+                        updateQuery(event.currentTarget.value);
+                    }}
                     placeholder={placeholder}
                     className="w-full px-4 py-2 pl-10 pr-10 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-600 focus:border-transparent"
                 />

@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/mongodb";
-import { Collection, WithId, UpdateFilter, DeleteResult, UpdateResult, InsertOneResult, InsertManyResult, ObjectId } from "mongodb";
+import { Collection, WithId, UpdateFilter, DeleteResult, UpdateResult, InsertOneResult, InsertManyResult, ObjectId, type Document } from "mongodb";
 
 /**
  * 简单的ID转换工具
@@ -68,11 +68,13 @@ export class IdHelper {
   /**
    * 转换文档，将ObjectId转为字符串
    */
-  static convertDocumentIds<T>(doc: WithId<any>): T & { _id: string } {
+  static convertDocumentIds<T extends FrontendDocument>(doc: WithId<any>): T {
+    if (doc._id === undefined) return doc as T;
+
     return {
       ...doc,
       _id: doc._id.toString()
-    } as T & { _id: string };
+    } as T;
   }
 }
 
@@ -217,13 +219,14 @@ export function createDbHelper<T extends FrontendDocument>(collectionName: strin
       page: number;
       limit: number;
       sort?: any;
+      projection?: Document;
     }) {
       const coll = await getCollection();
       const convertedFilter = IdHelper.convertFilterIds(filter);
       const skip = (options.page - 1) * options.limit;
 
       const [items, total] = await Promise.all([
-        coll.find(convertedFilter)
+        coll.find(convertedFilter, { projection: options.projection })
           .sort(options.sort || {})
           .skip(skip)
           .limit(options.limit)

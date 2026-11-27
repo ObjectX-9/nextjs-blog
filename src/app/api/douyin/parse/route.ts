@@ -17,10 +17,10 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: '请提供抖音视频链接' }, { status: 400 });
         }
 
-        const videoInfo = await parseDouyinVideo(url);
+        const videoInfo = await parseDouyinVideo(url, request.signal);
         return NextResponse.json(videoInfo);
     } catch (error) {
-        console.error('解析抖音视频失败:', error);
+        if (!request.signal.aborted) console.error('解析抖音视频失败:', error);
         return NextResponse.json(
             { error: error instanceof Error ? error.message : '解析失败' },
             { status: 500 }
@@ -28,21 +28,22 @@ export async function POST(request: NextRequest) {
     }
 }
 
-async function parseDouyinVideo(shareUrl: string): Promise<DouyinVideoInfo> {
-    const videoId = await extractVideoId(shareUrl);
+async function parseDouyinVideo(shareUrl: string, signal: AbortSignal): Promise<DouyinVideoInfo> {
+    const videoId = await extractVideoId(shareUrl, signal);
     if (!videoId) {
         throw new Error('无法从链接中提取视频ID');
     }
-    return await fetchVideoInfo(videoId);
+    return fetchVideoInfo(videoId, signal);
 }
 
-async function extractVideoId(url: string): Promise<string | null> {
+async function extractVideoId(url: string, signal: AbortSignal): Promise<string | null> {
     const fullUrlMatch = url.match(/video\/(\d+)/);
     if (fullUrlMatch) return fullUrlMatch[1];
 
     if (url.includes('v.douyin.com') || url.includes('vm.tiktok.com')) {
         try {
             const response = await fetch(url, {
+                signal,
                 method: 'GET',
                 redirect: 'manual',
                 headers: {
@@ -55,6 +56,7 @@ async function extractVideoId(url: string): Promise<string | null> {
                 if (match) return match[1];
             }
         } catch (error) {
+            if (signal.aborted) throw error;
             console.error('重定向请求失败:', error);
         }
     }
@@ -62,12 +64,13 @@ async function extractVideoId(url: string): Promise<string | null> {
 }
 
 
-async function fetchVideoInfo(videoId: string): Promise<DouyinVideoInfo> {
+async function fetchVideoInfo(videoId: string, signal: AbortSignal): Promise<DouyinVideoInfo> {
     // 方法1: 使用移动端页面 (更容易解析)
     const mobileUrl = `https://www.iesdouyin.com/share/video/${videoId}`;
 
     try {
         const response = await fetch(mobileUrl, {
+            signal,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1',
                 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -91,19 +94,20 @@ async function fetchVideoInfo(videoId: string): Promise<DouyinVideoInfo> {
         result = tryExtractFromMeta(html, videoId);
         if (result) return result;
 
-        // 方法2: 尝试 PC 端
-        return await fetchFromPC(videoId);
-
     } catch (error) {
+        if (signal.aborted) throw error;
         console.error('移动端获取失败，尝试PC端:', error);
-        return await fetchFromPC(videoId);
     }
+
+    signal.throwIfAborted();
+    return fetchFromPC(videoId, signal);
 }
 
-async function fetchFromPC(videoId: string): Promise<DouyinVideoInfo> {
+async function fetchFromPC(videoId: string, signal: AbortSignal): Promise<DouyinVideoInfo> {
     const pageUrl = `https://www.douyin.com/video/${videoId}`;
 
     const response = await fetch(pageUrl, {
+        signal,
         headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',

@@ -1,5 +1,6 @@
 import { request } from "@/utils/request";
 import { ITodo, TodoStatus } from "../model/types/todo";
+import type { ProjectTodoStats } from "../model/types/todo";
 
 interface GetTodosParams {
   projectId?: string;
@@ -23,20 +24,11 @@ interface TodoStats {
   completionRate: number;
 }
 
-interface ProjectTodoStats {
-  projectId: string;
-  total: number;
-  completed: number;
-  inProgress: number;
-  pending: number;
-  completionRate: number;
-}
-
 class TodosBusiness {
   /**
    * 获取 Todo 列表
    */
-  async getTodos(params?: GetTodosParams): Promise<ITodo[]> {
+  async getTodos(params?: GetTodosParams, signal?: AbortSignal): Promise<ITodo[]> {
     const queryParams: Record<string, string> = {};
 
     if (params?.projectId) {
@@ -51,7 +43,7 @@ class TodosBusiness {
       queryParams.includeSubTasks = 'true';
     }
 
-    const response = await request.get<{ todos: ITodo[] }>('todos', queryParams);
+    const response = await request.get<{ todos: ITodo[] }>('todos', queryParams, { signal });
 
     let todos = response.data.todos;
 
@@ -197,6 +189,35 @@ class TodosBusiness {
   }
 
   /**
+   * 获取今日待办所需的分组。
+   */
+  async getDailyTodos(signal: AbortSignal) {
+    const now = new Date();
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(todayStart);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const weekLater = new Date(now);
+    weekLater.setDate(weekLater.getDate() + 7);
+
+    const response = await request.get<{ todos: ITodo[] }>(
+      'todos', { view: 'daily', dueBefore: weekLater.toISOString() }, { signal },
+    );
+    const today: ITodo[] = [];
+    const overdue: ITodo[] = [];
+    const upcoming: ITodo[] = [];
+    for (const todo of response.data.todos) {
+      if (!todo.dueDate) continue;
+      const due = new Date(todo.dueDate);
+      if (due >= todayStart && due < tomorrow) today.push(todo);
+      if (todo.status === TodoStatus.COMPLETED || todo.status === TodoStatus.CANCELLED) continue;
+      if (due < now) overdue.push(todo);
+      if (due >= now && due <= weekLater) upcoming.push(todo);
+    }
+    return { today, overdue, upcoming };
+  }
+
+  /**
    * 获取逾期的 Todo
    */
   async getOverdueTodos(projectId?: string): Promise<ITodo[]> {
@@ -265,7 +286,10 @@ class TodosBusiness {
    * 获取 Todo 统计信息
    */
   async getTodoStats(projectId?: string): Promise<TodoStats> {
-    const todos = await this.getTodos({ projectId, includeSubTasks: false });
+    const response = await request.get<{ todos: Pick<ITodo, 'status' | 'priority' | 'dueDate'>[] }>(
+      'todos', { projectId, view: 'stats' },
+    );
+    const { todos } = response.data;
 
     const stats: TodoStats = {
       total: todos.length,
@@ -334,37 +358,8 @@ class TodosBusiness {
    * 获取所有项目的 Todo 统计
    */
   async getProjectsStats(): Promise<ProjectTodoStats[]> {
-    const allTodos = await this.getTodos({ includeSubTasks: false });
-
-    // 按项目分组
-    const projectsMap = new Map<string, ITodo[]>();
-    allTodos.forEach(todo => {
-      if (!projectsMap.has(todo.projectId!)) {
-        projectsMap.set(todo.projectId!, []);
-      }
-      projectsMap.get(todo.projectId!)!.push(todo);
-    });
-
-    // 计算每个项目的统计
-    const projectStats: ProjectTodoStats[] = [];
-    projectsMap.forEach((todos, projectId) => {
-      const total = todos.length;
-      const completed = todos.filter(t => t.status === TodoStatus.COMPLETED).length;
-      const inProgress = todos.filter(t => t.status === TodoStatus.IN_PROGRESS).length;
-      const pending = todos.filter(t => t.status === TodoStatus.TODO).length;
-      const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-      projectStats.push({
-        projectId,
-        total,
-        completed,
-        inProgress,
-        pending,
-        completionRate,
-      });
-    });
-
-    return projectStats.sort((a, b) => b.total - a.total);
+    const response = await request.get<{ projects: ProjectTodoStats[] }>('todos', { view: 'project-stats' });
+    return response.data.projects;
   }
 
   /**

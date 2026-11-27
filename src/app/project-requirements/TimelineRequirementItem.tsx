@@ -10,7 +10,6 @@ import {
 import Image from "next/image";
 import { IProjectRequirements, ProjectRequirementsStatus } from "@/app/model/types/project-requirements";
 import { IStack } from "@/app/model/stack";
-import { Article } from "@/app/model/article";
 import { statusConfig, typeConfig, difficultyConfig } from "./types";
 import { StatusSelector } from "./StatusSelector";
 
@@ -18,8 +17,8 @@ interface TimelineRequirementItemProps {
     requirement: IProjectRequirements;
     onStatusChange: (id: string, status: ProjectRequirementsStatus) => void;
     onEdit: (requirement: IProjectRequirements) => void;
-    stacks: IStack[];
-    articles: Article[];
+    stacksById: ReadonlyMap<string, IStack>;
+    articleTitlesById: ReadonlyMap<string, string>;
     isMobile?: boolean;
 }
 
@@ -27,8 +26,8 @@ export const TimelineRequirementItem = ({
     requirement,
     onStatusChange,
     onEdit,
-    stacks,
-    articles,
+    stacksById,
+    articleTitlesById,
     isMobile = false
 }: TimelineRequirementItemProps) => {
     const StatusIcon = statusConfig[requirement.status].icon;
@@ -40,19 +39,10 @@ export const TimelineRequirementItem = ({
         onStatusChange(requirement._id!, newStatus);
     };
 
-    // 获取项目相关的技术栈信息
-    const getProjectStacks = () => {
-        if (!requirement.techStack || requirement.techStack.length === 0) return [];
-        return requirement.techStack
-            .map(stackId => stacks.find(stack => stack._id === stackId))
-            .filter((stack): stack is IStack => !!stack);
-    };
+    const projectStacks = requirement.techStack
+        ?.map(stackId => stacksById.get(stackId))
+        .filter((stack): stack is IStack => !!stack) ?? [];
 
-    // 获取内部文章的真实标题
-    const getArticleTitle = (articleId: string) => {
-        const article = articles.find(a => a._id === articleId);
-        return article ? article.title : '文章不存在';
-    };
 
     const formatDate = (date?: Date) => {
         if (!date) return null;
@@ -123,10 +113,10 @@ export const TimelineRequirementItem = ({
                             </span>
 
                             {/* 技术栈信息 */}
-                            {getProjectStacks().length > 0 && (
+                            {projectStacks.length > 0 && (
                                 <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-gray-200 text-gray-800">
                                     <Code size={12} className="mr-1" />
-                                    {getProjectStacks().length} 技术栈
+                                    {projectStacks.length} 技术栈
                                 </span>
                             )}
 
@@ -147,15 +137,15 @@ export const TimelineRequirementItem = ({
                     </div>
 
                     {/* 技术栈详情和技术难点 */}
-                    {(getProjectStacks().length > 0 || requirement.difficulty || (requirement.relatedDocs && requirement.relatedDocs.length > 0) || (requirement.relatedGithubRepos && requirement.relatedGithubRepos.length > 0)) && (
+                    {(projectStacks.length > 0 || requirement.difficulty || (requirement.relatedDocs && requirement.relatedDocs.length > 0) || (requirement.relatedGithubRepos && requirement.relatedGithubRepos.length > 0)) && (
                         <div className="ml-10 mt-3 pt-3 border-t border-gray-100">
                             <div className="space-y-3">
                                 {/* 技术栈 */}
-                                {getProjectStacks().length > 0 && (
+                                {projectStacks.length > 0 && (
                                     <div>
                                         <h5 className="text-xs font-medium text-gray-600 mb-2">相关技术栈</h5>
                                         <div className="flex flex-wrap gap-2">
-                                            {getProjectStacks().map(stack => (
+                                            {projectStacks.map(stack => (
                                                 <div key={stack._id} className="flex items-center gap-2 py-1 px-3 bg-gray-100 rounded-lg text-sm">
                                                     {stack.iconSrc && (
                                                         <Image
@@ -205,7 +195,7 @@ export const TimelineRequirementItem = ({
                                                             rel="noopener noreferrer"
                                                             className="text-gray-700 hover:text-gray-900 underline truncate"
                                                         >
-                                                            {getArticleTitle(doc.value)}
+                                                            {articleTitlesById.get(doc.value) ?? '文章不存在'}
                                                         </a>
                                                     ) : (
                                                         <a

@@ -2,7 +2,7 @@ import React, { memo } from 'react';
 import { useSiteStore } from "@/store/site";
 import InspirationSkeleton from "@/components/inspirations/InspirationSkeleton";
 import { InspirationItem } from "./components/InspirationItem";
-import { useInspirations } from "./hooks/useInspirations";
+import type { useInspirations } from "./hooks/useInspirations";
 import { useInfiniteScroll } from '@/hooks/useInfiniteScroll';
 import PageHeader from "@/components/PageHeader";
 
@@ -48,8 +48,9 @@ const ErrorRetry = memo(({ error, onRetry }: { error: string; onRetry: () => voi
 
 ErrorRetry.displayName = 'ErrorRetry';
 
-export const WebInspirationsView = memo(() => {
-    const { site } = useSiteStore();
+export const WebInspirationsView = memo(({ data }: { data: ReturnType<typeof useInspirations> }) => {
+    const authorName = useSiteStore((state) => state.site?.author?.name);
+    const authorAvatar = useSiteStore((state) => state.site?.author?.avatar);
     const {
         inspirations,
         isLoading,
@@ -61,9 +62,9 @@ export const WebInspirationsView = memo(() => {
         handleView,
         hasLiked,
         retry,
-    } = useInspirations();
+    } = data;
 
-    const scrollContainerRef = useInfiniteScroll({
+    const { scrollContainerRef, scrollEndRef } = useInfiniteScroll({
         hasMore,
         isLoadingMore,
         loadMore: loadMoreInspirations,
@@ -93,7 +94,8 @@ export const WebInspirationsView = memo(() => {
                                 onLike={handleLike}
                                 onView={handleView}
                                 hasLiked={hasLiked(inspiration._id || '')}
-                                site={site}
+                                authorName={authorName}
+                                authorAvatar={authorAvatar}
                                 isMobile={false}
                             />
                         ))}
@@ -106,6 +108,7 @@ export const WebInspirationsView = memo(() => {
                     {isLoadingMore && <LoadingSpinner />}
 
                     {!hasMore && inspirations.length > 0 && <NoMoreData />}
+                    <div ref={scrollEndRef} aria-hidden="true" className="h-px" />
                 </div>
             </div>
         </main>

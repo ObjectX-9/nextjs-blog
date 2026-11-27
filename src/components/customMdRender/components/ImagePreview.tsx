@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import Image from 'next/image';
 
 interface ImagePreviewProps {
@@ -103,8 +103,7 @@ export const ImagePreview = ({
 // 图片预览钩子函数
 export const useImagePreview = ({
     enableImagePreview = true,
-    containerRef,
-    content
+    containerRef
 }: ImagePreviewHookProps) => {
     const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
 
@@ -160,11 +159,11 @@ export const useImagePreview = ({
             container.removeEventListener('mouseover', handleMouseOver);
             container.removeEventListener('mouseout', handleMouseOut);
         };
-    }, [enableImagePreview, content, containerRef]);
+    }, [enableImagePreview, containerRef]);
 
-    const closePreview = () => {
+    const closePreview = useCallback(() => {
         setPreviewImage(null);
-    };
+    }, []);
 
     return {
         previewImage,

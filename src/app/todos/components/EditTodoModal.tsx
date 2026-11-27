@@ -4,7 +4,7 @@ import { Modal, Form, Input, DatePicker, Button, Select } from "antd";
 import { useEffect } from "react";
 import dayjs from "dayjs";
 import { ITodo } from "@/app/model/types/todo";
-import { IProjectRequirements } from "@/app/model/types/project-requirements";
+import type { ProjectRequirementOption } from "@/app/model/types/project-requirements";
 import { statusConfig } from "./constants";
 
 interface EditTodoModalProps {
@@ -12,7 +12,7 @@ interface EditTodoModalProps {
     onCancel: () => void;
     onSubmit: (values: any) => void;
     todo: ITodo | null;
-    projectRequirements: IProjectRequirements[];
+    projectRequirements: ProjectRequirementOption[];
     loading?: boolean;
 }
 

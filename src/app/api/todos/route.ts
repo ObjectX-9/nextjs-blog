@@ -1,10 +1,35 @@
 import { ITodo, TodoStatus } from "@/app/model/todo";
+import type { ProjectTodoStats } from "@/app/model/types/todo";
 import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../data";
 import { todoDb } from "@/utils/db-instances";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 
-export const GET = withErrorHandler<[Request], { todos: ITodo[] }>(async (request: Request) => {
+export const GET = withErrorHandler<[Request], { todos: ITodo[] } | { projects: ProjectTodoStats[] }>(async (request: Request) => {
   const apiParams = createApiParams(request);
+  const view = apiParams.getString("view");
+  if (view === "project-stats") {
+    const projects = await todoDb.aggregate<Omit<ProjectTodoStats, "completionRate">>([
+      {
+        $group: {
+          _id: "$projectId",
+          total: { $sum: 1 },
+          completed: { $sum: { $cond: [{ $eq: ["$status", TodoStatus.COMPLETED] }, 1, 0] } },
+          inProgress: { $sum: { $cond: [{ $eq: ["$status", TodoStatus.IN_PROGRESS] }, 1, 0] } },
+          pending: { $sum: { $cond: [{ $eq: ["$status", TodoStatus.TODO] }, 1, 0] } },
+          latestCreatedAt: { $max: "$createdAt" },
+        },
+      },
+      { $sort: { total: -1, latestCreatedAt: -1 } },
+      { $project: { _id: 0, projectId: "$_id", total: 1, completed: 1, inProgress: 1, pending: 1 } },
+    ]);
+    return successResponse({
+      projects: projects.map(project => ({
+        ...project,
+        completionRate: Math.round((project.completed / project.total) * 100),
+      })),
+    });
+  }
+
   const projectId = apiParams.getString("projectId");
   const status = apiParams.getString("status");
   const includeSubTasks = apiParams.getString("includeSubTasks") === "true";
@@ -19,6 +44,26 @@ export const GET = withErrorHandler<[Request], { todos: ITodo[] }>(async (reques
   // 根据状态筛选
   if (status && Object.values(TodoStatus).includes(status as TodoStatus)) {
     filter.status = status;
+  }
+
+  if (view === "stats") {
+    const todos = await todoDb.find(filter, {
+      projection: { _id: 0, status: 1, priority: 1, dueDate: 1 },
+    });
+    return successResponse({ todos });
+  }
+
+  if (view === "daily") {
+    const deadline = new Date(apiParams.getString("dueBefore") ?? "");
+    if (Number.isNaN(deadline.getTime())) throw ApiErrors.BAD_REQUEST("截止日期无效");
+    filter.$expr = {
+      $let: {
+        vars: {
+          due: { $convert: { input: "$dueDate", to: "date", onError: null, onNull: null } },
+        },
+        in: { $and: [{ $ne: ["$$due", null] }, { $lte: ["$$due", deadline] }] },
+      },
+    };
   }
 
   const todos = await todoDb.find(filter, { sort: { createdAt: -1 } });

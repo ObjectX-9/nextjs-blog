@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { message, Form, Button } from "antd";
 import dayjs from 'dayjs';
 
@@ -14,7 +14,7 @@ import { projectRequirementsBusiness } from "../business/project-requirements";
 import { todosBusiness } from "../business/todos";
 import { IStack } from "@/app/model/stack";
 import { stacksBusiness } from "../business/stacks";
-import { Article } from "@/app/model/article";
+import type { ArticleTitle } from "@/app/model/article";
 import { articlesService } from "../business/articles";
 
 // 导入拆分的组件
@@ -25,6 +25,9 @@ import { CreateRequirementModal } from "./CreateRequirementModal";
 import { EditRequirementModal } from "./EditRequirementModal";
 import { Sidebar } from "./Sidebar";
 import { FilterBar } from "./FilterBar";
+
+const EMPTY_STACKS: IStack[] = [];
+const EMPTY_ARTICLES: ArticleTitle[] = [];
 
 export default function ProjectRequirementsPage() {
   const [projectRequirements, setProjectRequirements] = useState<IProjectRequirements[]>([]);
@@ -39,65 +42,66 @@ export default function ProjectRequirementsPage() {
   const [editingRequirement, setEditingRequirement] = useState<IProjectRequirements | null>(null);
   const [editForm] = Form.useForm();
   const [todoStats, setTodoStats] = useState<Record<string, { total: number; completed: number }>>({});
-  const [stacks, setStacks] = useState<IStack[]>([]);
+  const [loadedStacks, setLoadedStacks] = useState<IStack[] | null>(null);
   const [activeTab, setActiveTab] = useState<string>("all");
-  const [timelineGrouped, setTimelineGrouped] = useState<{
-    [year: string]: {
-      [month: string]: IProjectRequirements[]
-    }
-  }>({});
-  const [articles, setArticles] = useState<Article[]>([]);
+  const [loadedArticles, setLoadedArticles] = useState<ArticleTitle[] | null>(null);
+  const loadingStacks = useRef(false);
+  const loadingArticles = useRef(false);
+  const stacks = loadedStacks ?? EMPTY_STACKS;
+  const articles = loadedArticles ?? EMPTY_ARTICLES;
+  const stacksById = useMemo(() => new Map(stacks.flatMap(stack =>
+    stack._id ? [[stack._id, stack] as const] : []
+  )), [stacks]);
+  const articleTitlesById = useMemo(() => new Map(articles.flatMap(article =>
+    article._id ? [[article._id, article.title] as const] : []
+  )), [articles]);
+  const needsFormOptions = isCreateModalOpen || isEditModalOpen;
+  const needsStacks = needsFormOptions || projectRequirements.some(requirement => requirement.techStack?.length);
+  const needsArticles = needsFormOptions || projectRequirements.some(requirement =>
+    requirement.relatedDocs?.some(doc => doc.type === 'article')
+  );
 
-  // 获取项目需求列表
-  const fetchProjectRequirements = useCallback(async () => {
-    try {
-      setLoading(true);
-      const params: any = {};
+  const [listRevision, setListRevision] = useState(0);
 
-      if (selectedType !== "all") {
-        params.type = selectedType as ProjectRequirementsType;
-      }
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
 
-      if (selectedStatus !== "all") {
-        params.status = selectedStatus as ProjectRequirementsStatus;
-      }
-
-      if (selectedDifficulty !== "all") {
-        params.difficultyLevel = parseInt(selectedDifficulty);
-      }
-
-      const requirementsList = await projectRequirementsBusiness.getProjectRequirements(params);
-
-      // 按起始时间排序，如果没有起始时间则使用创建时间
-      const sortedRequirements = requirementsList.sort((a, b) => {
-        const dateA = a.startDate ? new Date(a.startDate) : (a.createdAt ? new Date(a.createdAt) : new Date(0));
-        const dateB = b.startDate ? new Date(b.startDate) : (b.createdAt ? new Date(b.createdAt) : new Date(0));
-        return dateB.getTime() - dateA.getTime(); // 最新的在前
+    projectRequirementsBusiness.getProjectRequirements({
+      type: selectedType === "all" ? undefined : selectedType as ProjectRequirementsType,
+      status: selectedStatus === "all" ? undefined : selectedStatus as ProjectRequirementsStatus,
+      difficultyLevel: selectedDifficulty === "all" ? undefined : parseInt(selectedDifficulty),
+    }, signal)
+      .then((requirements) => {
+        if (signal.aborted) return;
+        setProjectRequirements(requirements.sort((a, b) => {
+          const dateA = a.startDate ? new Date(a.startDate) : (a.createdAt ? new Date(a.createdAt) : new Date(0));
+          const dateB = b.startDate ? new Date(b.startDate) : (b.createdAt ? new Date(b.createdAt) : new Date(0));
+          return dateB.getTime() - dateA.getTime();
+        }));
+      })
+      .catch((error) => {
+        if (!signal.aborted) message.error("获取项目需求失败: " + error);
+      })
+      .finally(() => {
+        if (!signal.aborted) setLoading(false);
       });
-
-      setProjectRequirements(sortedRequirements);
-
-      // 如果是时间线视图，进行分组
-      if (activeTab === 'timeline') {
-        groupRequirementsByTimeline(sortedRequirements);
-      }
-    } catch (error) {
-      message.error("获取项目需求失败: " + error);
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedType, selectedStatus, selectedDifficulty, activeTab]);
+    return () => controller.abort();
+  }, [selectedType, selectedStatus, selectedDifficulty, listRevision]);
 
   // 按时间线分组项目需求
-  const groupRequirementsByTimeline = (requirements: IProjectRequirements[]) => {
+  const timelineGrouped = useMemo(() => {
     const grouped: {
       [year: string]: {
         [month: string]: IProjectRequirements[]
       }
     } = {};
 
+    if (activeTab !== 'timeline') return grouped;
+
     // 按起始时间分组，如果没有起始时间则使用创建时间
-    requirements.forEach(requirement => {
+    projectRequirements.forEach(requirement => {
       const date = requirement.startDate ? new Date(requirement.startDate) :
         (requirement.createdAt ? new Date(requirement.createdAt) : new Date());
       const year = date.getFullYear().toString();
@@ -114,19 +118,8 @@ export default function ProjectRequirementsPage() {
       grouped[year][month].push(requirement);
     });
 
-    // 对每个月内的需求按起始时间排序，如果没有起始时间则使用创建时间
-    Object.keys(grouped).forEach(year => {
-      Object.keys(grouped[year]).forEach(month => {
-        grouped[year][month].sort((a, b) => {
-          const dateA = a.startDate ? new Date(a.startDate) : (a.createdAt ? new Date(a.createdAt) : new Date(0));
-          const dateB = b.startDate ? new Date(b.startDate) : (b.createdAt ? new Date(b.createdAt) : new Date(0));
-          return dateB.getTime() - dateA.getTime(); // 最新的在前
-        });
-      });
-    });
-
-    setTimelineGrouped(grouped);
-  };
+    return grouped;
+  }, [activeTab, projectRequirements]);
 
   // 获取统计信息
   const fetchStats = useCallback(async () => {
@@ -155,30 +148,6 @@ export default function ProjectRequirementsPage() {
     }
   }, []);
 
-  // 获取技术栈列表
-  const fetchStacks = useCallback(async () => {
-    try {
-      const stacksList = await stacksBusiness.getStacks();
-      setStacks(stacksList);
-    } catch (error) {
-      console.error("获取技术栈失败:", error);
-    }
-  }, []);
-
-  // 获取文章列表
-  const fetchArticles = useCallback(async () => {
-    try {
-      const articlesList = await articlesService.getArticles({ limit: 1000 });
-      setArticles(articlesList.items || []);
-    } catch (error) {
-      console.error("获取文章失败:", error);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchProjectRequirements();
-  }, [fetchProjectRequirements]);
-
   useEffect(() => {
     fetchStats();
   }, [fetchStats]);
@@ -188,19 +157,29 @@ export default function ProjectRequirementsPage() {
   }, [fetchTodoStats]);
 
   useEffect(() => {
-    fetchStacks();
-  }, [fetchStacks]);
+    if (!needsStacks || loadedStacks || loadingStacks.current) return;
+    loadingStacks.current = true;
+    stacksBusiness.getStacks()
+      .then(setLoadedStacks)
+      .catch(error => console.error("获取技术栈失败:", error))
+      .finally(() => { loadingStacks.current = false; });
+  }, [needsStacks, loadedStacks]);
 
   useEffect(() => {
-    fetchArticles();
-  }, [fetchArticles]);
+    if (!needsArticles || loadedArticles || loadingArticles.current) return;
+    loadingArticles.current = true;
+    articlesService.getArticleTitles(1000)
+      .then(setLoadedArticles)
+      .catch(error => console.error("获取文章失败:", error))
+      .finally(() => { loadingArticles.current = false; });
+  }, [needsArticles, loadedArticles]);
 
   // 处理状态变更
   const handleStatusChange = async (id: string, status: ProjectRequirementsStatus) => {
     try {
       await projectRequirementsBusiness.updateProjectRequirement(id, { status });
       message.success("状态更新成功");
-      fetchProjectRequirements();
+      setListRevision(revision => revision + 1);
       fetchStats();
     } catch (error) {
       message.error("状态更新失败: " + error);
@@ -212,7 +191,7 @@ export default function ProjectRequirementsPage() {
     try {
       await projectRequirementsBusiness.deleteProjectRequirement(id);
       message.success("删除成功");
-      fetchProjectRequirements();
+      setListRevision(revision => revision + 1);
       fetchStats();
     } catch (error) {
       message.error("删除失败: " + error);
@@ -260,7 +239,7 @@ export default function ProjectRequirementsPage() {
       setIsEditModalOpen(false);
       setEditingRequirement(null);
       editForm.resetFields();
-      fetchProjectRequirements();
+      setListRevision(revision => revision + 1);
       fetchStats();
     } catch (error) {
       message.error("更新失败: " + error);
@@ -294,7 +273,7 @@ export default function ProjectRequirementsPage() {
       message.success("创建成功");
       setIsCreateModalOpen(false);
       createForm.resetFields();
-      fetchProjectRequirements();
+      setListRevision(revision => revision + 1);
       fetchStats();
     } catch (error) {
       message.error("创建失败: " + error);
@@ -308,8 +287,6 @@ export default function ProjectRequirementsPage() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
         stats={stats}
-        projectRequirements={projectRequirements}
-        onTimelineGroup={groupRequirementsByTimeline}
       />
 
       {/* 内容区域 */}
@@ -361,8 +338,8 @@ export default function ProjectRequirementsPage() {
                       onEdit={handleEdit}
                       todoStat={todoStats[requirement._id!]}
                       onTodoUpdated={handleTodoUpdated}
-                      stacks={stacks}
-                      articles={articles}
+                      stacksById={stacksById}
+                      articleTitlesById={articleTitlesById}
                     />
                   ))}
                 </div>
@@ -423,8 +400,8 @@ export default function ProjectRequirementsPage() {
                                 requirement={requirement}
                                 onStatusChange={handleStatusChange}
                                 onEdit={handleEdit}
-                                stacks={stacks}
-                                articles={articles}
+                                stacksById={stacksById}
+                                articleTitlesById={articleTitlesById}
                               />
                             ))}
                           </div>

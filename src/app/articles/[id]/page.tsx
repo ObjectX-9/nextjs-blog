@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import dynamic from "next/dynamic";
-import { Article } from "@/app/model/article";
+import { useState, useEffect, useMemo, useRef } from "react";
+import type { Article } from "@/app/model/article";
 import "@/styles/markdown.css";
 import { useParams, useRouter } from "next/navigation";
 import { useSiteStore } from "@/store/site";
+import { useShallow } from "zustand/react/shallow";
 import Image from "next/image";
 import { useLocalCache } from "@/app/hooks/useLocalCache";
 import { articlesService } from "@/app/business/articles";
@@ -13,23 +13,7 @@ import { verifyService } from "@/app/business/verify";
 import { scrollToHeading } from "@/utils/heading-utils";
 import GiscusComments from "@/components/GiscusComments";
 import ShareButton from "@/components/ShareButton";
-
-// 动态导入 MarkdownRenderer 组件，禁用 SSR
-const MarkdownRenderer = dynamic(
-  () => import("@/components/customMdRender/core/MarkdownRenderer").then(mod => ({ default: mod.MarkdownRenderer })),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="prose max-w-none">
-        <div className="animate-pulse space-y-4">
-          <div className="h-4 bg-gray-200 rounded w-full"></div>
-          <div className="h-4 bg-gray-200 rounded w-5/6"></div>
-          <div className="h-4 bg-gray-200 rounded w-4/6"></div>
-        </div>
-      </div>
-    )
-  }
-);
+import MarkdownRenderer, { preloadMarkdownRenderer } from "@/components/customMdRender/LazyMarkdownRenderer";
 
 // 缓存键常量
 const CACHE_KEYS = {
@@ -43,12 +27,12 @@ interface VerificationState {
 }
 
 export default function ArticleDetailPage() {
-  const params = useParams();
+  const { id } = useParams<{ id: string }>();
   const [article, setArticle] = useState<Article | null>(null);
   const [loading, setLoading] = useState(true);
   const [showToc, setShowToc] = useState(true);
   const [showSidebar, setShowSidebar] = useState(false);
-  const [lastScrollY, setLastScrollY] = useState(0);
+  const scrollState = useRef({ top: 0, headerVisible: true });
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
   const [isMobileView, setIsMobileView] = useState(false);
   const router = useRouter();
@@ -60,15 +44,32 @@ export default function ArticleDetailPage() {
   const [verificationError, setVerificationError] = useState("");
 
   // 站点配置
-  const { site } = useSiteStore();
+  const site = useSiteStore(useShallow(({ site }) => site && ({
+    isOpenVerifyArticle: site.isOpenVerifyArticle,
+    wechatGroup: site.wechatGroup,
+    wechatGroupName: site.wechatGroupName,
+    wechatKeyword: site.wechatKeyword,
+    isOpenGiscus: site.isOpenGiscus,
+    giscusRepo: site.giscusRepo,
+    giscusRepoId: site.giscusRepoId,
+    giscusCategory: site.giscusCategory,
+    giscusCategoryId: site.giscusCategoryId,
+  })));
   const { getFromCache, setCache, clearCache } = useLocalCache();
 
-  const hasUpdatedView = useRef(false);
+  const content = article?.content;
+  const headings = useMemo(() => content?.split("\n")
+    .filter((line) => line.startsWith("#"))
+    .map((heading) => ({
+      level: heading.match(/^#+/)?.[0].length || 1,
+      text: heading.replace(/^#+\s+/, ""),
+    })) ?? [], [content]);
 
   // 检测移动端视图
   useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 768px)");
     const checkMobileView = () => {
-      const isMobile = window.innerWidth < 768;
+      const isMobile = !desktop.matches;
       setIsMobileView(isMobile);
       if (isMobile) {
         // 添加 viewport meta 标签
@@ -82,65 +83,46 @@ export default function ArticleDetailPage() {
       }
     };
     checkMobileView();
-    window.addEventListener("resize", checkMobileView);
-    return () => window.removeEventListener("resize", checkMobileView);
+    desktop.addEventListener("change", checkMobileView);
+    return () => desktop.removeEventListener("change", checkMobileView);
   }, []);
 
-  // 检测滚动方向和距离
   useEffect(() => {
-    const handleScroll = () => {
-      const currentScrollY = window.scrollY;
-      if (currentScrollY < 100) {
-        setIsHeaderVisible(true);
-        return;
-      }
+    if (!id) return;
 
-      if (currentScrollY > lastScrollY) {
-        setIsHeaderVisible(false); // 向下滚动，隐藏
-      } else {
-        setIsHeaderVisible(true); // 向上滚动，显示
-      }
-      setLastScrollY(currentScrollY);
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    let viewTimer: ReturnType<typeof setTimeout> | undefined;
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      setLoading(true);
+      setArticle(null);
+      scrollState.current = { top: 0, headerVisible: true };
+      setIsHeaderVisible(true);
+      preloadMarkdownRenderer();
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, [lastScrollY]);
+      articlesService.getArticle(id, signal)
+        .then((articleData) => {
+          if (signal.aborted) return;
+          setArticle(articleData);
 
-  // 加载文章
-  useEffect(() => {
-    const fetchArticle = async () => {
-      try {
-        setLoading(true);
-        const articleData = await articlesService.getArticle(params.id as string);
-        // 设置文章数据
-        setArticle(articleData);
-
-        // 使用 ref 来防止重复更新
-        if (!hasUpdatedView.current) {
-          hasUpdatedView.current = true;
-
-          setTimeout(() => {
-            articlesService.updateArticleViews(params.id as string);
+          viewTimer = setTimeout(() => {
+            void articlesService.updateArticleViews(id).catch((error) => console.error("记录文章浏览量失败:", error));
           }, 500);
-        }
+        })
+        .catch((error) => {
+          if (!signal.aborted) console.error("获取文章失败:", error);
+        })
+        .finally(() => {
+          if (!signal.aborted) setLoading(false);
+        });
+    });
 
-      } catch (error) {
-        console.error("获取文章失败:", error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (params.id) {
-      fetchArticle();
-    }
-
-    // 清理函数
     return () => {
-      // 在组件卸载时不需要清理sessionStorage，因为它是基于会话的
+      clearTimeout(viewTimer);
+      controller.abort();
     };
-  }, [params.id, getFromCache, setCache]);
+  }, [id]);
 
   // 验证码相关状态
   useEffect(() => {
@@ -360,7 +342,7 @@ export default function ArticleDetailPage() {
 
     // 如果需要验证且未验证，只显示部分内容
     const previewContent =
-      article.content.split("\n").slice(0, 10).join("\n") +
+      article.content.split("\n", 10).join("\n") +
       "\n\n...\n\n> 请完成验证后继续阅读";
     return (
       <MarkdownRenderer content={previewContent} isMobile={isMobileView} />
@@ -433,17 +415,7 @@ export default function ArticleDetailPage() {
             >
               <div className="p-4">
                 <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar-thin">
-                  {article?.content
-                    ?.split("\n")
-                    .filter((line) => line.startsWith("#"))
-                    .map((heading, index) => {
-                      const level = heading.match(/^#+/)?.[0].length || 1;
-                      const text = heading.replace(/^#+\s+/, "");
-                      // Toast UI Editor 生成的 ID 规则：转换为小写，空格和特殊字符替换为连字符
-                      const headingId = text
-                        .toLowerCase()
-                        .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, "-")
-                        .replace(/^-+|-+$/g, "");
+                  {headings.map(({ level, text }, index) => {
                       return (
                         <div
                           key={index}
@@ -465,7 +437,19 @@ export default function ArticleDetailPage() {
         </div>
 
         {/* 文章内容 */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar-thin pt-24 pb-20">
+        <div
+          className="flex-1 overflow-y-auto custom-scrollbar-thin pt-24 pb-20"
+          onScroll={(event) => {
+            const scrollTop = event.currentTarget.scrollTop;
+            const previous = scrollState.current;
+            const headerVisible = scrollTop < 100 || scrollTop <= previous.top;
+            previous.top = scrollTop;
+            if (headerVisible !== previous.headerVisible) {
+              previous.headerVisible = headerVisible;
+              setIsHeaderVisible(headerVisible);
+            }
+          }}
+        >
           <div className="p-4">
             <div className="prose max-w-none">{renderArticleContent()}</div>
             {/* 评论区 - 仅在已验证或未开启验证时显示 */}
@@ -544,17 +528,7 @@ export default function ArticleDetailPage() {
               </button>
             </div>
             <nav className="p-6 space-y-1.5">
-              {article?.content
-                ?.split("\n")
-                .filter((line) => line.startsWith("#"))
-                .map((heading, index) => {
-                  const level = heading.match(/^#+/)?.[0].length || 1;
-                  const text = heading.replace(/^#+\s+/, "");
-                  // Toast UI Editor 生成的 ID 规则：转换为小写，空格和特殊字符替换为连字符
-                  const headingId = text
-                    .toLowerCase()
-                    .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, "-")
-                    .replace(/^-+|-+$/g, "");
+              {headings.map(({ level, text }, index) => {
                   return (
                     <div
                       key={index}

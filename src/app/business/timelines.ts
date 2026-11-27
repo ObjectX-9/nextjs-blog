@@ -12,32 +12,18 @@ interface TimelineResponse {
 }
 
 class TimelinesBusiness {
-    async getTimelineEvents(params?: { page?: number; limit?: number }): Promise<ITimelineEvent[]> {
-        const queryParams = new URLSearchParams();
-        if (params?.page) queryParams.append('page', params.page.toString());
-        if (params?.limit) queryParams.append('limit', params.limit.toString());
-
-        const query = queryParams.toString();
-        const url = query ? `timelines?${query}` : 'timelines';
-
-        const response = await request.get<TimelineResponse>(url);
+    async getTimelineEvents(params?: { page?: number; limit?: number }, signal?: AbortSignal): Promise<ITimelineEvent[]> {
+        const response = await request.getCached<TimelineResponse>('timelines', { ...params, view: 'list', fields: 'timeline' }, { signal });
         return response.data.events;
     }
 
-    async getTimelineEventsWithPagination(params?: { page?: number; limit?: number }): Promise<TimelineResponse> {
-        const queryParams = new URLSearchParams();
-        if (params?.page) queryParams.append('page', params.page.toString());
-        if (params?.limit) queryParams.append('limit', params.limit.toString());
-
-        const query = queryParams.toString();
-        const url = query ? `timelines?${query}` : 'timelines';
-
-        const response = await request.get<TimelineResponse>(url);
+    async getTimelineEventsWithPagination(params?: { page?: number; limit?: number }, signal?: AbortSignal): Promise<TimelineResponse> {
+        const response = await request.get<TimelineResponse>('timelines', params, { signal });
         return response.data;
     }
 
-    async getTimelineEvent(id: string): Promise<ITimelineEvent> {
-        const response = await request.get<{ event: ITimelineEvent }>(`timelines/${id}`);
+    async getTimelineEvent(id: string, signal?: AbortSignal): Promise<ITimelineEvent> {
+        const response = await request.get<{ event: ITimelineEvent }>(`timelines/${id}`, undefined, { signal });
         return response.data.event;
     }
 

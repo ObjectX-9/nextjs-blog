@@ -1,14 +1,19 @@
 "use client";
 
 import { useSiteStore } from "@/store/site";
+import { useShallow } from "zustand/react/shallow";
 import { useEffect, useState, useRef, useMemo, useCallback, memo } from "react";
 import { Heart, Eye, QrCode, X, Users } from "lucide-react";
 import Image from "next/image";
 import React from "react";
 import StatIndicator from "./StatIndicator";
 import Divider from "./Divider";
+import { useDeviceDetection } from "@/hooks/useDeviceDetection";
 
 const LIKE_KEY = "site_liked";
+const REALTIME_INTERVAL = 30_000;
+const TOTALS_INTERVAL = 120_000;
+let cachedTrafficTotals: { pageViews: number; uniqueVisitors: number; fetchedAt: number } | undefined;
 
 // 图片预览组件
 const ImagePreview = memo(({
@@ -275,13 +280,23 @@ const QrcodeModal = memo(({ site, onClose }: { site: any; onClose: () => void })
 QrcodeModal.displayName = 'QrcodeModal';
 
 export const WebRunInfo = () => {
-  const { site, updateLikeCount } = useSiteStore();
+  const site = useSiteStore(useShallow(({ site }) => ({
+    likeCount: site?.likeCount,
+    visitCount: site?.visitCount,
+    qrcode: site?.qrcode,
+    appreciationCode: site?.appreciationCode,
+    wechatGroup: site?.wechatGroup,
+  })));
+  const updateLikeCount = useSiteStore((state) => state.updateLikeCount);
+  const statsRef = useRef<HTMLDivElement>(null);
+  const [statsVisible, setStatsVisible] = useState(false);
+  const lastStatsRefresh = useRef(0);
+  const isMobile = useDeviceDetection(768);
 
   const [state, setState] = useState({
     isLiking: false,
     hasLiked: false,
     showQrcode: false,
-    isMobile: false
   });
 
   // 埋点统计数据
@@ -295,19 +310,21 @@ export const WebRunInfo = () => {
   const popoverRef = useRef<HTMLDivElement>(null);
   const closeTimeoutRef = useRef<NodeJS.Timeout>();
 
-  // 检测移动设备
+  useEffect(() => () => clearTimeout(closeTimeoutRef.current), []);
+
   useEffect(() => {
-    const checkMobile = () => {
-      setState(prev => ({ ...prev, isMobile: window.innerWidth < 768 }));
-    };
-    checkMobile();
-    window.addEventListener("resize", checkMobile);
-    return () => {
-      window.removeEventListener("resize", checkMobile);
-      if (closeTimeoutRef.current) {
-        clearTimeout(closeTimeoutRef.current);
-      }
-    };
+    const element = statsRef.current;
+    if (!element) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setStatsVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      setStatsVisible(entry.isIntersecting);
+    }, { rootMargin: "160px" });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, []);
 
   // 检查点赞状态
@@ -322,25 +339,58 @@ export const WebRunInfo = () => {
 
   // 获取埋点统计数据
   useEffect(() => {
-    const fetchAnalytics = async () => {
+    if (!statsVisible) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    let pending = false;
+    let lastRefresh = 0;
+
+    if (cachedTrafficTotals) {
+      const { pageViews, uniqueVisitors } = cachedTrafficTotals;
+      setAnalyticsData((previous) => ({ ...previous, pageViews, uniqueVisitors }));
+    }
+
+    const refreshStats = async () => {
+      if (pending || document.hidden) return;
+      const startedAt = Date.now();
+      pending = true;
+      lastRefresh = startedAt;
+      const includeTotals = startedAt - (cachedTrafficTotals?.fetchedAt ?? 0) >= TOTALS_INTERVAL;
       try {
-        const res = await fetch('/api/analytics/stats?range=all');
+        const query = includeTotals ? 'range=all&view=counts' : 'view=realtime';
+        const res = await fetch(`/api/analytics/stats?${query}`, { signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        setAnalyticsData({
-          pageViews: data.overview?.pageViews || 0,
-          uniqueVisitors: data.overview?.uniqueVisitors || 0,
-          realtimeCount: data.realtimeCount?.count || 0,
-        });
+        if (signal.aborted) return;
+        lastStatsRefresh.current = startedAt;
+        if (includeTotals) {
+          const pageViews = data.overview?.pageViews || 0;
+          const uniqueVisitors = data.overview?.uniqueVisitors || 0;
+          cachedTrafficTotals = { pageViews, uniqueVisitors, fetchedAt: startedAt };
+          setAnalyticsData({ pageViews, uniqueVisitors, realtimeCount: data.realtimeCount?.count || 0 });
+        } else {
+          setAnalyticsData((previous) => ({ ...previous, realtimeCount: data.count || 0 }));
+        }
       } catch (error) {
-        console.error('获取统计数据失败:', error);
+        if (!signal.aborted) console.error('获取统计数据失败:', error);
+      } finally {
+        pending = false;
       }
     };
 
-    fetchAnalytics();
-    // 每30秒刷新一次实时在线人数
-    const interval = setInterval(fetchAnalytics, 30000);
-    return () => clearInterval(interval);
-  }, []);
+    const refreshIfDue = () => {
+      if (Date.now() - Math.max(lastRefresh, lastStatsRefresh.current) >= REALTIME_INTERVAL) void refreshStats();
+    };
+    refreshIfDue();
+    const interval = setInterval(refreshStats, REALTIME_INTERVAL);
+    document.addEventListener("visibilitychange", refreshIfDue);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshIfDue);
+    };
+  }, [statsVisible]);
 
 
 
@@ -361,31 +411,31 @@ export const WebRunInfo = () => {
 
   // 处理鼠标进入
   const handleMouseEnter = useCallback(() => {
-    if (!state.isMobile) {
+    if (!isMobile) {
       if (closeTimeoutRef.current) {
         clearTimeout(closeTimeoutRef.current);
       }
       setState(prev => ({ ...prev, showQrcode: true }));
     }
-  }, [state.isMobile]);
+  }, [isMobile]);
 
   // 处理鼠标离开
   const handleMouseLeave = useCallback((e: React.MouseEvent) => {
-    if (!state.isMobile && !popoverRef.current?.contains(e.relatedTarget as Node)) {
+    if (!isMobile && !popoverRef.current?.contains(e.relatedTarget as Node)) {
       closeTimeoutRef.current = setTimeout(() => {
         setState(prev => ({ ...prev, showQrcode: false }));
       }, 2000);
     }
-  }, [state.isMobile]);
+  }, [isMobile]);
 
   // 处理弹出框鼠标离开
   const handlePopoverMouseLeave = useCallback((e: React.MouseEvent) => {
-    if (!state.isMobile && !qrcodeRef.current?.contains(e.relatedTarget as Node)) {
+    if (!isMobile && !qrcodeRef.current?.contains(e.relatedTarget as Node)) {
       closeTimeoutRef.current = setTimeout(() => {
         setState(prev => ({ ...prev, showQrcode: false }));
       }, 2000);
     }
-  }, [state.isMobile]);
+  }, [isMobile]);
 
   // 处理弹出框鼠标进入
   const handlePopoverMouseEnter = useCallback(() => {
@@ -397,25 +447,21 @@ export const WebRunInfo = () => {
   // 处理二维码点击
   const handleQrcodeClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation(); // 阻止事件冒泡
-    if (state.isMobile) setState(prev => ({ ...prev, showQrcode: true }));
-  }, [state.isMobile]);
+    if (isMobile) setState(prev => ({ ...prev, showQrcode: true }));
+  }, [isMobile]);
 
   // 点击外部关闭二维码
   useEffect(() => {
-    if (!state.isMobile) {
-      const handleClickOutside = (event: MouseEvent) => {
-        if (
-          qrcodeRef.current &&
-          !qrcodeRef.current.contains(event.target as Node)
-        ) {
-          setState(prev => ({ ...prev, showQrcode: false }));
-        }
-      };
-      document.addEventListener("mousedown", handleClickOutside);
-      return () =>
-        document.removeEventListener("mousedown", handleClickOutside);
-    }
-  }, [state.isMobile]);
+    if (isMobile || !state.showQrcode) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (qrcodeRef.current && !qrcodeRef.current.contains(event.target as Node)) {
+        setState(prev => ({ ...prev, showQrcode: false }));
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isMobile, state.showQrcode]);
 
   // 计算二维码数量
   const qrcodeCount = useMemo(() => {
@@ -428,7 +474,7 @@ export const WebRunInfo = () => {
   const hasAnyQrcode = useMemo(() => qrcodeCount > 0, [qrcodeCount]);
 
   return (
-    <div className="flex flex-wrap md:flex-nowrap items-center gap-2 md:overflow-visible py-1">
+    <div ref={statsRef} className="flex flex-wrap md:flex-nowrap items-center gap-2 md:overflow-visible py-1">
       <StatIndicator
         icon={<Heart />}
         label="喜欢"
@@ -482,7 +528,7 @@ export const WebRunInfo = () => {
           />
 
           {state.showQrcode &&
-            (state.isMobile ? (
+            (isMobile ? (
               <QrcodeModal site={site} onClose={() => setState(prev => ({ ...prev, showQrcode: false }))} />
             ) : (
               <div

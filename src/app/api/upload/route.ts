@@ -1,71 +1,12 @@
 import { NextResponse } from "next/server";
-import OSS from "ali-oss";
+import { storeUpload } from "@/lib/upload-storage";
+import { verifyAdmin } from "@/utils/auth";
 import { v4 as uuidv4 } from "uuid";
 
-// Check if all required environment variables are set
-const requiredEnvVars = {
-  region: process.env.OSS_REGION || process.env.NEXT_PUBLIC_OSS_REGION,
-  accessKeyId:
-    process.env.OSS_ACCESS_KEY_ID || process.env.NEXT_PUBLIC_OSS_ACCESS_KEY_ID,
-  accessKeySecret:
-    process.env.OSS_ACCESS_KEY_SECRET ||
-    process.env.NEXT_PUBLIC_OSS_ACCESS_KEY_SECRET,
-  bucket: process.env.OSS_BUCKET || process.env.NEXT_PUBLIC_OSS_BUCKET,
-};
-
-// Validate environment variables
-const missingEnvVars = Object.entries(requiredEnvVars)
-  .filter(([_, value]) => !value)
-  .map(([key]) => key);
-
-if (missingEnvVars.length > 0) {
-  console.error(
-    `Missing required environment variables: ${missingEnvVars.join(", ")}`
-  );
-}
-
-const client = new OSS({
-  region: requiredEnvVars.region!,
-  accessKeyId: requiredEnvVars.accessKeyId!,
-  accessKeySecret: requiredEnvVars.accessKeySecret!,
-  bucket: requiredEnvVars.bucket!,
-});
-
-// 重试配置
-const RETRY_CONFIG = {
-  maxRetries: 3,
-  initialDelay: 1000, // 1秒
-  maxDelay: 5000, // 5秒
-};
-
-// 延迟函数
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// 带重试的上传函数
-async function uploadWithRetry(
-  client: OSS,
-  filename: string,
-  buffer: Buffer,
-  attempt: number = 1
-): Promise<OSS.PutObjectResult> {
-  try {
-    return await client.put(filename, buffer);
-  } catch (err) {
-    if (attempt >= RETRY_CONFIG.maxRetries) {
-      throw err;
-    }
-
-    const delayTime = Math.min(
-      RETRY_CONFIG.initialDelay * Math.pow(2, attempt - 1),
-      RETRY_CONFIG.maxDelay
-    );
-    await delay(delayTime);
-
-    return uploadWithRetry(client, filename, buffer, attempt + 1);
-  }
-}
-
 export async function POST(request: Request) {
+  if (!(await verifyAdmin())) {
+    return NextResponse.json({ error: "需要管理员权限" }, { status: 401 });
+  }
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File;
@@ -76,6 +17,10 @@ export async function POST(request: Request) {
         { error: "No file provided" },
         { status: 400 }
       );
+    }
+
+    if (!/^[a-zA-Z0-9_-]+$/.test(directory)) {
+      return NextResponse.json({ error: "Invalid directory" }, { status: 400 });
     }
 
     // 检查文件类型
@@ -112,11 +57,7 @@ export async function POST(request: Request) {
     // 读取文件内容
     const buffer = Buffer.from(await file.arrayBuffer());
 
-    // 上传文件到OSS
-    const result = await uploadWithRetry(client, filename, buffer);
-
-    // 构建完整的URL
-    const url = `https://${requiredEnvVars.bucket}.${requiredEnvVars.region}.aliyuncs.com/${filename}`;
+    const url = await storeUpload(filename, buffer);
 
     return NextResponse.json({ url });
   } catch (error: any) {

@@ -1,4 +1,6 @@
-import { Article, ArticleCountByCategory } from '@/app/model/article';
+import type { ArticleListItem } from '@/app/model/article';
+import type { ReactNode } from 'react';
+import type { BrowserCategory } from './ArticleBrowser';
 import { ArticleSkeleton } from './Skeletons';
 import Link from 'next/link';
 import { RssIcon } from '@/components/icons/RssIcon';
@@ -11,14 +13,16 @@ interface TouchableButtonElement extends HTMLButtonElement {
 }
 
 interface MobileViewProps {
+  supplement?: ReactNode;
+  title?: string;
   currentView: 'categories' | 'articles';
-  categories: ArticleCountByCategory[];
+  categories: BrowserCategory[];
   selectedCategory: string | null;
   loading: boolean;
-  filteredArticles: Article[];
+  filteredArticles: ArticleListItem[];
   handleCategorySelect: (categoryId: string) => void;
   handleBack: () => void;
-  handleArticleClick: (article: Article) => void;
+  handleArticleClick: (article: ArticleListItem) => void;
 }
 
 export const MobileView = (props: MobileViewProps) => {
@@ -31,7 +35,10 @@ export const MobileView = (props: MobileViewProps) => {
     handleCategorySelect,
     handleBack,
     handleArticleClick,
+    supplement,
+    title,
   } = props;
+  const activeCategory = categories.find(({ categoryId }) => categoryId === selectedCategory);
   return (
     <div className="w-full">
       <div
@@ -40,15 +47,15 @@ export const MobileView = (props: MobileViewProps) => {
         <div className="flex flex-col h-full">
           <div className="p-4 border-b bg-white sticky top-0 z-10">
             <div className="flex justify-between items-center">
-              <h2 className="text-lg font-bold">技术文档分类</h2>
-              <Link
+              <h2 className="text-lg font-bold">{title ?? '技术文档分类'}</h2>
+              {!title && <Link
                 href="/api/rss?type=articles"
                 target="_blank"
                 className="text-orange-500 p-2 hover:bg-orange-50 rounded-lg transition-colors"
                 title="订阅全部文章"
               >
                 <RssIcon className="w-4 h-4" isSelected={false} />
-              </Link>
+              </Link>}
             </div>
           </div>
           <div className="flex-1 overflow-y-auto custom-scrollbar-thin">
@@ -119,14 +126,14 @@ export const MobileView = (props: MobileViewProps) => {
                       </div>
                     </div>
                   </button>
-                  <div className="absolute right-4 top-1/2 transform -translate-y-1/2 z-20">
+                  {category.sourceId && <div className="absolute right-4 top-1/2 transform -translate-y-1/2 z-20">
                     <Link
-                      href={`/api/rss?type=articles&categoryId=${category.categoryId}`}
+                      href={`/api/rss?type=articles&categoryId=${category.sourceId}`}
                       target="_blank"
                       onClick={(e: React.MouseEvent<HTMLAnchorElement>) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        window.open(`/api/rss?type=articles&categoryId=${category.categoryId}`, '_blank');
+                        window.open(`/api/rss?type=articles&categoryId=${category.sourceId}`, '_blank');
                       }}
                       onTouchStart={(e: React.TouchEvent<HTMLAnchorElement>) => {
                         e.stopPropagation();
@@ -134,7 +141,7 @@ export const MobileView = (props: MobileViewProps) => {
                       onTouchEnd={(e: React.TouchEvent<HTMLAnchorElement>) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        window.open(`/api/rss?type=articles&categoryId=${category.categoryId}`, '_blank');
+                        window.open(`/api/rss?type=articles&categoryId=${category.sourceId}`, '_blank');
                       }}
                       className="p-3 text-orange-500 hover:bg-orange-50 rounded-lg transition-colors touch-manipulation"
                       title={`订阅 ${category.categoryName} 分类`}
@@ -142,7 +149,7 @@ export const MobileView = (props: MobileViewProps) => {
                     >
                       <RssIcon className="w-3.5 h-3.5" isSelected={false} />
                     </Link>
-                  </div>
+                  </div>}
                 </div>
               ))}
             </div>
@@ -177,11 +184,11 @@ export const MobileView = (props: MobileViewProps) => {
           <div className="p-4 pt-16 border-b bg-white">
             <div className="flex justify-between items-center">
               <h2 className="text-lg font-bold text-gray-900">
-                {categories.find(c => c.categoryId === selectedCategory)?.categoryName || '所有文章'}
+                {activeCategory?.categoryName || '所有文章'}
               </h2>
-              {selectedCategory && (
+              {activeCategory?.sourceId && (
                 <Link
-                  href={`/api/rss?type=articles&categoryId=${selectedCategory}`}
+                  href={`/api/rss?type=articles&categoryId=${activeCategory.sourceId}`}
                   target="_blank"
                   className="text-orange-500 p-2 hover:bg-orange-50 rounded-lg transition-colors touch-manipulation"
                   title="订阅当前分类"
@@ -236,7 +243,7 @@ export const MobileView = (props: MobileViewProps) => {
                     </div>
                   </button>
                 ))
-              ) : (
+              ) : !supplement && (
                 <div className="flex flex-col items-center justify-center h-64 text-gray-500">
                   <svg className="w-12 h-12 mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -245,6 +252,7 @@ export const MobileView = (props: MobileViewProps) => {
                 </div>
               )}
             </div>
+            {supplement}
           </div>
         </div>
       </div>

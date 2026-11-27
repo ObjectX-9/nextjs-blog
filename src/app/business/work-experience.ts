@@ -2,8 +2,8 @@ import { request } from "@/utils/request";
 import { IWorkExperience } from "../model/work-experience";
 
 class WorkExperienceBusiness {
-    async getWorkExperiences(): Promise<IWorkExperience[]> {
-        const response = await request.get<{ workExperiences: IWorkExperience[] }>('work-experience');
+    async getWorkExperiences(signal?: AbortSignal): Promise<IWorkExperience[]> {
+        const response = await request.getCached<{ workExperiences: IWorkExperience[] }>('work-experience', undefined, { signal });
         return response.data.workExperiences;
     }
 

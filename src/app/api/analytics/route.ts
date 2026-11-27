@@ -1,8 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
+import type { Db } from 'mongodb';
 import { getDb } from '@/lib/mongodb';
 import { parseUserAgent, getTrafficSource, getGeoFromIP } from './utils';
 
 export const dynamic = 'force-dynamic';
+
+function updatePageDuration(db: Db, sessionId: string, path: string, duration: number) {
+    return db.collection('analytics_pageviews').findOneAndUpdate(
+        { sessionId, path },
+        { $set: { duration } },
+        { sort: { timestamp: -1 }, projection: { _id: 1 } },
+    );
+}
 
 // 收集页面访问
 export async function POST(request: NextRequest) {
@@ -51,11 +60,18 @@ export async function POST(request: NextRequest) {
 
             await db.collection('analytics_pageviews').insertOne(pageView);
 
-            // 更新或创建会话
-            await updateSession(db, pageView);
-
-            // 更新实时访客
-            await updateRealtimeVisitor(db, pageView);
+            const previousPage = data.previousPage;
+            const updatePreviousDuration = typeof previousPage?.path === 'string'
+                && previousPage.path !== pageView.path
+                && Number.isFinite(previousPage.duration)
+                && previousPage.duration >= 0;
+            await Promise.all([
+                updateSession(db, pageView),
+                updateRealtimeVisitor(db, pageView),
+                updatePreviousDuration
+                    ? updatePageDuration(db, pageView.sessionId, previousPage.path, previousPage.duration)
+                    : undefined,
+            ]);
 
             return NextResponse.json({ success: true });
         }
@@ -90,19 +106,7 @@ export async function POST(request: NextRequest) {
         }
 
         if (type === 'duration') {
-            // 更新页面停留时间（更新最近的一条记录）
-            const latestPageView = await db.collection('analytics_pageviews')
-                .findOne(
-                    { sessionId: data.sessionId, path: data.path },
-                    { sort: { timestamp: -1 } }
-                );
-
-            if (latestPageView) {
-                await db.collection('analytics_pageviews').updateOne(
-                    { _id: latestPageView._id },
-                    { $set: { duration: data.duration } }
-                );
-            }
+            await updatePageDuration(db, data.sessionId, data.path, data.duration);
 
             return NextResponse.json({ success: true });
         }
@@ -131,50 +135,36 @@ export async function POST(request: NextRequest) {
     }
 }
 
-async function updateSession(db: any, pageView: any) {
-    const existingSession = await db.collection('analytics_sessions').findOne({
-        sessionId: pageView.sessionId
+function updateSession(db: Db, pageView: any) {
+    const firstView = { $eq: [{ $type: '$pageViews' }, 'missing'] };
+    const initialValue = (field: string, value: unknown) => ({
+        $cond: [firstView, { $literal: value ?? null }, `$${field}`],
     });
 
-    if (existingSession) {
-        // 更新现有会话
-        const updates: any = {
-            $inc: { pageViews: 1 },
+    return db.collection('analytics_sessions').updateOne(
+        { sessionId: pageView.sessionId },
+        [{
             $set: {
-                exitPage: pageView.path,
-                lastActiveAt: new Date(),
-                updatedAt: new Date(),
-                isBounce: false, // 访问了多个页面，不是跳出
-            }
-        };
-
-        await db.collection('analytics_sessions').updateOne(
-            { sessionId: pageView.sessionId },
-            updates
-        );
-    } else {
-        // 创建新会话
-        const session = {
-            sessionId: pageView.sessionId,
-            visitorId: pageView.visitorId,
-            startTime: new Date(),
-            pageViews: 1,
-            events: 0,
-            entryPage: pageView.path,
-            exitPage: pageView.path,
-            isBounce: true, // 默认为跳出，后续访问会更新
-            device: pageView.device,
-            browser: pageView.browser,
-            os: pageView.os,
-            country: pageView.country,
-            city: pageView.city,
-            trafficSource: pageView.trafficSource,
-            lastActiveAt: new Date(),
-            createdAt: new Date(),
-        };
-
-        await db.collection('analytics_sessions').insertOne(session);
-    }
+                visitorId: initialValue('visitorId', pageView.visitorId),
+                startTime: initialValue('startTime', pageView.timestamp),
+                createdAt: initialValue('createdAt', pageView.timestamp),
+                events: initialValue('events', 0),
+                entryPage: initialValue('entryPage', pageView.path),
+                device: initialValue('device', pageView.device),
+                browser: initialValue('browser', pageView.browser),
+                os: initialValue('os', pageView.os),
+                country: initialValue('country', pageView.country),
+                city: initialValue('city', pageView.city),
+                trafficSource: initialValue('trafficSource', pageView.trafficSource),
+                exitPage: { $literal: pageView.path ?? null },
+                pageViews: { $add: [{ $ifNull: ['$pageViews', 0] }, 1] },
+                isBounce: firstView,
+                lastActiveAt: pageView.timestamp,
+                updatedAt: pageView.timestamp,
+            },
+        }],
+        { upsert: true },
+    );
 }
 
 async function updateRealtimeVisitor(db: any, pageView: any) {

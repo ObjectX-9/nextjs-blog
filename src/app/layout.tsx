@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import type { Metadata } from "next";
+import { unstable_cache } from "next/cache";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import "@/styles/notion-scrollbar.css";
@@ -8,15 +9,20 @@ import { getDb } from "@/lib/mongodb";
 import LayoutWrapper from "@/components/LayoutWrapper";
 import GoogleTagManagerHead from "@/components/GoogleTagManagerHead";
 import GoogleTagManagerBody from "@/components/GoogleTagManagerBody";
-import Loading from "./Loading";
 import { Suspense } from "react";
 import { AnalyticsProvider } from "@/components/AnalyticsProvider";
 
 const inter = Inter({ subsets: ["latin"] });
 
-export async function generateMetadata(): Promise<Metadata> {
+const getSiteMetadata = unstable_cache(async () => {
   const db = await getDb();
-  const site = await db.collection("sites").findOne({});
+  return db.collection("sites").findOne({}, {
+    projection: { _id: 0, title: 1, logo: 1, 'social.github': 1, seo: 1, isOpenAdsense: 1, googleAdsenseId: 1 },
+  });
+}, ["site-metadata"], { revalidate: 300, tags: ["site-metadata"] });
+
+export async function generateMetadata(): Promise<Metadata> {
+  const site = await getSiteMetadata();
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
@@ -87,14 +93,9 @@ export default function RootLayout({
         <SiteProvider>
           <GoogleTagManagerBody />
           <Suspense fallback={null}>
-            <AnalyticsProvider>
-              <LayoutWrapper>
-                <Suspense fallback={<Loading />}>
-                  {children}
-                </Suspense>
-              </LayoutWrapper>
-            </AnalyticsProvider>
+            <AnalyticsProvider />
           </Suspense>
+          <LayoutWrapper>{children}</LayoutWrapper>
         </SiteProvider>
       </body>
     </html>

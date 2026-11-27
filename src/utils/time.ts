@@ -1,4 +1,4 @@
-import { ExifDateTime } from "exiftool-vendored";
+import type { ExifDateTime } from "exiftool-vendored";
 
 export const calculateDuration = (startDate: string, endDate: string | null) => {
     const start = new Date(startDate);
@@ -11,7 +11,23 @@ export const calculateDuration = (startDate: string, endDate: string | null) => 
     return { years, months };
 };
 
-export const formatPhotoDateTime = (dateTime: ExifDateTime) => {
+let photoDateFormatter: Intl.DateTimeFormat | undefined;
+
+function formatDate(date: Date) {
+    if (Number.isNaN(date.getTime())) return date.toLocaleString('zh-CN');
+    photoDateFormatter ??= new Intl.DateTimeFormat('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+    });
+    return photoDateFormatter.format(date);
+}
+
+export const formatPhotoDateTime = (dateTime: ExifDateTime | string | undefined) => {
     if (!dateTime) return undefined;
 
     // 检查是否是 ExifDateTime 对象格式
@@ -21,15 +37,7 @@ export const formatPhotoDateTime = (dateTime: ExifDateTime) => {
         const date = new Date(year, month - 1, day, hour, minute, second);
 
         // 格式化显示，包含时区信息
-        const formatted = date.toLocaleString('zh-CN', {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: false
-        });
+        const formatted = formatDate(date);
 
         // 如果有时区信息且不是 UTC，则添加时区显示
         return zoneName && zoneName !== 'UTC' ? `${formatted} (${zoneName})` : formatted;
@@ -37,15 +45,7 @@ export const formatPhotoDateTime = (dateTime: ExifDateTime) => {
 
     // 如果是字符串格式，按原来的方式处理
     if (typeof dateTime === 'string') {
-        return new Date(dateTime).toLocaleString('zh-CN', {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: false
-        });
+        return formatDate(new Date(dateTime));
     }
 
     return undefined;

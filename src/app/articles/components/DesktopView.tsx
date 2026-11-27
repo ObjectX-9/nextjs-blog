@@ -1,4 +1,6 @@
-import { Article, ArticleCountByCategory } from '@/app/model/article';
+import type { ArticleListItem } from '@/app/model/article';
+import type { ReactNode } from 'react';
+import type { BrowserCategory } from './ArticleBrowser';
 import { ArticleSkeletonDesktop } from './Skeletons';
 import Link from 'next/link';
 import { RssIcon } from '@/components/icons/RssIcon';
@@ -6,10 +8,12 @@ import LikeButton from '@/components/HomePage/LikeButton';
 import ViewCounter from '@/components/HomePage/ViewCounter';
 
 interface DesktopViewProps {
+  supplement?: ReactNode;
+  title?: string;
   /**
    * 分类列表
    */
-  categories: ArticleCountByCategory[];
+  categories: BrowserCategory[];
   /**
    * 当前选中的分类
    */
@@ -21,7 +25,7 @@ interface DesktopViewProps {
   /**
    * 当前选中的分类的文章列表
    */
-  filteredArticles: Article[];
+  filteredArticles: ArticleListItem[];
   /**
    * 处理分类选择
    */
@@ -29,7 +33,7 @@ interface DesktopViewProps {
   /**
    * 处理文章点击
    */
-  handleArticleClick: (article: Article) => void;
+  handleArticleClick: (article: ArticleListItem) => void;
 }
 
 export const DesktopView = (props: DesktopViewProps) => {
@@ -39,23 +43,26 @@ export const DesktopView = (props: DesktopViewProps) => {
     loading,
     filteredArticles,
     handleCategorySelect,
-    handleArticleClick
+    handleArticleClick,
+    supplement,
+    title,
   } = props;
+  const activeCategory = categories.find(({ categoryId }) => categoryId === selectedCategory);
   return (
     <div className="flex w-full">
       <div className="w-[22vw] border-r bg-white">
         <div className="sticky top-0 h-screen overflow-y-auto custom-scrollbar-thin">
           <nav className="p-4">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-bold">技术文档</h2>
-              <Link
+              <h2 className="text-lg font-bold">{title ?? '技术文档'}</h2>
+              {!title && <Link
                 href="/api/rss?type=articles"
                 target="_blank"
                 className="text-orange-500 hover:text-orange-600"
                 title="订阅全部文章"
               >
                 <RssIcon className="w-4 h-4" isSelected={false} />
-              </Link>
+              </Link>}
             </div>
             {categories.map((category) => (
               <button
@@ -78,12 +85,12 @@ export const DesktopView = (props: DesktopViewProps) => {
                           置顶
                         </span>
                       )}
-                      <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs ${selectedCategory === category.categoryId
+                      {category.status && <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs ${selectedCategory === category.categoryId
                         ? 'border-white/20 text-white/80'
                         : 'border-gray-200 text-gray-600'
                         }`}>
                         {category.status === 'completed' ? '已完成' : '进行中'}
-                      </span>
+                      </span>}
                     </div>
                   </div>
 
@@ -94,9 +101,9 @@ export const DesktopView = (props: DesktopViewProps) => {
                       }`}>
                       {category.count} 篇
                     </span>
-                    {selectedCategory === category.categoryId && (
+                    {selectedCategory === category.categoryId && category.sourceId && (
                       <Link
-                        href={`/api/rss?type=articles&categoryId=${category.categoryId}`}
+                        href={`/api/rss?type=articles&categoryId=${category.sourceId}`}
                         target="_blank"
                         onClick={(e: React.MouseEvent<HTMLAnchorElement>) => e.stopPropagation()}
                         className="text-orange-500 hover:text-orange-600 ml-2"
@@ -118,11 +125,11 @@ export const DesktopView = (props: DesktopViewProps) => {
           <nav className="p-4">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-lg font-bold">
-                {categories.find(c => c.categoryId === selectedCategory)?.categoryName || '所有文章'}
+                {activeCategory?.categoryName || '所有文章'}
               </h2>
-              {selectedCategory && (
+              {activeCategory?.sourceId && (
                 <Link
-                  href={`/api/rss?type=articles&categoryId=${selectedCategory}`}
+                  href={`/api/rss?type=articles&categoryId=${activeCategory.sourceId}`}
                   target="_blank"
                   className="text-black hover:text-orange-600"
                   title="订阅当前分类"
@@ -159,11 +166,12 @@ export const DesktopView = (props: DesktopViewProps) => {
                   </div>
                 </button>
               ))
-            ) : (
+            ) : !supplement && (
               <div className="flex items-center justify-center h-32 text-gray-500">
                 暂无文章
               </div>
             )}
+            {supplement}
           </nav>
         </div>
       </div>

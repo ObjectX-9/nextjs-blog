@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Article, ArticleStatus, ArticleCountByCategory, PaginatedArticles } from '@/app/model/article';
+import { ArticleStatus, type ArticleCategory, type ArticleTableItem, type PaginatedArticles } from '@/app/model/article';
 import Link from 'next/link';
-import CategoryModal from '@/components/admin/CategoryModal';
+import dynamic from 'next/dynamic';
 import { Table, Input, Select, Button, Space, message as antMessage, Tag } from 'antd';
 import { PlusOutlined, ApartmentOutlined, HolderOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
@@ -11,6 +11,7 @@ import { articlesService } from '@/app/business/articles';
 import { DndProvider, useDrag, useDrop } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
 
+const CategoryModal = dynamic(() => import('@/components/admin/CategoryModal'));
 
 // 拖拽行组件
 interface DragableRowProps {
@@ -94,76 +95,25 @@ const DragableRow: React.FC<DragableRowProps> = ({ index, moveRow, className, st
   );
 };
 
-// 缓存管理类
-class ArticleCache {
-  private cache = new Map<string, { data: PaginatedArticles; timestamp: number }>();
-  private readonly CACHE_TTL = 5 * 60 * 1000; // 5分钟缓存时间
-
-  // 生成缓存键
-  private getCacheKey(params: any): string {
-    return JSON.stringify(params);
-  }
-
-  // 获取缓存数据
-  get(params: any): PaginatedArticles | null {
-    const key = this.getCacheKey(params);
-    const cached = this.cache.get(key);
-
-    if (!cached) return null;
-
-    // 检查是否过期
-    if (Date.now() - cached.timestamp > this.CACHE_TTL) {
-      this.cache.delete(key);
-      return null;
-    }
-
-    return cached.data;
-  }
-
-  // 设置缓存数据
-  set(params: any, data: PaginatedArticles): void {
-    const key = this.getCacheKey(params);
-    this.cache.set(key, {
-      data,
-      timestamp: Date.now()
-    });
-  }
-
-  // 清空缓存
-  clear(): void {
-    this.cache.clear();
-  }
-
-  // 根据模式清除缓存
-  clearByPattern(pattern: RegExp): void {
-    const keys = Array.from(this.cache.keys());
-    for (const key of keys) {
-      if (pattern.test(key)) {
-        this.cache.delete(key);
-      }
-    }
-  }
-}
-
-const articleCache = new ArticleCache();
+type ArticleTablePage = PaginatedArticles<ArticleTableItem>;
 
 const { Search } = Input;
 
 // 表格列配置
 const getColumns = (
-  categories: ArticleCountByCategory[],
+  categories: ArticleCategory[],
   handleDelete: (id: string) => void,
   canSort: boolean
-): ColumnsType<Article> => {
-  const baseColumns: ColumnsType<Article> = [
+): ColumnsType<ArticleTableItem> => {
+  const baseColumns: ColumnsType<ArticleTableItem> = [
     {
       title: '标题',
       dataIndex: 'title',
       key: 'title',
-      render: (text: string, record: Article) => (
+      render: (text: string, record: ArticleTableItem) => (
         <Space>
           {canSort && <HolderOutlined style={{ cursor: 'move', color: '#999' }} />}
-          <Link href={`/admin/articles/edit/${record._id}`} className="text-blue-500 hover:text-blue-600">
+          <Link href={`/admin/articles/edit/${record._id}`} prefetch={false} className="text-blue-500 hover:text-blue-600">
             {text}
           </Link>
         </Space>
@@ -173,7 +123,7 @@ const getColumns = (
       title: '分类',
       dataIndex: 'categoryId',
       key: 'category',
-      render: (categoryId: string) => categories.find(c => c.categoryId === categoryId)?.categoryName || '-',
+      render: (categoryId: string) => categories.find(c => c._id === categoryId)?.name || '-',
     },
     {
       title: '状态',
@@ -201,9 +151,9 @@ const getColumns = (
     {
       title: '操作',
       key: 'action',
-      render: (_: any, record: Article) => (
+      render: (_: any, record: ArticleTableItem) => (
         <Space size="middle">
-          <Link href={`/admin/articles/edit/${record._id}`} className="text-blue-500 hover:text-blue-600">
+          <Link href={`/admin/articles/edit/${record._id}`} prefetch={false} className="text-blue-500 hover:text-blue-600">
             编辑
           </Link>
           <Button type="link" danger onClick={() => handleDelete(record._id!.toString())}>
@@ -218,10 +168,13 @@ const getColumns = (
 };
 
 const ArticlesPage = () => {
-  const [articles, setArticles] = useState<Article[]>([]);
-  const [originalArticles, setOriginalArticles] = useState<Article[]>([]);
-  const [categories, setCategories] = useState<ArticleCountByCategory[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [articles, setArticles] = useState<ArticleTableItem[]>([]);
+  const [originalArticles, setOriginalArticles] = useState<ArticleTableItem[]>([]);
+  const [categories, setCategories] = useState<ArticleCategory[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const [listRevision, setListRevision] = useState(0);
+  const articleCache = useRef(new Map<string, { data: ArticleTablePage; expiresAt: number }>());
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState<ArticleStatus | ''>('');
   const [categoryFilter, setCategoryFilter] = useState<string>('');
@@ -239,79 +192,87 @@ const ArticlesPage = () => {
   const [searchDebounced, setSearchDebounced] = useState('');
 
   useEffect(() => {
+    if (searchText === searchDebounced) return;
+
     const timer = setTimeout(() => {
       setSearchDebounced(searchText);
+      setPagination(prev => prev.current === 1 ? prev : { ...prev, current: 1 });
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [searchText]);
+  }, [searchText, searchDebounced]);
 
   // 判断是否可以排序
   const canSort = useMemo(() => {
     return sortBy === 'order' && !searchDebounced && !statusFilter && categoryFilter !== '';
   }, [sortBy, searchDebounced, statusFilter, categoryFilter]);
 
-  // 获取文章列表（带缓存）
-  const fetchArticles = useCallback(async (params?: any) => {
-    // 如果没有传入参数，构建当前参数
-    const requestParams = params || {
+  useEffect(() => {
+    const params = {
       page: pagination.current,
       limit: pagination.pageSize,
-      sortBy: sortBy,
-      ...(statusFilter && { status: statusFilter }),
-      ...(categoryFilter && { categoryId: categoryFilter }),
-      ...(searchDebounced && { search: searchDebounced }),
+      sortBy,
+      status: statusFilter || undefined,
+      categoryId: categoryFilter || undefined,
+      search: searchDebounced || undefined,
+    };
+    const key = JSON.stringify(params);
+    const cache = articleCache.current;
+    const cached = cache.get(key);
+
+    const applyPage = ({ items, pagination: { total } }: ArticleTablePage) => {
+      setArticles(items);
+      setOriginalArticles(items);
+      setPagination(prev => ({ ...prev, total }));
     };
 
-    try {
-      setLoading(true);
-
-      // 先尝试从缓存获取
-      const cached = articleCache.get(requestParams);
-      if (cached) {
-        console.log('💾 从缓存获取数据:', {
-          itemsCount: cached.items?.length || 0,
-          pagination: cached.pagination,
-          requestParams
-        });
-        setArticles(cached.items || []);
-        setOriginalArticles(cached.items || []);
-        setPagination(prev => ({
-          ...prev,
-          total: cached.pagination.total || 0,
-        }));
-        setLoading(false);
-        return;
-      }
-
-      const response = await articlesService.getArticles(requestParams);
-      // 缓存数据
-      articleCache.set(requestParams, response);
-
-      setArticles(response.items || []);
-      setOriginalArticles(response.items || []);
-      setPagination(prev => ({
-        ...prev,
-        total: response.pagination.total || 0,
-      }));
-    } catch (error) {
-      antMessage.error('获取文章列表失败');
-      setArticles([]);
-      setOriginalArticles([]);
-      setPagination(prev => ({ ...prev, total: 0 }));
-    } finally {
+    if (cached && cached.expiresAt > Date.now()) {
+      applyPage(cached.data);
       setLoading(false);
+      return;
     }
-  }, [sortBy]);
+
+    cache.delete(key);
+    const controller = new AbortController();
+    setLoading(true);
+
+    articlesService.getArticleTable(params, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (cache.size >= 30) {
+          const oldest = cache.keys().next();
+          if (!oldest.done) cache.delete(oldest.value);
+        }
+        cache.set(key, { data, expiresAt: Date.now() + 5 * 60 * 1000 });
+        applyPage(data);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        antMessage.error('获取文章列表失败');
+        setArticles([]);
+        setOriginalArticles([]);
+        setPagination(prev => ({ ...prev, total: 0 }));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [pagination.current, pagination.pageSize, sortBy, statusFilter, categoryFilter, searchDebounced, listRevision]);
 
   // 获取分类列表
   const fetchCategories = useCallback(async () => {
     try {
-      const response = await articlesService.getArticleCountByCategory();
+      const response = await articlesService.getCategories();
       setCategories(response || []);
     } catch (error) {
       antMessage.error('获取分类列表失败');
     }
+  }, []);
+
+  const refreshArticles = useCallback(() => {
+    articleCache.current.clear();
+    setListRevision(revision => revision + 1);
   }, []);
 
   // 删除文章
@@ -319,161 +280,59 @@ const ArticlesPage = () => {
     try {
       await articlesService.deleteArticle(id);
       antMessage.success('删除成功');
-
-      // 清理缓存
-      articleCache.clear();
-
-      // 构建当前页请求参数，重新获取当前页数据
-      const refreshParams: any = {
-        page: pagination.current,
-        limit: pagination.pageSize,
-        sortBy: sortBy
-      };
-
-      if (statusFilter) {
-        refreshParams.status = statusFilter;
-      }
-      if (categoryFilter) {
-        refreshParams.categoryId = categoryFilter;
-      }
-      if (searchDebounced) {
-        refreshParams.search = searchDebounced;
-      }
-
-      fetchArticles(refreshParams);
+      refreshArticles();
     } catch (error) {
       antMessage.error('删除失败');
     }
-  }, [fetchArticles, pagination.current, pagination.pageSize, statusFilter, categoryFilter, searchDebounced, sortBy]);
+  }, [refreshArticles]);
 
   // 处理拖拽排序
   const moveRow = useCallback(
     (dragIndex: number, hoverIndex: number) => {
       if (!canSort) return;
 
-      const draggedRow = articles[dragIndex];
-      const newArticles = [...articles];
-      newArticles.splice(dragIndex, 1);
-      newArticles.splice(hoverIndex, 0, draggedRow);
-
-      setArticles(newArticles);
+      setArticles(current => {
+        const newArticles = [...current];
+        const [draggedRow] = newArticles.splice(dragIndex, 1);
+        if (!draggedRow) return current;
+        newArticles.splice(hoverIndex, 0, draggedRow);
+        return newArticles;
+      });
     },
-    [articles, canSort]
+    [canSort]
   );
 
+  const hasOrderChanges = articles.some((article, index) => article._id !== originalArticles[index]?._id);
+  const columns = useMemo(() => getColumns(categories, handleDelete, canSort), [categories, handleDelete, canSort]);
+
   // 保存排序
-  const saveOrder = useCallback(async () => {
-    if (!canSort || JSON.stringify(articles) === JSON.stringify(originalArticles)) {
-      return;
-    }
+  const saveOrder = async () => {
+    if (!canSort || !hasOrderChanges) return;
 
     try {
-      setLoading(true);
-
-      // 重新计算order值
-      const updatedArticles = articles.map((article, index) => ({
+      setSavingOrder(true);
+      await articlesService.updateArticlesOrder(articles.map((article, index) => ({
         _id: article._id!,
-        order: index + 1
-      }));
-
-      await articlesService.updateArticlesOrder(updatedArticles);
+        order: index + 1,
+      })));
       antMessage.success('排序保存成功');
-
-      // 清理缓存并重新获取数据
-      articleCache.clear();
-      setOriginalArticles([...articles]);
-
-      const refreshParams: any = {
-        page: pagination.current,
-        limit: pagination.pageSize,
-        sortBy: sortBy,
-        categoryId: categoryFilter
-      };
-
-      fetchArticles(refreshParams);
+      setOriginalArticles(articles);
+      refreshArticles();
     } catch (error) {
       antMessage.error('排序保存失败');
-      // 恢复原始顺序
-      setArticles([...originalArticles]);
+      setArticles(originalArticles);
     } finally {
-      setLoading(false);
+      setSavingOrder(false);
     }
-  }, [articles, originalArticles, canSort, pagination.current, pagination.pageSize, sortBy, categoryFilter, fetchArticles]);
+  };
 
-  // 重置排序
-  const resetOrder = useCallback(() => {
-    setArticles([...originalArticles]);
-  }, [originalArticles]);
+  const resetPage = () => {
+    setPagination(prev => prev.current === 1 ? prev : { ...prev, current: 1 });
+  };
 
-  // 处理分页变化
-  const handleTableChange = useCallback((paginationConfig: { current: number; pageSize: number }) => {
-    const { current: newCurrent, pageSize: newPageSize } = paginationConfig;
-
-    // 先更新分页状态
-    setPagination(prev => ({
-      ...prev,
-      current: newCurrent,
-      pageSize: newPageSize,
-    }));
-
-    // 立即构建新的请求参数并获取数据
-    const newParams: any = {
-      page: newCurrent,
-      limit: newPageSize,
-      sortBy: sortBy
-    };
-
-    // 添加当前的筛选条件
-    if (statusFilter) {
-      newParams.status = statusFilter;
-    }
-    if (categoryFilter) {
-      newParams.categoryId = categoryFilter;
-    }
-    if (searchDebounced) {
-      newParams.search = searchDebounced;
-    }
-
-    fetchArticles(newParams);
-  }, [statusFilter, categoryFilter, searchDebounced, fetchArticles, sortBy]);
-
-  // 处理筛选条件变化
-  useEffect(() => {
-    // 重置到第一页并立即请求数据
-    const resetParams: any = {
-      page: 1,
-      limit: pagination.pageSize,
-      sortBy: sortBy
-    };
-
-    if (statusFilter) {
-      resetParams.status = statusFilter;
-    }
-    if (categoryFilter) {
-      resetParams.categoryId = categoryFilter;
-    }
-    if (searchDebounced) {
-      resetParams.search = searchDebounced;
-    }
-
-    setPagination(prev => ({ ...prev, current: 1 }));
-    fetchArticles(resetParams);
-  }, [statusFilter, categoryFilter, searchDebounced, fetchArticles, pagination.pageSize, sortBy]);
-
-  // 首次加载数据
-  useEffect(() => {
-    fetchArticles();
-  }, []);
-
-  // 初始化加载分类
   useEffect(() => {
     fetchCategories();
   }, [fetchCategories]);
-
-  // 检查是否有未保存的排序变化
-  const hasOrderChanges = useMemo(() => {
-    return JSON.stringify(articles) !== JSON.stringify(originalArticles);
-  }, [articles, originalArticles]);
 
   return (
     <DndProvider backend={HTML5Backend}>
@@ -510,21 +369,27 @@ const ArticlesPage = () => {
           <Select
             style={{ width: 200 }}
             value={categoryFilter}
-            onChange={setCategoryFilter}
+            onChange={value => {
+              setCategoryFilter(value ?? '');
+              resetPage();
+            }}
             placeholder="选择分类"
             allowClear
           >
             <Select.Option value="">全部分类</Select.Option>
             {categories?.map(category => (
-              <Select.Option key={category.categoryId} value={category.categoryId}>
-                {category.categoryName}
+              <Select.Option key={category._id} value={category._id}>
+                {category.name}
               </Select.Option>
             ))}
           </Select>
           <Select
             style={{ width: 200 }}
             value={statusFilter}
-            onChange={value => setStatusFilter(value)}
+            onChange={value => {
+              setStatusFilter(value ?? '');
+              resetPage();
+            }}
             placeholder="选择状态"
             allowClear
           >
@@ -535,7 +400,10 @@ const ArticlesPage = () => {
           <Select
             style={{ width: 200 }}
             value={sortBy}
-            onChange={value => setSortBy(value)}
+            onChange={value => {
+              setSortBy(value);
+              resetPage();
+            }}
             placeholder="排序方式"
           >
             <Select.Option value="latest">按时间排序</Select.Option>
@@ -554,14 +422,14 @@ const ArticlesPage = () => {
               <Space>
                 {hasOrderChanges && (
                   <>
-                    <Button onClick={resetOrder} size="small">
+                    <Button onClick={() => setArticles(originalArticles)} size="small">
                       重置
                     </Button>
                     <Button
                       type="primary"
                       onClick={saveOrder}
                       size="small"
-                      loading={loading}
+                      loading={loading || savingOrder}
                     >
                       保存排序
                     </Button>
@@ -574,10 +442,10 @@ const ArticlesPage = () => {
 
         {/* 文章列表 */}
         <Table
-          columns={getColumns(categories, handleDelete, canSort)}
+          columns={columns}
           dataSource={articles}
           rowKey="_id"
-          loading={loading}
+          loading={loading || savingOrder}
           pagination={{
             current: pagination.current,
             pageSize: pagination.pageSize,
@@ -589,21 +457,16 @@ const ArticlesPage = () => {
             showSizeChanger: true,
             showQuickJumper: true,
             pageSizeOptions: ['10', '20', '50', '100'],
-            onChange: (page, pageSize) => {
-              handleTableChange({ current: page, pageSize });
-            },
-            onShowSizeChange: (current, size) => {
-              handleTableChange({ current, pageSize: size });
+            onChange: (current, pageSize) => {
+              setPagination(prev => ({
+                ...prev,
+                current: pageSize === prev.pageSize ? current : 1,
+                pageSize,
+              }));
             },
           }}
-          components={canSort ? {
-            body: {
-              row: (props: any) => {
-                const index = articles.findIndex(x => x._id === props['data-row-key']);
-                return <DragableRow index={index} moveRow={moveRow} {...props} />;
-              },
-            },
-          } : undefined}
+          components={canSort ? { body: { row: DragableRow } } : undefined}
+          onRow={canSort ? (_, index): DragableRowProps => ({ index: index ?? 0, moveRow }) : undefined}
         />
 
         {/* 分类管理模态框 */}

@@ -8,7 +8,7 @@ export default function SiteProvider({
 }: {
   children: React.ReactNode
 }) {
-  const { fetchSite } = useSiteStore()
+  const fetchSite = useSiteStore(state => state.fetchSite)
 
   useEffect(() => {
     fetchSite()
