@@ -8,7 +8,7 @@ WORKDIR /app
 
 COPY package.json pnpm-lock.yaml ./
 
-RUN corepack enable && pnpm install
+RUN npm install --global pnpm@8.15.9 && pnpm install --frozen-lockfile
 
 COPY . .
 
