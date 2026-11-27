@@ -11,7 +11,7 @@ import { verifyAdmin } from "@/utils/auth";
 import { getExternalArticleCategoryCounts } from "../category-counts";
 import { EXTERNAL_ARTICLE_CARD_PROJECTION } from "../list-options";
 
-const externalArticleCategoryDb = createDbHelper("externalArticleCategories");
+const externalArticleCategoryDb = createDbHelper<IExternalArticleCategory>("externalArticleCategories");
 const externalArticleDb = createDbHelper<IExternalArticle>("externalArticles");
 
 /**
@@ -54,7 +54,12 @@ export const POST = withErrorHandler(async (request: Request) => {
 /**
  * 获取外部文章分类列表
  */
-export const GET = withErrorHandler(async (request: Request) => {
+export const GET = withErrorHandler<[Request],
+    IExternalArticleCategory[] | ExternalArticleCountByCategory[] | {
+        categories: ExternalArticleCountByCategory[];
+        articles: IExternalArticle[] | null;
+    }
+>(async (request) => {
     const params = createApiParams(request);
     const withCount = params.getBoolean("withCount");
     const overview = params.getString("view") === "overview";

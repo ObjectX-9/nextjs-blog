@@ -1,5 +1,5 @@
 import type { IPhoto, PhotoGridPage, PhotoTablePage } from "@/app/model/photo";
-import { MinKey, ObjectId } from "mongodb";
+import { ObjectId } from "mongodb";
 import { revalidateTag, unstable_cache } from "next/cache";
 import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../data";
 import { photoDb } from "@/utils/db-instances";
@@ -10,7 +10,7 @@ const albumFirstPageTag = "album-first-page";
 const defaultGridLimit = 30;
 const getAlbumCount = unstable_cache(async () => {
   const collection = await photoDb.getRawCollection();
-  return collection.countDocuments({ _id: { $gte: new MinKey() } });
+  return collection.countDocuments({}, { hint: "_id_" });
 }, [albumCountTag], { revalidate: 30, tags: [albumCountTag] });
 
 // 相册网格和预览实际读取的字段，完整 EXIF 仍由原有列表接口提供。

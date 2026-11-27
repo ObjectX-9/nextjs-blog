@@ -16,7 +16,7 @@ export async function readLocalUpload(url: string) {
   return readFile(uploadPath(url.slice("/uploads/".length).split("/")));
 }
 
-function parseUploadRange(header: string | null, size: number) {
+function parseUploadRange(header: string | null, size: number): { start: number; end: number } | false | null {
   const match = header?.match(/^bytes=(\d*)-(\d*)$/i);
   if (!match) return null;
 
