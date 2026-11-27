@@ -4,10 +4,10 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { verticalSkillsConfig, workSkillsConfig } from "@/config/work-skills";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { request } from "@/utils/request";
 
 const skillCollections = [workSkillsConfig, verticalSkillsConfig];
+const inputClassName = "block h-9 w-full rounded-md border border-input bg-white px-3 py-1 font-normal";
 
 export default function WorkSkillsAdminPage() {
   const [uploading, setUploading] = useState(false);
@@ -45,7 +45,7 @@ export default function WorkSkillsAdminPage() {
       <form onSubmit={handleUpload} className="mt-6 space-y-4 rounded-xl border border-gray-200 p-4 sm:p-6">
         <label className="block space-y-2 text-sm font-medium">
           <span>名称</span>
-          <Input required name="title" maxLength={80} />
+          <input required name="title" maxLength={80} className={inputClassName} />
         </label>
         <label className="block space-y-2 text-sm font-medium">
           <span>简介</span>
@@ -63,7 +63,7 @@ export default function WorkSkillsAdminPage() {
         </label>
         <label className="block space-y-2 text-sm font-medium">
           <span>Skill ZIP</span>
-          <Input required name="file" type="file" accept=".zip,application/zip" aria-describedby="work-skill-zip-hint" />
+          <input required name="file" type="file" accept=".zip,application/zip" aria-describedby="work-skill-zip-hint" className={inputClassName} />
           <span id="work-skill-zip-hint" className="block font-normal text-gray-600">最大 8 MB。优先使用 cover.png 等以 cover 命名的图片作为封面。</span>
         </label>
         <Button type="submit" disabled={uploading}>{uploading ? "上传中…" : "上传 ZIP"}</Button>
