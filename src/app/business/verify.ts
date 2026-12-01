@@ -7,6 +7,7 @@ interface CreateCaptchaParams {
 }
 
 interface CaptchaDetail extends Captcha {
+    _id: string;
     status: 'valid' | 'used' | 'expired';
 }
 
