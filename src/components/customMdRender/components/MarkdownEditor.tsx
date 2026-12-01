@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import Editor from '@toast-ui/editor';
-import type { Editor as ToastEditor, EditorOptions } from '@toast-ui/editor-types';
+import type { Editor as ToastEditor } from '@toast-ui/editor-types';
 import '@toast-ui/editor/dist/toastui-editor.css';
 import 'prismjs/themes/prism.css';
 import '@toast-ui/editor-plugin-code-syntax-highlight/dist/toastui-editor-plugin-code-syntax-highlight.css';
@@ -29,6 +29,9 @@ import 'prismjs/components/prism-rust';
 import 'prismjs/components/prism-sql';
 import { HeadingItem, TableOfContents } from './TableOfContents';
 import { generateHeadingId } from '@/utils/heading-utils';
+
+// The package's ESM export does not map to its bundled TypeScript declarations.
+const ToastEditorConstructor = Editor as unknown as typeof ToastEditor;
 
 // 文档主题类型定义
 type DocumentTheme = 'default' | 'github' | 'notion' | 'dark' | 'academic' | 'minimal' | 'material' | 'dracula' | 'solarized-light' | 'vscode' | 'monokai' | 'typora' | 'bear';
@@ -348,7 +351,7 @@ export const MarkdownEditor = React.memo(function MarkdownEditor({
     const el = editorElement.current;
     if (!el) return;
 
-    const editor: ToastEditor = new Editor({
+    const editor = new ToastEditorConstructor({
       el,
       initialValue: initialValue.current,
       previewStyle: 'vertical',
@@ -367,7 +370,7 @@ export const MarkdownEditor = React.memo(function MarkdownEditor({
           }
         },
       },
-    } satisfies EditorOptions);
+    });
     editorRef.current = editor;
 
     return () => {
