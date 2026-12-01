@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import Editor from '@toast-ui/editor';
+import type { Editor as ToastEditor, EditorOptions } from '@toast-ui/editor-types';
 import '@toast-ui/editor/dist/toastui-editor.css';
 import 'prismjs/themes/prism.css';
 import '@toast-ui/editor-plugin-code-syntax-highlight/dist/toastui-editor-plugin-code-syntax-highlight.css';
@@ -51,7 +52,7 @@ export const MarkdownEditor = React.memo(function MarkdownEditor({
   onDocumentThemeChange,
 }: MarkdownEditorProps) {
   const editorElement = useRef<HTMLDivElement>(null);
-  const editorRef = useRef<Editor | null>(null);
+  const editorRef = useRef<ToastEditor | null>(null);
   const initialValue = useRef(initialContent);
   const latestMarkdown = useRef(initialContent);
   const headingTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -249,10 +250,10 @@ export const MarkdownEditor = React.memo(function MarkdownEditor({
             if (targetLine > 0) {
               // 尝试移动光标到目标行
               try {
-                const currentMode = editor.getCurrentModeType();
-                console.log('当前编辑器模式:', currentMode);
+                const isWysiwyg = editor.isWysiwygMode();
+                console.log('当前编辑器模式:', isWysiwyg ? 'wysiwyg' : 'markdown');
 
-                if (currentMode === 'wysiwyg') {
+                if (isWysiwyg) {
                   editor.changeMode('markdown');
                   setTimeout(() => {
                     editor.moveCursorToStart();
@@ -347,7 +348,7 @@ export const MarkdownEditor = React.memo(function MarkdownEditor({
     const el = editorElement.current;
     if (!el) return;
 
-    const editor: Editor = new Editor({
+    const editor: ToastEditor = new Editor({
       el,
       initialValue: initialValue.current,
       previewStyle: 'vertical',
@@ -366,7 +367,7 @@ export const MarkdownEditor = React.memo(function MarkdownEditor({
           }
         },
       },
-    });
+    } satisfies EditorOptions);
     editorRef.current = editor;
 
     return () => {
