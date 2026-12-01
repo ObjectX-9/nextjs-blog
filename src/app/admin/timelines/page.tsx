@@ -1,10 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import AdminCardCover from "@/app/admin/components/AdminCardCover";
+import { useState, useRef } from "react";
 import Image from "next/image";
 import { useAdminPagination } from "@/hooks/useAdminPagination";
 import Link from "next/link";
 import {
+  App as AntApp,
+  Alert,
+  Empty,
   Button,
   Modal,
   Form,
@@ -13,7 +17,6 @@ import {
   Upload,
   Space,
   Card,
-  message,
   Typography,
   Popconfirm,
   Pagination,
@@ -42,22 +45,21 @@ async function loadPage(page: number, limit: number, signal: AbortSignal) {
 // 使用已定义的接口类型
 
 export default function TimelinesAdmin() {
+  const { message } = AntApp.useApp();
   const [form] = Form.useForm();
   const { items: events, page, pageSize, total, loading, error, setPage, refresh } = useAdminPagination(loadPage);
   const [editingEvent, setEditingEvent] = useState<ITimelineEvent | null>(null);
   const [expandedDescriptions, setExpandedDescriptions] = useState<{
     [key: string]: boolean;
   }>({});
-  const [isUploading, setIsUploading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const savePending = useRef(false);
+  const [saveError, setSaveError] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
-  const [isCompressing, setIsCompressing] = useState(false);
-
-  useEffect(() => {
-    if (error) message.error("加载失败，请刷新页面重试");
-  }, [error]);
 
   const handleAddEvent = () => {
+    setSaveError("");
     const now = new Date();
     setEditingEvent({
       year: now.getFullYear(),
@@ -68,9 +70,11 @@ export default function TimelinesAdmin() {
       links: [],
     });
     form.resetFields();
+    form.setFieldsValue({ date: dayjs(), title: "", location: "", description: "", tweetUrl: "", links: [], isAdminOnly: false });
   };
 
   const handleEditEvent = (event: ITimelineEvent, index: number) => {
+    setSaveError("");
     setEditingEvent({ ...event });
     form.setFieldsValue({
       date: dayjs(
@@ -141,6 +145,10 @@ export default function TimelinesAdmin() {
   };
 
   const handleSaveEvent = async () => {
+    if (savePending.current) return;
+    savePending.current = true;
+    setIsSaving(true);
+    setSaveError("");
     try {
       const values = await form.validateFields();
       const date = values.date as dayjs.Dayjs;
@@ -148,7 +156,6 @@ export default function TimelinesAdmin() {
       // Upload image if there's a selected file
       let finalImageUrl = editingEvent?.imageUrl;
       if (selectedFile) {
-        setIsCompressing(true);
         let fileToUpload = selectedFile;
 
         // Compress image if size is over 1.9MB
@@ -215,10 +222,12 @@ export default function TimelinesAdmin() {
       setSelectedFile(null);
     } catch (error) {
       console.error("Error saving timeline event:", error);
-      message.error("保存失败，请重试");
+      if (!(typeof error === "object" && error !== null && "errorFields" in error)) {
+        setSaveError("保存失败，当前输入已保留，可以重试。");
+      }
     } finally {
-      setIsUploading(false);
-      setIsCompressing(false);
+      savePending.current = false;
+      setIsSaving(false);
     }
   };
 
@@ -329,8 +338,8 @@ export default function TimelinesAdmin() {
   };
 
   return (
-    <div className="p-6">
-      <div className="flex justify-between items-center mb-6">
+    <div className="min-w-0">
+      <div className="admin-page-heading">
         <Typography.Title level={2} style={{ margin: 0 }}>
           时间笔记管理
         </Typography.Title>
@@ -346,9 +355,15 @@ export default function TimelinesAdmin() {
         </Space>
       </div>
 
+      {!!error && <Alert className="mb-4" type="error" showIcon message="无法加载时间笔记" action={<Button onClick={() => refresh()}>重试</Button>} />}
       <div className="space-y-4">
+        {!loading && !error && !events.length && <Empty description="暂无时间笔记" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
         {loading ? <Spin /> : events.map((event, index) => (
-          <Card key={event._id ?? index} className="w-full shadow-sm hover:shadow-md transition-shadow">
+          <Card
+            key={event._id ?? index}
+            className="w-full overflow-hidden"
+            cover={event.imageUrl ? <AdminCardCover src={event.imageUrl} variant="wide" fit="contain" /> : undefined}
+          >
             <div className="flex flex-col space-y-4">
               <div className="flex flex-col space-y-2">
                 <Space align="start" className="flex-wrap">
@@ -393,18 +408,6 @@ export default function TimelinesAdmin() {
                   </div>
                 )}
 
-                {event.imageUrl && (
-                  <div className="relative w-full aspect-[16/9] max-w-2xl mx-auto overflow-hidden rounded-lg bg-gray-50">
-                    <Image
-                      src={event.imageUrl}
-                      alt={event.title}
-                      fill
-                      className="object-contain"
-                      sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-                    />
-                  </div>
-                )}
-
                 <Paragraph
                   ellipsis={
                     !expandedDescriptions[event._id ?? String(index)]
@@ -444,7 +447,7 @@ export default function TimelinesAdmin() {
                   编辑基本信息
                 </Button>
                 {event._id && (
-                  <Link href={`/admin/timelines/edit/${event._id}/content`}>
+                  <Link href={`/admin/timelines/edit/${event._id}/content`} prefetch={false}>
                     <Button
                       type="primary"
                       icon={<FileTextOutlined />}
@@ -487,43 +490,24 @@ export default function TimelinesAdmin() {
         title={editingEvent?._id ? "编辑事件" : "添加事件"}
         open={!!editingEvent}
         onCancel={() => {
+          if (savePending.current) return;
           setEditingEvent(null);
           form.resetFields();
-          if (previewUrl) {
-            URL.revokeObjectURL(previewUrl);
-            setPreviewUrl("");
-          }
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
+          setPreviewUrl("");
           setSelectedFile(null);
         }}
-        footer={[
-          <Button
-            key="cancel"
-            onClick={() => {
-              setEditingEvent(null);
-              form.resetFields();
-              if (previewUrl) {
-                URL.revokeObjectURL(previewUrl);
-                setPreviewUrl("");
-              }
-              setSelectedFile(null);
-            }}
-          >
-            取消
-          </Button>,
-          <Button
-            key="submit"
-            type="primary"
-            loading={isUploading || isCompressing}
-            onClick={handleSaveEvent}
-          >
-            {isUploading ? "保存中..." : isCompressing ? "压缩中..." : "保存"}
-          </Button>,
-        ]}
+        onOk={handleSaveEvent}
+        okText="保存"
+        confirmLoading={isSaving}
+        cancelButtonProps={{ disabled: isSaving }}
+        maskClosable={false}
         width={800}
       >
         <Form
           form={form}
           layout="vertical"
+          disabled={isSaving}
           initialValues={{
             date: editingEvent
               ? dayjs(
@@ -540,6 +524,7 @@ export default function TimelinesAdmin() {
             isAdminOnly: editingEvent?.isAdminOnly || false,
           }}
         >
+          {saveError && <Alert type="error" showIcon className="mb-4" message={saveError} />}
           <Form.Item
             label="日期"
             name="date"
@@ -551,7 +536,7 @@ export default function TimelinesAdmin() {
           <Form.Item
             label="标题"
             name="title"
-            rules={[{ required: true, message: "请输入标题" }]}
+            rules={[{ required: true, whitespace: true, message: "请输入标题" }]}
           >
             <Input />
           </Form.Item>

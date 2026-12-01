@@ -1,5 +1,5 @@
 import { request } from "@/utils/request";
-import type { BookmarkOverview, IBookmark, IBookmarkCategory, BookmarkCountByCategory } from "../model/bookmark";
+import type { BookmarkOverview, BookmarkTablePage, IBookmark, IBookmarkCategory, BookmarkCountByCategory } from "../model/bookmark";
 
 interface BookmarkParams {
     categoryId?: string;
@@ -97,6 +97,11 @@ class BookmarksBusiness {
     async getBookmarkCategories(): Promise<IBookmarkCategory[]> {
         const response = await request.get<{ categories: IBookmarkCategory[] }>('bookmarks/categories');
         return response.data.categories;
+    }
+
+    async getBookmarkTable(params: { page: number; categoryId?: string; q?: string }, signal: AbortSignal): Promise<BookmarkTablePage> {
+        const response = await request.get<BookmarkTablePage>('bookmarks', { view: 'table', ...params }, { signal });
+        return response.data;
     }
 
     /**

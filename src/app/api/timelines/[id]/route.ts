@@ -1,7 +1,7 @@
-import { ITimelineEvent } from "@/app/model/timeline";
+import type { ITimelineEvent, TimelineEditorSettings } from "@/app/model/timeline";
 import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../../data";
 import { timelineDb } from "@/utils/db-instances";
-import { createApiParams, RequestValidator } from "@/utils/api-helpers";
+import { parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 import { verifyAdmin } from "@/utils/auth";
 
 export const GET = withErrorHandler<[Request, { params: { id: string } }], { event: ITimelineEvent }>(
@@ -25,4 +25,24 @@ export const GET = withErrorHandler<[Request, { params: { id: string } }], { eve
 
         return successResponse({ event });
     }
-); 
+);
+
+export const PATCH = withErrorHandler<[Request, { params: { id: string } }], null>(
+    async (request, { params: { id } }) => {
+        if (!await verifyAdmin()) return errorResponse(ApiErrors.UNAUTHORIZED('需要管理员权限'));
+
+        RequestValidator.validateObjectIds({ id }, ['id']);
+        const { title, description, isAdminOnly, ossPath } = await parseRequestBody<TimelineEditorSettings & { ossPath: string }>(request);
+        if (typeof title !== 'string' || !title.trim() || typeof description !== 'string' || !description.trim()
+            || typeof ossPath !== 'string' || !ossPath || typeof isAdminOnly !== 'boolean') {
+            return errorResponse(ApiErrors.VALIDATION_ERROR('时间轴正文设置无效'));
+        }
+
+        const result = await timelineDb.updateById(id, {
+            $set: { title, description, isAdminOnly, ossPath, updatedAt: new Date().toISOString() },
+        });
+        if (!result.matchedCount) return errorResponse(ApiErrors.NOT_FOUND('时间轴事件未找到'));
+
+        return successResponse(null, '时间轴正文保存成功');
+    }
+);

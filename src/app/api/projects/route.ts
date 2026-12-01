@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/mongodb";
 import { ObjectId } from "mongodb";
+import { PRODUCTS_CATEGORY_NAME } from "@/app/projects/public-data";
 import {
   Project,
   ProjectDB,
@@ -85,13 +86,27 @@ export async function GET(request: Request) {
     const db = await getDb();
 
     if (searchParams.get("view") === "overview" && !categoryId) {
+      const scope = searchParams.get("scope");
+      const projectCollection = db.collection<Omit<ProjectDB, "categoryId"> & { categoryId: ObjectId | string }>("projects");
+      const projectProjection = { title: 1, description: 1, status: 1, tags: 1, github: 1, url: 1, imageUrl: 1, categoryId: 1 };
+      const categoriesRequest = db.collection<ProjectCategoryDB>("projectCategories").find({}, {
+        projection: { name: 1, description: 1 },
+      }).toArray();
+
+      if (scope === "products" || scope === "projects") {
+        const categories = (await categoriesRequest).filter(({ name }) =>
+          (name?.trim() === PRODUCTS_CATEGORY_NAME) === (scope === "products")
+        );
+        const ids = categories.flatMap(({ _id }) => [_id, _id.toString()]);
+        const projects = ids.length ? await projectCollection.find({ categoryId: { $in: ids } }, {
+          projection: projectProjection,
+        }).toArray() : [];
+        return NextResponse.json({ success: true, projects, categories });
+      }
+
       const [projects, categories] = await Promise.all([
-        db.collection<ProjectDB>("projects").find({}, {
-          projection: { title: 1, description: 1, status: 1, tags: 1, github: 1, url: 1, imageUrl: 1, categoryId: 1 },
-        }).toArray(),
-        db.collection<ProjectCategoryDB>("projectCategories").find({}, {
-          projection: { name: 1, description: 1 },
-        }).toArray(),
+        projectCollection.find({}, { projection: projectProjection }).toArray(),
+        categoriesRequest,
       ]);
 
       return NextResponse.json({ success: true, projects, categories });

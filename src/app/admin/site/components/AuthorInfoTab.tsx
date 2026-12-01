@@ -66,7 +66,7 @@ export const AuthorInfoTab: React.FC<AuthorInfoTabProps> = ({
           <Input
             value={editedSite.author?.name}
             onChange={(e) => handleInputChange("author.name", e.target.value)}
-            disabled={!isEditing}
+            readOnly={!isEditing}
           />
         </Form.Item>
         {renderImageUpload("author.avatar", "作者头像", editedSite.author?.avatar || "")}
@@ -76,7 +76,7 @@ export const AuthorInfoTab: React.FC<AuthorInfoTabProps> = ({
         <Input.TextArea
           value={editedSite.author?.bio}
           onChange={(e) => handleInputChange("author.bio", e.target.value)}
-          disabled={!isEditing}
+          readOnly={!isEditing}
           rows={2}
         />
       </Form.Item>
@@ -85,17 +85,16 @@ export const AuthorInfoTab: React.FC<AuthorInfoTabProps> = ({
         <Input.TextArea
           value={editedSite.author?.description}
           onChange={(e) => handleInputChange("author.description", e.target.value)}
-          disabled={!isEditing}
+          readOnly={!isEditing}
           rows={4}
         />
       </Form.Item>
       
       <div className="mt-6">
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-lg font-medium">教育经历</h3>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-semibold">教育经历</h3>
           {isEditing && (
             <Button 
-              type="primary" 
               icon={<PlusOutlined />} 
               onClick={handleAddEducation}
             >
@@ -112,7 +111,8 @@ export const AuthorInfoTab: React.FC<AuthorInfoTabProps> = ({
                 className="bg-gray-50" 
                 extra={isEditing && (
                   <Button 
-                    danger 
+                    danger
+                    aria-label={`删除第 ${index + 1} 条教育经历`}
                     icon={<DeleteOutlined />} 
                     onClick={() => handleRemoveEducation(index)}
                   />
@@ -123,14 +123,14 @@ export const AuthorInfoTab: React.FC<AuthorInfoTabProps> = ({
                     <Input
                       value={edu.school}
                       onChange={(e) => handleEducationChange(index, "school", e.target.value)}
-                      disabled={!isEditing}
+                      readOnly={!isEditing}
                     />
                   </Form.Item>
                   <Form.Item label="专业" className="mb-2">
                     <Input
                       value={edu.major}
                       onChange={(e) => handleEducationChange(index, "major", e.target.value)}
-                      disabled={!isEditing}
+                      readOnly={!isEditing}
                     />
                   </Form.Item>
                 </div>
@@ -188,18 +188,8 @@ export const AuthorInfoTab: React.FC<AuthorInfoTabProps> = ({
             ))}
           </div>
         ) : (
-          <div className="text-center py-8 bg-gray-50 rounded-md">
-            <p className="text-gray-500">暂无教育经历信息</p>
-            {isEditing && (
-              <Button 
-                type="primary" 
-                icon={<PlusOutlined />} 
-                onClick={handleAddEducation}
-                className="mt-4"
-              >
-                添加教育经历
-              </Button>
-            )}
+          <div className="rounded-md border border-dashed bg-muted/40 px-4 py-6 text-center text-muted-foreground">
+            暂无教育经历
           </div>
         )}
       </div>

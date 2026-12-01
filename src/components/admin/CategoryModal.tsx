@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { ArticleCategory } from "@/app/model/article";
 import { articlesService } from "@/app/business/articles";
 import {
+  App as AntApp,
   Modal,
   Input,
   InputNumber,
@@ -12,13 +13,14 @@ import {
   Button,
   Space,
   Card,
+  Empty,
+  Spin,
   Tag,
   Typography,
-  message,
 } from "antd";
 import { EditOutlined, DeleteOutlined } from "@ant-design/icons";
 
-const { Text, Title, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 
 interface CategoryModalProps {
   isOpen: boolean;
@@ -31,8 +33,10 @@ export default function CategoryModal({
   onClose,
   onCategoriesChange,
 }: CategoryModalProps) {
+  const { message, modal: adminModal } = AntApp.useApp();
   const [categories, setCategories] = useState<ArticleCategory[]>([]);
   const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(true);
   const [editingCategory, setEditingCategory] =
     useState<ArticleCategory | null>(null);
   const [newCategoryName, setNewCategoryName] = useState("");
@@ -46,11 +50,14 @@ export default function CategoryModal({
 
   // 获取分类列表
   const fetchCategories = async () => {
+    setFetching(true);
     try {
       const categories = await articlesService.getCategories();
       setCategories(categories || []);
     } catch (error) {
       message.error((error as Error).message || "获取分类列表失败");
+    } finally {
+      setFetching(false);
     }
   };
 
@@ -131,9 +138,12 @@ export default function CategoryModal({
 
   // 删除分类
   const handleDeleteCategory = async (id: string) => {
-    Modal.confirm({
-      title: "确认删除",
-      content: "确定要删除这个分类吗？",
+    adminModal.confirm({
+      title: "删除这个分类？",
+      content: "分类中仍有文章时无法删除。",
+      okText: "删除分类",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
       onOk: async () => {
         setLoading(true);
         try {
@@ -174,58 +184,49 @@ export default function CategoryModal({
 
   return (
     <Modal
-      title={
-        <div className="space-y-2">
-          <Title level={5} style={{ margin: 0 }}>
-            管理分类
-          </Title>
-          <Text type="secondary" style={{ fontSize: "14px" }}>
-            在这里管理文章分类，包括添加、编辑和删除操作。
-          </Text>
-        </div>
-      }
+      title="管理分类"
       open={isOpen}
-      onCancel={onClose}
+      onCancel={() => { if (!loading) onClose(); }}
       width={800}
       className="category-modal"
       footer={[
-        <Button key="close" onClick={onClose}>
+        <Button key="close" onClick={onClose} disabled={loading}>
           关闭
         </Button>,
       ]}
     >
       {/* 添加/编辑表单 */}
-      <div className="p-4 mb-6 bg-gray-50 rounded-lg space-y-4">
+      <div className="mb-5 space-y-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+        <h3 className="font-semibold">{editingCategory ? `编辑分类：${editingCategory.name}` : "添加分类"}</h3>
         <div className="grid gap-4">
           <Input
+            aria-label="分类名称"
             placeholder="分类名称"
             value={newCategoryName}
             onChange={(e) => setNewCategoryName(e.target.value)}
             disabled={loading}
-            className="hover:border-blue-400 focus:border-blue-500"
           />
           <Input.TextArea
+            aria-label="分类描述"
             placeholder="分类描述（可选）"
             value={newCategoryDescription}
             onChange={(e) => setNewCategoryDescription(e.target.value)}
             disabled={loading}
             rows={2}
-            className="hover:border-blue-400 focus:border-blue-500"
           />
-          <Space size="large" className="flex items-center">
+          <Space wrap size={[12, 8]} className="flex items-center">
             <InputNumber
+              aria-label="分类排序"
               placeholder="排序"
               value={newCategoryOrder}
               onChange={(value) => setNewCategoryOrder(value || 0)}
               disabled={loading}
               style={{ width: "120px" }}
-              className="hover:border-blue-400 focus:border-blue-500"
             />
             <Checkbox
               checked={newCategoryIsTop}
               onChange={(e) => setNewCategoryIsTop(e.target.checked)}
               disabled={loading}
-              className="hover:text-blue-500"
             >
               <span className="text-gray-700">置顶</span>
             </Checkbox>
@@ -233,16 +234,15 @@ export default function CategoryModal({
               checked={newCategoryIsAdminOnly}
               onChange={(e) => setNewCategoryIsAdminOnly(e.target.checked)}
               disabled={loading}
-              className="hover:text-blue-500"
             >
               <span className="text-gray-700">管理员专属</span>
             </Checkbox>
             <Select
+              aria-label="分类状态"
               value={newCategoryStatus}
               onChange={(value) => setNewCategoryStatus(value)}
               disabled={loading}
               style={{ width: "120px" }}
-              className="hover:border-blue-400"
             >
               <Select.Option value="in_progress">进行中</Select.Option>
               <Select.Option value="completed">已完成</Select.Option>
@@ -253,8 +253,8 @@ export default function CategoryModal({
           <Button
             type="primary"
             onClick={editingCategory ? handleUpdateCategory : handleAddCategory}
-            disabled={loading}
-            className="bg-blue-500 hover:bg-blue-600"
+            loading={loading}
+            disabled={!newCategoryName.trim()}
           >
             {editingCategory ? "更新分类" : "添加分类"}
           </Button>
@@ -267,16 +267,18 @@ export default function CategoryModal({
       </div>
 
       {/* 分类列表 */}
-      <div className="space-y-3 max-h-[40vh] overflow-y-auto pr-2">
+      <div className="max-h-[38dvh] space-y-2 overflow-y-auto pr-1">
+        {fetching && <div className="p-4 text-center"><Spin /></div>}
+        {!fetching && categories.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无分类" />}
         {categories?.map((category) => (
           <Card
             key={category._id?.toString()}
             size="small"
-            className="border border-gray-200 hover:border-blue-300 transition-colors duration-300 shadow-sm"
+            className="border border-zinc-200"
           >
-            <div className="flex justify-between items-start">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="space-y-2">
-                <Space align="center" size={8}>
+                <Space wrap align="center" size={4}>
                   <Text strong className="text-gray-800">
                     {category.name}
                   </Text>
@@ -310,13 +312,12 @@ export default function CategoryModal({
                   </Text>
                 </div>
               </div>
-              <Space size="small" className="ml-4">
+              <Space size={4}>
                 <Button
                   icon={<EditOutlined />}
                   size="small"
                   onClick={() => startEditing(category)}
                   disabled={loading}
-                  className="hover:text-blue-500 hover:border-blue-500"
                 >
                   编辑
                 </Button>
@@ -326,7 +327,6 @@ export default function CategoryModal({
                   danger
                   onClick={() => handleDeleteCategory(category._id!.toString())}
                   disabled={loading}
-                  className="hover:text-red-500 hover:border-red-500"
                 >
                   删除
                 </Button>

@@ -1,4 +1,5 @@
 import { Article, ArticleDocument, ArticleStatus, ArticleTitle, PaginatedArticleList, PaginatedArticles } from "@/app/model/article";
+import type { ArticleEditorMetadata, ArticleTableItem } from "@/app/model/article";
 import {
   ApiErrors,
   successResponse,
@@ -12,6 +13,8 @@ import { createDbHelper, IdHelper } from "@/utils/db-helpers";
 import { getNonAlgorithmExerciseFilter } from "./algorithm-exercise-filter";
 import { ARTICLE_CATEGORY_SORT, ARTICLE_LIST_PROJECTION } from "./list-options";
 import { invalidatePublishedCategoryCounts } from "./category-counts";
+import { invalidateArticleTableCounts } from "./table-counts";
+import { readAdminArticleTable } from "./admin-table-page";
 
 const articleCategoryDb = createDbHelper("articleCategories");
 
@@ -45,6 +48,7 @@ export const POST = withErrorHandler(async (request: Request) => {
   };
 
   const result = await articleDb.insertOne(articleToInsert);
+  invalidateArticleTableCounts();
   if (articleToInsert.status === ArticleStatus.PUBLISHED) invalidatePublishedCategoryCounts();
 
   return successResponse({
@@ -56,7 +60,7 @@ export const POST = withErrorHandler(async (request: Request) => {
 /**
  * 获取文章列表或单篇文章
  */
-export const GET = withErrorHandler<[Request], Article | PaginatedArticles | PaginatedArticleList<ArticleTitle>>(async (request: Request) => {
+export const GET = withErrorHandler<[Request], Article | ArticleEditorMetadata | PaginatedArticles | PaginatedArticles<ArticleTableItem> | PaginatedArticleList<ArticleTitle>>(async (request: Request) => {
   const params = createApiParams(request);
   // 获取参数
   const id = params.getObjectId("id");
@@ -73,7 +77,15 @@ export const GET = withErrorHandler<[Request], Article | PaginatedArticles | Pag
 
   // 如果有 ID，获取单篇文章
   if (id) {
-    const article = await articleDb.findById(id);
+    const article = view === 'editor-metadata'
+      ? await articleDb.aggregate<ArticleEditorMetadata>([
+        { $match: { _id: IdHelper.toObjectId(id) } },
+        { $project: {
+          _id: 0, title: 1, order: 1, categoryId: 1, status: 1, tags: 1, summary: 1, coverImage: 1,
+          contentPreview: { $substrCP: [{ $convert: { input: '$content', to: 'string', onError: '', onNull: '' } }, 0, 400] },
+        } },
+      ]).then(([metadata]) => metadata)
+      : await articleDb.findById(id);
     if (!article) {
       throw ApiErrors.ARTICLE_NOT_FOUND();
     }
@@ -88,7 +100,7 @@ export const GET = withErrorHandler<[Request], Article | PaginatedArticles | Pag
       }
     }
 
-    return successResponse<Article>(article, '获取文章成功');
+    return successResponse(article, '获取文章成功');
   }
 
   const [selectedCategory, publicCategories, exerciseFilter] = await Promise.all([
@@ -115,7 +127,10 @@ export const GET = withErrorHandler<[Request], Article | PaginatedArticles | Pag
   } else if (publicCategories) {
     query.categoryId = { $in: publicCategories.map((category) => category._id?.toString()) };
   }
-  if (search) query.title = { $regex: search, $options: 'i' };
+  if (search) {
+    const pattern = view === 'table' ? search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : search;
+    query.title = { $regex: pattern, $options: 'i' };
+  }
 
   // 根据排序类型设置排序规则
   let sortOptions: any;
@@ -151,6 +166,14 @@ export const GET = withErrorHandler<[Request], Article | PaginatedArticles | Pag
     }, '获取文章列表成功');
   }
 
+  if (view === 'table' && isAdmin) {
+    const skip = (page - 1) * limit;
+    if (!Number.isSafeInteger(skip) || page < 1 || limit < 1 || limit >= 2_147_483_647) {
+      throw ApiErrors.BAD_REQUEST('分页参数无效');
+    }
+    return successResponse(await readAdminArticleTable(query, page, limit, sortOptions), '获取文章列表成功');
+  }
+
   const paginatedData = await articleDb.paginate(query, {
     page,
     limit,
@@ -162,22 +185,31 @@ export const GET = withErrorHandler<[Request], Article | PaginatedArticles | Pag
 });
 
 // 更新文章
-export const PUT = withErrorHandler(async (request: Request) => {
+export const PUT = withErrorHandler<[Request], Article | null>(async (request: Request) => {
   const params = createApiParams(request);
   const id = params.getRequiredObjectId("id");
   const article = await parseRequestBody(request);
+  const metadataOnly = params.getString('view') === 'editor-metadata';
 
   // 验证必需字段
-  RequestValidator.validateRequired(article, ['title', 'content']);
+  RequestValidator.validateRequired(article, metadataOnly ? ['title'] : ['title', 'content']);
   RequestValidator.validateObjectIds(article, ['categoryId']);
   if (article.order !== undefined) {
     RequestValidator.validateNumbers(article, ['order']);
   }
 
   const articleToUpdate: Partial<ArticleDocument> = {
-    ...RequestValidator.sanitize(article, ['title', 'content', 'categoryId', 'order', 'status']),
+    ...RequestValidator.sanitize(article, metadataOnly ? ['title', 'categoryId', 'order', 'status'] : ['title', 'content', 'categoryId', 'order', 'status']),
     updatedAt: new Date().toISOString(),
   };
+
+  if (metadataOnly) {
+    if (typeof article.summary === 'string') articleToUpdate.summary = article.summary;
+    if (typeof article.coverImage === 'string') articleToUpdate.coverImage = article.coverImage;
+    if (Array.isArray(article.tags) && article.tags.every((tag: unknown) => typeof tag === 'string')) {
+      articleToUpdate.tags = article.tags;
+    }
+  }
 
   if (article.order !== undefined) {
     articleToUpdate.order = Number(article.order);
@@ -188,9 +220,12 @@ export const PUT = withErrorHandler(async (request: Request) => {
   if (result.matchedCount === 0) {
     throw ApiErrors.ARTICLE_NOT_FOUND();
   }
+  invalidateArticleTableCounts();
   if (articleToUpdate.categoryId !== undefined || articleToUpdate.status !== undefined) {
     invalidatePublishedCategoryCounts();
   }
+
+  if (metadataOnly) return successResponse(null, '文章设置更新成功');
 
   return successResponse<Article>({
     _id: id,
@@ -208,6 +243,7 @@ export const DELETE = withErrorHandler(async (request: Request) => {
   if (result.deletedCount === 0) {
     throw ApiErrors.ARTICLE_NOT_FOUND();
   }
+  invalidateArticleTableCounts();
   invalidatePublishedCategoryCounts();
 
   return successResponse(null, '文章删除成功');

@@ -1,28 +1,30 @@
 import { Target, Calendar } from "lucide-react";
 
 interface SidebarProps {
+    embedded?: boolean;
     activeTab: string;
     onTabChange: (tab: string) => void;
     stats: any;
 }
 
 export const Sidebar = ({
+    embedded = false,
     activeTab,
     onTabChange,
     stats
 }: SidebarProps) => {
     return (
-        <div className="w-64 border-r border-gray-200 h-full flex-shrink-0 overflow-y-auto">
+        <div className={`shrink-0 overflow-y-auto border-gray-200 ${embedded ? "w-full border-b sm:h-full sm:w-64 sm:border-b-0 sm:border-r" : "h-full w-64 border-r"}`}>
             {/* 标题部分 */}
-            <div className="p-4 border-b border-gray-200">
+            <div className={`border-b border-gray-200 p-4 ${embedded ? "hidden sm:block" : ""}`}>
                 <h1 className="text-xl font-medium text-gray-800">项目需求</h1>
                 <p className="text-sm text-gray-500 mt-1">管理您的项目需求和开发计划</p>
             </div>
 
             {/* 分类列表/视图切换 */}
             <div className="py-4 px-3">
-                <h3 className="px-2 text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">视图</h3>
-                <div className="space-y-2">
+                <h3 className={`mb-3 px-2 text-xs font-medium uppercase tracking-wider text-gray-500 ${embedded ? "hidden sm:block" : ""}`}>视图</h3>
+                <div className={embedded ? "flex flex-wrap gap-2 sm:block sm:space-y-2" : "space-y-2"}>
                     <div
                         className={`group relative flex items-center gap-3 cursor-pointer p-3 rounded-xl transition-all duration-200 ${activeTab === 'all'
                             ? 'bg-white shadow-md border border-gray-200 text-gray-800'
@@ -63,7 +65,7 @@ export const Sidebar = ({
 
             {/* 统计信息 */}
             {stats && (
-                <div className="px-4 py-4 mt-2 border-t border-gray-200">
+                <div className={`mt-2 border-t border-gray-200 p-4 ${embedded ? "hidden sm:block" : ""}`}>
                     <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">统计信息</h3>
                     <div className="space-y-3">
                         <div className="flex justify-between items-center">

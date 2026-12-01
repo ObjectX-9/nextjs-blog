@@ -13,7 +13,7 @@ interface VerificationTabProps {
   handleInputChange: (field: string, value: any) => void;
   captchas: CaptchaDetail[];
   isLoadingCaptchas: boolean;
-  generateCaptcha: () => Promise<any>;
+  refreshCaptchas: () => Promise<any>;
 }
 
 export const VerificationTab: React.FC<VerificationTabProps> = ({
@@ -22,7 +22,7 @@ export const VerificationTab: React.FC<VerificationTabProps> = ({
   handleInputChange,
   captchas,
   isLoadingCaptchas,
-  generateCaptcha,
+  refreshCaptchas,
 }) => {
 
   const handleGenerateCaptcha = async () => {
@@ -32,7 +32,7 @@ export const VerificationTab: React.FC<VerificationTabProps> = ({
         target: 'verify-page'
       });
       // 生成成功后刷新验证码列表
-      await generateCaptcha();
+      await refreshCaptchas();
     } catch (error) {
       console.error("生成验证码失败:", error);
     }
@@ -42,7 +42,7 @@ export const VerificationTab: React.FC<VerificationTabProps> = ({
     try {
       await verifyService.cleanExpiredCaptchas();
       // 清理后刷新验证码列表
-      await generateCaptcha();
+      await refreshCaptchas();
     } catch (error) {
       console.error("清理过期验证码失败:", error);
     }
@@ -53,22 +53,13 @@ export const VerificationTab: React.FC<VerificationTabProps> = ({
       <Form.Item label="开启文章验证">
         <Switch
           checked={editedSite.isOpenVerifyArticle === true}
-          onChange={(checked) => {
-            handleInputChange("isOpenVerifyArticle", checked);
-            // 只有在开启验证且当前没有有效验证码时才生成新的
-            if (checked) {
-              const hasValidCaptcha = captchas.some(captcha => captcha.status === 'valid');
-              if (!hasValidCaptcha) {
-                handleGenerateCaptcha();
-              }
-            }
-          }}
+          onChange={(checked) => handleInputChange("isOpenVerifyArticle", checked)}
           disabled={!isEditing}
           className={!isEditing ? "cursor-not-allowed" : ""}
         />
         {!isEditing && (
           <div className="text-gray-400 text-sm mt-1">
-            点击&quot;编辑&quot;按钮以修改设置
+            开启后，访问受保护的文章需要验证码。
           </div>
         )}
       </Form.Item>

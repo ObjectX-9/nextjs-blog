@@ -115,7 +115,7 @@ const preloadNavData: Partial<Record<string, () => Promise<unknown>>> = {
   "/": () => import("@/app/business/work-experience").then(({ workExperienceBusiness }) =>
     workExperienceBusiness.getWorkExperiences()),
   "/stack": () => import("@/app/business/stacks").then(({ stacksBusiness }) => stacksBusiness.getStacks()),
-  "/work-skills": () => import("@/app/business/work-skills").then(({ getUploadedWorkSkills }) => getUploadedWorkSkills()),
+  "/work-skills": () => import("@/app/business/work-skills").then(({ getCatalogSkills }) => getCatalogSkills()),
   "/inspirations": () => import("@/app/business/inspirations").then(({ inspirationsBusiness }) =>
     inspirationsBusiness.getFeedPage(1)),
   "/album": () => import("@/app/business/photos").then(({ ALBUM_PAGE_SIZE, photosBusiness }) =>

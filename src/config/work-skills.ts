@@ -50,8 +50,6 @@ export const workSkillCategories: WorkSkillCategory[] = [
   },
 ];
 
-export const allWorkSkills = workSkillCategories.flatMap(({ skills }) => skills);
-
 export const workSkillsConfig: SkillCollectionConfig = {
   href: "/work-skills",
   title: "工作 Skills",
@@ -69,3 +67,5 @@ export const verticalSkillsConfig: SkillCollectionConfig = {
     { id: "vertical-sports-content", name: "运动内容制作", skills: [] },
   ],
 };
+
+export const skillCollections = [workSkillsConfig, verticalSkillsConfig];

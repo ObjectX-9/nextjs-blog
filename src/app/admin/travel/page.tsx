@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useRef } from "react";
 import Image from "next/image";
 import { useAdminPagination } from "@/hooks/useAdminPagination";
 import {
+    App as AntApp,
+    Alert,
+    Empty,
     Button,
     Modal,
     Form,
@@ -11,7 +14,6 @@ import {
     DatePicker,
     Space,
     Card,
-    message,
     Typography,
     Popconfirm,
     Pagination,
@@ -31,7 +33,9 @@ import {
     StarOutlined,
     VideoCameraOutlined,
 } from "@ant-design/icons";
-import { DouyinVideoPreview } from "@/components/DouyinVideoPreview";
+import { AdminRecordCover, AdminRecordMedia } from "@/app/admin/components/AdminRecordMedia";
+import AdminVideoPreview from "@/app/admin/components/AdminVideoPreview";
+import { uploadRecordMedia } from "@/app/admin/components/uploadRecordMedia";
 import dayjs from "dayjs";
 import { travelBusiness } from "@/app/business/travel";
 import { ITravelRecord, ITravelImage, ITravelVideo } from "@/app/model/travel";
@@ -45,23 +49,23 @@ async function loadPage(page: number, limit: number, signal: AbortSignal) {
 const { Option } = Select;
 
 export default function TravelAdmin() {
+    const { message } = AntApp.useApp();
     const [form] = Form.useForm();
     const { items: records, page, pageSize, total, loading, error, setPage, refresh } = useAdminPagination(loadPage);
     const [editingRecord, setEditingRecord] = useState<ITravelRecord | null>(null);
     const [expandedDescriptions, setExpandedDescriptions] = useState<{
         [key: string]: boolean;
     }>({});
-    const [isUploading, setIsUploading] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const savePending = useRef(false);
+    const uploadedFiles = useRef(new WeakMap<File, string>());
+    const [saveError, setSaveError] = useState("");
     const [selectedImages, setSelectedImages] = useState<File[]>([]);
     const [selectedVideos, setSelectedVideos] = useState<File[]>([]);
     const [imagePreviewUrls, setImagePreviewUrls] = useState<string[]>([]);
     const [videoPreviewUrls, setVideoPreviewUrls] = useState<string[]>([]);
-    const [isCompressing, setIsCompressing] = useState(false);
     const [douyinUrl, setDouyinUrl] = useState('');
 
-    useEffect(() => {
-      if (error) message.error("加载失败，请刷新页面重试");
-    }, [error]);
 
     const handleAddRecord = () => {
         const now = new Date();
@@ -109,83 +113,13 @@ export default function TravelAdmin() {
         }
     };
 
-    const compressImage = async (file: File): Promise<File> => {
-        const options = {
-            maxSizeMB: 1.9,
-            maxWidthOrHeight: 2048,
-            useWebWorker: true,
-            fileType: file.type,
-        };
-
-        try {
-            console.log("开始压缩图片...");
-            console.log("原始文件大小:", (file.size / 1024 / 1024).toFixed(2), "MB");
-
-            const { default: imageCompression } = await import("browser-image-compression");
-            const compressedFile = await imageCompression(file, options);
-            console.log(
-                "压缩后文件大小:",
-                (compressedFile.size / 1024 / 1024).toFixed(2),
-                "MB"
-            );
-
-            return new File([compressedFile], file.name, {
-                type: compressedFile.type,
-            });
-        } catch (error) {
-            console.error("压缩图片时出错:", error);
-            throw error;
-        }
-    };
-
-    const uploadFiles = async (files: File[], directory: string) => {
-        const uploadPromises = files.map(async (file) => {
-            let fileToUpload = file;
-
-            // Compress images if needed
-            if (file.type.startsWith("image/") && file.size > 1.9 * 1024 * 1024) {
-                try {
-                    fileToUpload = await compressImage(file);
-                } catch (error: any) {
-                    throw new Error(`图片压缩失败: ${error.message}`);
-                }
-            }
-
-            const formData = new FormData();
-            formData.append("file", fileToUpload);
-            formData.append("directory", directory);
-
-            try {
-                const response = await fetch("/api/upload", {
-                    method: "POST",
-                    body: formData,
-                });
-
-                if (!response.ok) {
-                    const errorData = await response.json().catch(() => ({}));
-                    throw new Error(errorData.error || `上传失败 (${response.status})`);
-                }
-
-                const data = await response.json();
-                if (!data.url) {
-                    throw new Error("服务器未返回文件URL");
-                }
-
-                return data.url;
-            } catch (error: any) {
-                console.error(`上传文件 ${file.name} 失败:`, error);
-                throw new Error(`上传文件 "${file.name}" 失败: ${error.message}`);
-            }
-        });
-
-        return Promise.all(uploadPromises);
-    };
-
     const handleSaveRecord = async () => {
+        if (savePending.current) return;
+        savePending.current = true;
+        setSaving(true);
+        setSaveError("");
         try {
             const values = await form.validateFields();
-            setIsUploading(true);
-            setIsCompressing(true);
 
             let finalImages = editingRecord?.images || [];
             let finalVideos = editingRecord?.videos || [];
@@ -193,7 +127,7 @@ export default function TravelAdmin() {
             // Upload new images
             if (selectedImages.length > 0) {
                 try {
-                    const imageUrls = await uploadFiles(selectedImages, "travel/images");
+                    const imageUrls = await uploadRecordMedia(selectedImages, "travel", uploadedFiles.current);
                     const newImages: ITravelImage[] = imageUrls.map(url => ({ url }));
                     finalImages = [...finalImages, ...newImages];
                 } catch (error) {
@@ -206,7 +140,7 @@ export default function TravelAdmin() {
             // Upload new videos
             if (selectedVideos.length > 0) {
                 try {
-                    const videoUrls = await uploadFiles(selectedVideos, "travel/videos");
+                    const videoUrls = await uploadRecordMedia(selectedVideos, "travel", uploadedFiles.current);
                     const newVideos: ITravelVideo[] = videoUrls.map(url => ({ url }));
                     finalVideos = [...finalVideos, ...newVideos];
                 } catch (error) {
@@ -251,19 +185,22 @@ export default function TravelAdmin() {
             } catch (error: any) {
                 console.error("保存旅行记录失败:", error);
                 const errorMessage = error?.message || "保存失败，请重试";
-                message.error(errorMessage);
+                setSaveError(errorMessage);
             }
         } catch (error: any) {
             console.error("处理旅行记录时出错:", error);
             const errorMessage = error?.message || "操作失败，请重试";
-            message.error(errorMessage);
+            if (!(typeof error === "object" && error !== null && "errorFields" in error)) {
+                setSaveError(errorMessage);
+            }
         } finally {
-            setIsUploading(false);
-            setIsCompressing(false);
+            savePending.current = false;
+            setSaving(false);
         }
     };
 
     const clearMedia = () => {
+        uploadedFiles.current = new WeakMap();
         imagePreviewUrls.forEach(url => URL.revokeObjectURL(url));
         videoPreviewUrls.forEach(url => URL.revokeObjectURL(url));
 
@@ -375,8 +312,8 @@ export default function TravelAdmin() {
     };
 
     return (
-        <div className="p-6">
-            <div className="flex justify-between items-center mb-6">
+        <div className="min-w-0">
+            <div className="admin-page-heading">
                 <Typography.Title level={2} style={{ margin: 0 }}>
                     旅行记录管理
                 </Typography.Title>
@@ -389,144 +326,120 @@ export default function TravelAdmin() {
                 </Button>
             </div>
 
+            {!!error && <Alert type="error" showIcon className="mb-4" message="无法加载旅行记录" action={<Button onClick={() => refresh()}>重试</Button>} />}
             <div className="space-y-4">
-                {loading ? <Spin /> : records.map((record, index) => (
-                    <Card key={record._id ?? index} className="w-full shadow-sm hover:shadow-md transition-shadow">
-                        <div className="flex flex-col space-y-4">
-                            <div className="flex flex-col space-y-2">
-                                <Space align="start" className="flex-wrap">
-                                    <Text type="secondary" className="whitespace-nowrap">
-                                        {record.date}
-                                    </Text>
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <Typography.Title
-                                            level={4}
-                                            style={{ margin: 0, maxWidth: '100%' }}
-                                            ellipsis={{ tooltip: record.title }}
-                                        >
-                                            {record.title}
-                                        </Typography.Title>
-                                        {record.destination && (
-                                            <div className="flex items-center bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs whitespace-nowrap">
-                                                <EnvironmentOutlined className="mr-1" />
-                                                {record.destination}
-                                            </div>
-                                        )}
-                                        {record.rating && (
-                                            <div className="flex items-center bg-yellow-100 text-yellow-700 px-2 py-1 rounded text-xs whitespace-nowrap">
-                                                <StarOutlined className="mr-1" />
-                                                {record.rating}分
-                                            </div>
-                                        )}
-                                        {record.isAdminOnly && (
-                                            <div className="flex items-center bg-orange-100 text-orange-700 px-2 py-1 rounded text-xs whitespace-nowrap">
-                                                🔒 仅管理员可见
-                                            </div>
-                                        )}
-                                    </div>
-                                </Space>
-
-                                {/* 额外信息 */}
-                                {(record.weather || record.companions?.length || record.transportation || record.cost) && (
-                                    <div className="flex flex-wrap gap-2 text-sm text-gray-600">
-                                        {record.weather && <span>☀️ {record.weather}</span>}
-                                        {record.companions && record.companions.length > 0 && (
-                                            <span>👥 {record.companions.join(', ')}</span>
-                                        )}
-                                        {record.transportation && <span>🚗 {record.transportation}</span>}
-                                        {record.cost && <span>💰 ¥{record.cost}</span>}
-                                    </div>
-                                )}
-
-                                {/* 显示图片 */}
-                                {record.images && record.images.length > 0 && (
-                                    <div className="grid grid-cols-2 md:grid-cols-3 gap-2 mt-4">
-                                        {record.images.map((image, imgIndex) => (
-                                            <div key={imgIndex} className="relative aspect-square overflow-hidden rounded-lg bg-gray-50">
-                                                <Image
-                                                    src={image.url}
-                                                    alt={image.caption || record.title}
-                                                    fill
-                                                    className="object-cover"
-                                                    sizes="(max-width: 768px) 50vw, 33vw"
-                                                />
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-
-                                {/* 显示视频 */}
-                                {record.videos && record.videos.length > 0 && (
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                                        {record.videos.map((video, vidIndex) => (
-                                            <div key={vidIndex} className="relative aspect-video overflow-hidden rounded-lg bg-gray-50">
-                                                {video.isDouyin ? (
-                                                    <DouyinVideoPreview url={video.url} />
-                                                ) : (
-                                                    <video
-                                                        preload="metadata"
-                                                        src={video.url}
-                                                        controls
-                                                        className="w-full h-full object-cover"
-                                                        poster={video.thumbnail}
-                                                    >
-                                                        您的浏览器不支持视频播放
-                                                    </video>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-
-                                <Paragraph
-                                    ellipsis={
-                                        !expandedDescriptions[record._id ?? String(index)]
-                                            ? { rows: 3, expandable: true, symbol: "展开" }
-                                            : false
-                                    }
-                                    onClick={() => toggleDescription(record._id ?? String(index))}
-                                    className="text-gray-600 mb-0"
-                                >
-                                    {record.description}
-                                </Paragraph>
-
-                                {/* 标签 */}
-                                {record.tags && record.tags.length > 0 && (
-                                    <div className="flex flex-wrap gap-1">
-                                        {record.tags.map((tag, tagIndex) => (
-                                            <span
-                                                key={tagIndex}
-                                                className="inline-block bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs"
+                {!loading && !error && !records.length && <Empty description="暂无旅行记录" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+                {loading ? <Spin /> : records.map((record, index) => {
+                    const coverImage = record.images?.find(({ url }) => url);
+                    const coverVideo = coverImage ? undefined : record.videos?.find(({ thumbnail }) => thumbnail);
+                    return (
+                        <Card
+                            key={record._id ?? index}
+                            className="w-full overflow-hidden"
+                            cover={coverImage || coverVideo ? <AdminRecordCover image={coverImage} video={coverVideo} /> : undefined}
+                        >
+                            <div className="flex flex-col space-y-4">
+                                <div className="flex flex-col space-y-2">
+                                    <Space align="start" className="flex-wrap">
+                                        <Text type="secondary" className="whitespace-nowrap">
+                                            {record.date}
+                                        </Text>
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <Typography.Title
+                                                level={4}
+                                                style={{ margin: 0, maxWidth: '100%' }}
+                                                ellipsis={{ tooltip: record.title }}
                                             >
-                                                #{tag}
-                                            </span>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
+                                                {record.title}
+                                            </Typography.Title>
+                                            {record.destination && (
+                                                <div className="flex items-center bg-blue-100 text-blue-700 px-2 py-1 rounded text-xs whitespace-nowrap">
+                                                    <EnvironmentOutlined className="mr-1" />
+                                                    {record.destination}
+                                                </div>
+                                            )}
+                                            {record.rating && (
+                                                <div className="flex items-center bg-yellow-100 text-yellow-700 px-2 py-1 rounded text-xs whitespace-nowrap">
+                                                    <StarOutlined className="mr-1" />
+                                                    {record.rating}分
+                                                </div>
+                                            )}
+                                            {record.isAdminOnly && (
+                                                <div className="flex items-center bg-orange-100 text-orange-700 px-2 py-1 rounded text-xs whitespace-nowrap">
+                                                    🔒 仅管理员可见
+                                                </div>
+                                            )}
+                                        </div>
+                                    </Space>
 
-                            <Space className="justify-end" wrap>
-                                <Button
-                                    type="default"
-                                    icon={<EditOutlined />}
-                                    onClick={() => handleEditRecord(record, index)}
-                                >
-                                    编辑
-                                </Button>
-                                <Popconfirm
-                                    title="确定要删除这个旅行记录吗？"
-                                    onConfirm={() => handleDeleteRecord(record)}
-                                    okText="确认"
-                                    cancelText="取消"
-                                >
-                                    <Button danger icon={<DeleteOutlined />}>
-                                        删除
+                                    {/* 额外信息 */}
+                                    {(record.weather || record.companions?.length || record.transportation || record.cost) && (
+                                        <div className="flex flex-wrap gap-2 text-sm text-gray-600">
+                                            {record.weather && <span>☀️ {record.weather}</span>}
+                                            {record.companions && record.companions.length > 0 && (
+                                                <span>👥 {record.companions.join(', ')}</span>
+                                            )}
+                                            {record.transportation && <span>🚗 {record.transportation}</span>}
+                                            {record.cost && <span>💰 ¥{record.cost}</span>}
+                                        </div>
+                                    )}
+
+                                    <AdminRecordMedia
+                                        title={record.title}
+                                        images={coverImage ? record.images?.filter((image) => image !== coverImage) : record.images}
+                                        videos={coverVideo ? record.videos?.filter((video) => video !== coverVideo) : record.videos}
+                                    />
+
+                                    <Paragraph
+                                        ellipsis={
+                                            !expandedDescriptions[record._id ?? String(index)]
+                                                ? { rows: 3, expandable: true, symbol: "展开" }
+                                                : false
+                                        }
+                                        onClick={() => toggleDescription(record._id ?? String(index))}
+                                        className="text-gray-600 mb-0"
+                                    >
+                                        {record.description}
+                                    </Paragraph>
+
+                                    {/* 标签 */}
+                                    {record.tags && record.tags.length > 0 && (
+                                        <div className="flex flex-wrap gap-1">
+                                            {record.tags.map((tag, tagIndex) => (
+                                                <span
+                                                    key={tagIndex}
+                                                    className="inline-block bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs"
+                                                >
+                                                    #{tag}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <Space className="justify-end" wrap>
+                                    <Button
+                                        type="default"
+                                        icon={<EditOutlined />}
+                                        onClick={() => handleEditRecord(record, index)}
+                                    >
+                                        编辑
                                     </Button>
-                                </Popconfirm>
-                            </Space>
-                        </div>
-                    </Card>
-                ))}
+                                    <Popconfirm
+                                        title="确定要删除这个旅行记录吗？"
+                                        onConfirm={() => handleDeleteRecord(record)}
+                                        okText="确认"
+                                        cancelText="取消"
+                                    >
+                                        <Button danger icon={<DeleteOutlined />}>
+                                            删除
+                                        </Button>
+                                    </Popconfirm>
+                                </Space>
+                            </div>
+                        </Card>
+                    );
+                })}
             </div>
             {total > pageSize && (
               <Pagination
@@ -543,35 +456,23 @@ export default function TravelAdmin() {
                 title={editingRecord?._id ? "编辑记录" : "添加记录"}
                 open={!!editingRecord}
                 onCancel={() => {
+                    if (savePending.current) return;
                     setEditingRecord(null);
+                    setSaveError("");
                     form.resetFields();
                     clearMedia();
                 }}
-                footer={[
-                    <Button
-                        key="cancel"
-                        onClick={() => {
-                            setEditingRecord(null);
-                            form.resetFields();
-                            clearMedia();
-                        }}
-                    >
-                        取消
-                    </Button>,
-                    <Button
-                        key="submit"
-                        type="primary"
-                        loading={isUploading || isCompressing}
-                        onClick={handleSaveRecord}
-                    >
-                        {isUploading ? "上传中..." : isCompressing ? "处理中..." : "保存"}
-                    </Button>,
-                ]}
+                onOk={handleSaveRecord}
+                okText="保存"
+                maskClosable={false}
+                confirmLoading={saving}
+                cancelButtonProps={{ disabled: saving }}
                 width={900}
             >
                 <Form
                     form={form}
                     layout="vertical"
+                    disabled={saving}
                     initialValues={{
                         date: editingRecord ? dayjs(editingRecord.date) : dayjs(),
                         title: editingRecord?.title || "",
@@ -586,6 +487,7 @@ export default function TravelAdmin() {
                         isAdminOnly: editingRecord?.isAdminOnly || false,
                     }}
                 >
+                    {saveError && <Alert className="mb-4" type="error" showIcon message={saveError} />}
                     <Form.Item
                         label="日期"
                         name="date"
@@ -597,7 +499,7 @@ export default function TravelAdmin() {
                     <Form.Item
                         label="标题"
                         name="title"
-                        rules={[{ required: true, message: "请输入标题" }]}
+                        rules={[{ required: true, whitespace: true, message: "请输入标题" }]}
                     >
                         <Input />
                     </Form.Item>
@@ -609,7 +511,7 @@ export default function TravelAdmin() {
                         <Input prefix={<EnvironmentOutlined />} placeholder="旅行目的地" />
                     </Form.Item>
 
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid gap-x-4 sm:grid-cols-2">
                         <Form.Item label="天气" name="weather">
                             <Select placeholder="选择天气情况">
                                 <Option value="晴天">☀️ 晴天</Option>
@@ -642,7 +544,7 @@ export default function TravelAdmin() {
                         />
                     </Form.Item>
 
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid gap-x-4 sm:grid-cols-2">
                         <Form.Item label="费用 (¥)" name="cost">
                             <InputNumber
                                 min={0}
@@ -717,7 +619,7 @@ export default function TravelAdmin() {
                                 multiple
                                 accept="image/*"
                                 onChange={handleImageChange}
-                                className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                                className="admin-file-input block w-full text-sm text-muted-foreground"
                             />
                             {imagePreviewUrls.length > 0 && (
                                 <div className="grid grid-cols-3 gap-2 mt-2">
@@ -751,16 +653,7 @@ export default function TravelAdmin() {
                             <div className="grid grid-cols-2 gap-2">
                                 {editingRecord.videos.map((video, index) => (
                                     <div key={index} className="relative aspect-video">
-                                        {video.isDouyin ? (
-                                            <DouyinVideoPreview url={video.url} />
-                                        ) : (
-                                            <video
-                                                preload="metadata"
-                                                src={video.url}
-                                                controls
-                                                className="w-full h-full object-cover rounded"
-                                            />
-                                        )}
+                                        <AdminVideoPreview type={video.isDouyin ? 'douyin' : 'file'} url={video.url} title={video.title} poster={video.thumbnail} />
                                         <Button
                                             type="text"
                                             danger
@@ -783,7 +676,7 @@ export default function TravelAdmin() {
                                 multiple
                                 accept="video/*"
                                 onChange={handleVideoChange}
-                                className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-green-50 file:text-green-700 hover:file:bg-green-100"
+                                className="admin-file-input block w-full text-sm text-muted-foreground"
                             />
                             {videoPreviewUrls.length > 0 && (
                                 <div className="grid grid-cols-2 gap-2 mt-2">

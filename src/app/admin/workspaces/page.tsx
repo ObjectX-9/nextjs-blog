@@ -1,13 +1,15 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useRef, useState, useCallback } from "react";
 import {
+  App as AntApp,
+  Alert,
+  Empty,
   Button,
   Card,
   Form,
   Input,
   Modal,
-  message,
   Typography,
   Layout,
   Row,
@@ -15,6 +17,7 @@ import {
   Space,
   Tooltip,
   Spin,
+  Pagination,
 } from "antd";
 import {
   PlusOutlined,
@@ -24,62 +27,59 @@ import {
   LinkOutlined,
 } from "@ant-design/icons";
 import { workspaceBusiness } from "@/app/business/workspace";
+import { useAdminPagination } from "@/hooks/useAdminPagination";
+import { workspacePageSize } from "../first-page-data";
 import { IWorkspaceItem } from "@/app/model/workspace-item";
 
 const { Title, Text } = Typography;
 const { Content } = Layout;
 
+async function loadPage(page: number, limit: number, signal: AbortSignal) {
+  const { items, pagination } = await workspaceBusiness.getWorkspaceItems({ page, limit }, signal);
+  return { items, total: pagination.total };
+}
+
 export default function WorkspacesPage() {
-  const [items, setItems] = useState<IWorkspaceItem[]>([]);
+  const { message, modal: adminModal } = AntApp.useApp();
+  const { items, page, pageSize, total, loading, error, setPage, refresh } = useAdminPagination(loadPage, workspacePageSize);
   const [editingItem, setEditingItem] = useState<IWorkspaceItem | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
+  const [saveError, setSaveError] = useState("");
   const [form] = Form.useForm();
 
-  const fetchWorkspaceItems = useCallback(async () => {
-    setIsLoading(true);
-    try {
-      const data = await workspaceBusiness.getWorkspaceItems();
-      // 确保返回的是数组而不是分页对象
-      const itemsArray = Array.isArray(data) ? data : [];
-      setItems(itemsArray);
-    } catch (error) {
-      message.error("获取工作空间列表失败，请刷新重试");
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchWorkspaceItems();
-  }, [fetchWorkspaceItems]);
-
   const handleSaveItem = useCallback(async () => {
+    if (savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
+    setSaveError("");
     try {
       const values = await form.validateFields();
 
       if (editingItem?._id) {
-        setItems((prev) =>
-          prev.map((item) =>
-            item._id === editingItem._id ? { ...item, ...values } : item
-          )
-        );
+        await workspaceBusiness.updateWorkspaceItem({ ...editingItem, ...values });
+        refresh();
         message.success("更新成功");
       } else {
-        // 创建新项目
-        const newItem = await workspaceBusiness.createWorkspaceItem(values);
-        setItems((prev) => [newItem, ...prev]);
+        await workspaceBusiness.createWorkspaceItem(values);
+        refresh(true);
         message.success("添加成功");
       }
 
       setEditingItem(null);
       form.resetFields();
     } catch (error) {
-      message.error("保存失败，请重试");
+      if (!(typeof error === "object" && error !== null && "errorFields" in error)) {
+        setSaveError("保存失败，当前输入已保留，可以重试。");
+      }
+    } finally {
+      savePending.current = false;
+      setSaving(false);
     }
-  }, [editingItem, form]);
+  }, [editingItem, form, message, refresh]);
 
   const handleDeleteItem = useCallback(async (id: string) => {
-    Modal.confirm({
+    adminModal.confirm({
       title: "确认删除",
       content: "确定要删除这个工作空间吗？此操作不可恢复。",
       okText: "确认删除",
@@ -88,14 +88,14 @@ export default function WorkspacesPage() {
       onOk: async () => {
         try {
           await workspaceBusiness.deleteWorkspaceItem(id);
-          setItems((prev) => prev.filter((item) => item._id !== id));
+          refresh();
           message.success("删除成功");
         } catch (error) {
           message.error("删除失败，请重试");
         }
       },
     });
-  }, []);
+  }, [adminModal, message, refresh]);
 
   const handleAddItem = useCallback(() => {
     form.resetFields();
@@ -117,10 +117,10 @@ export default function WorkspacesPage() {
   );
 
   return (
-    <Layout className="min-h-screen bg-white">
-      <Content className="p-6">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-8">
+    <Layout className="min-w-0">
+      <Content className="min-w-0">
+        <div className="min-w-0">
+          <div className="admin-page-heading">
             <Title level={2} className="!mb-0">
               工作空间管理
             </Title>
@@ -134,8 +134,11 @@ export default function WorkspacesPage() {
             </Button>
           </div>
 
+          {!!error && <Alert className="mb-4" type="error" showIcon message="无法加载工作空间" action={<Button onClick={() => refresh()}>重试</Button>} />}
+          {!loading && !error && !items.length && <Empty description="暂无工作空间" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
+
           <div className="space-y-4">
-            <Spin spinning={isLoading}>
+            <Spin spinning={loading}>
               <Row gutter={[16, 16]}>
                 {items.map((item) => (
                   <Col xs={24} key={item._id}>
@@ -186,9 +189,9 @@ export default function WorkspacesPage() {
                                 href={item.buyLink}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-blue-500 hover:text-blue-600"
+                                className="admin-text-link break-all"
                               >
-                                {new URL(item.buyLink).hostname}
+                                {item.buyLink}
                               </a>
                             </div>
                           )}
@@ -199,6 +202,7 @@ export default function WorkspacesPage() {
                 ))}
               </Row>
             </Spin>
+            {total > pageSize && <Pagination current={page} pageSize={pageSize} total={total} showSizeChanger={false} onChange={setPage} />}
           </div>
 
           <Modal
@@ -208,21 +212,26 @@ export default function WorkspacesPage() {
               </Title>
             }
             open={!!editingItem}
+            maskClosable={false}
             onCancel={() => {
+              if (savePending.current) return;
+              setSaveError("");
               setEditingItem(null);
               form.resetFields();
             }}
             footer={[
               <Button
                 key="cancel"
+                disabled={saving}
                 onClick={() => {
+                  setSaveError("");
                   setEditingItem(null);
                   form.resetFields();
                 }}
               >
                 取消
               </Button>,
-              <Button key="submit" type="primary" onClick={handleSaveItem}>
+              <Button key="submit" type="primary" loading={saving} onClick={handleSaveItem}>
                 保存
               </Button>,
             ]}
@@ -232,10 +241,11 @@ export default function WorkspacesPage() {
           >
             <Form
               form={form}
-              layout="vertical"
+              layout="vertical" disabled={saving}
               initialValues={editingItem || {}}
               className="mt-6"
             >
+              {saveError && <Alert className="mb-4" type="error" showIcon message={saveError} />}
               <Form.Item
                 name="product"
                 label="产品"

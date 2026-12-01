@@ -1,14 +1,18 @@
 import { IProjectRequirements } from "@/app/model/project-requirements";
+import type { ProjectRequirementEditorMetadata } from "@/app/model/types/project-requirements";
 import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../../data";
 import { projectRequirementsDb } from "@/utils/db-instances";
 import { parseRequestBody } from "@/utils/api-helpers";
 
 // 获取单个项目需求
-export const GET = withErrorHandler<[Request, { params: { id: string } }], { projectRequirement: IProjectRequirements }>(
+export const GET = withErrorHandler<[Request, { params: { id: string } }], { projectRequirement: IProjectRequirements | ProjectRequirementEditorMetadata }>(
   async (request: Request, { params }: { params: { id: string } }) => {
     const id = params.id;
 
-    const projectRequirement = await projectRequirementsDb.findOne({ _id: id });
+    const editor = new URL(request.url).searchParams.get('view') === 'editor';
+    const projectRequirement = await projectRequirementsDb.findOne({ _id: id }, {
+      projection: editor ? { title: 1, techSolutionOssPath: 1, reflectionOssPath: 1 } : undefined,
+    });
 
     if (!projectRequirement) {
       return errorResponse(ApiErrors.NOT_FOUND('Project requirement not found'));
@@ -45,13 +49,8 @@ export const PUT = withErrorHandler<[Request, { params: { id: string } }], { pro
     if (data.relatedDocs !== undefined) updateData.relatedDocs = data.relatedDocs;
     if (data.relatedGithubRepos !== undefined) updateData.relatedGithubRepos = data.relatedGithubRepos;
 
-    const result = await projectRequirementsDb.updateOne({ _id: id }, { $set: updateData });
-
-    if (result.matchedCount > 0) {
-      // 返回更新后的数据
-      const updatedProjectRequirement = await projectRequirementsDb.findOne({ _id: id });
-      return successResponse({ projectRequirement: updatedProjectRequirement });
-    }
+    const projectRequirement = await projectRequirementsDb.updateByIdAndRead(id, { $set: updateData });
+    if (projectRequirement) return successResponse({ projectRequirement });
 
     return errorResponse(ApiErrors.NOT_FOUND('Project requirement not found'));
   }

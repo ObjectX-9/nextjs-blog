@@ -26,7 +26,7 @@ export const SeoSettingsTab: React.FC<SeoSettingsTabProps> = ({
           onChange={(e) =>
             handleInputChange("seo.keywords", e.target.value.split(","))
           }
-          disabled={!isEditing}
+          readOnly={!isEditing}
           placeholder="用逗号分隔多个关键词"
         />
       </Form.Item>
@@ -35,7 +35,7 @@ export const SeoSettingsTab: React.FC<SeoSettingsTabProps> = ({
         <Input.TextArea
           value={editedSite.seo?.description}
           onChange={(e) => handleInputChange("seo.description", e.target.value)}
-          disabled={!isEditing}
+          readOnly={!isEditing}
           rows={4}
         />
       </Form.Item>

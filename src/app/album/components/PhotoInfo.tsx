@@ -6,12 +6,13 @@ import type { IPhoto } from '@/app/model/photo';
 import { formatPhotoDateTime } from '@/utils/time';
 import { photosBusiness } from '@/app/business/photos';
 import { useNearViewport } from '@/hooks/useNearViewport';
+import type { PhotoChartsComponent } from './ImageAnalysisDisplay';
 
 const ImageAnalysisDisplay = dynamic(() => import('./ImageAnalysisDisplay'), {
     loading: () => <p role="status" className="text-sm text-neutral-400">正在加载影调分析…</p>,
 });
 
-function PhotoAnalysisSection({ photo }: { photo: IPhoto }) {
+function PhotoAnalysisSection({ photo, charts }: { photo: IPhoto; charts?: PhotoChartsComponent }) {
     const { _id: id, imageAnalysis: embeddedAnalysis, updatedAt } = photo;
     const { ref, nearViewport } = useNearViewport<HTMLDivElement>();
     const [analysis, setAnalysis] = useState<IPhoto['imageAnalysis'] | null>();
@@ -40,7 +41,7 @@ function PhotoAnalysisSection({ photo }: { photo: IPhoto }) {
                 <>
                     <h3 className="mb-3 text-sm font-semibold text-neutral-100">影调分析</h3>
                     {imageAnalysis && nearViewport ? (
-                        <ImageAnalysisDisplay imageAnalysis={imageAnalysis} />
+                        <ImageAnalysisDisplay imageAnalysis={imageAnalysis} charts={charts} />
                     ) : (
                         <p role="status" className="text-sm text-neutral-400">正在加载影调分析…</p>
                     )}
@@ -54,6 +55,7 @@ interface PhotoInfoProps {
     photo: IPhoto;
     variant?: 'overlay' | 'modal' | 'sidebar';
     className?: string;
+    analysisCharts?: PhotoChartsComponent;
 }
 
 type InfoField = [label: string, value: string | number | undefined];
@@ -77,7 +79,7 @@ function InfoSection({ title, fields }: { title: string; fields: InfoField[] }) 
     );
 }
 
-const PhotoInfo: React.FC<PhotoInfoProps> = ({ photo, variant, className = '' }) => {
+const PhotoInfo: React.FC<PhotoInfoProps> = ({ photo, variant, className = '', analysisCharts }) => {
     const { exif, width, height } = photo;
     const hasDimensions = width > 0 && height > 0;
     const camera = [exif?.Make, exif?.Model].filter(Boolean).join(' ');
@@ -124,7 +126,7 @@ const PhotoInfo: React.FC<PhotoInfoProps> = ({ photo, variant, className = '' })
                     ['色温', exif?.ColorTemperature ? `${exif.ColorTemperature} K` : undefined],
                 ]} />
 
-                <PhotoAnalysisSection key={JSON.stringify([photo._id, photo.updatedAt])} photo={photo} />
+                <PhotoAnalysisSection key={JSON.stringify([photo._id, photo.updatedAt])} photo={photo} charts={analysisCharts} />
 
                 <InfoSection title="图片风格" fields={[
                     ['图片风格', exif?.PictureStyle],

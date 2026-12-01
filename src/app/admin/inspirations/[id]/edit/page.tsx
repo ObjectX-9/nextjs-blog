@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { IInspiration } from '@/app/model/inspiration';
 import Image from 'next/image';
-import { Form, Input, Select, Upload, Button, Spin, Card, message, Space, InputNumber, Typography } from 'antd';
+import { App as AntApp, Form, Input, Select, Upload, Button, Spin, Card, Space, InputNumber, Typography, Alert } from 'antd';
 import { PlusOutlined, LoadingOutlined, DeleteOutlined, LinkOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { DouyinVideoPreview } from '@/components/DouyinVideoPreview';
 import { IInspirationVideo } from '@/app/model/inspiration';
@@ -20,6 +20,7 @@ interface Link {
 }
 
 export default function EditInspiration({ params }: { params: { id: string } }) {
+  const { message } = AntApp.useApp();
   const [form] = Form.useForm();
   const [inspiration, setInspiration] = useState<IInspiration | null>(null);
   const [loading, setLoading] = useState(true);
@@ -27,26 +28,28 @@ export default function EditInspiration({ params }: { params: { id: string } }) 
   const [videos, setVideos] = useState<IInspirationVideo[]>([]);
   const [links, setLinks] = useState<Link[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
+  const [saveError, setSaveError] = useState("");
   const [douyinUrl, setDouyinUrl] = useState('');
   const router = useRouter();
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+
     const fetchInspiration = async () => {
       try {
-        const response = await fetch(`/api/inspirations/${params.id}`);
+        const response = await fetch(`/api/inspirations/${params.id}`, { signal });
+        if (!response.ok) throw new Error("获取笔记失败");
         const result = await response.json();
-        console.log('result', result)
+        if (signal.aborted) return;
         const data = result.data || result; // 兼容包装和非包装格式
         setInspiration(data);
-        if (data.images) {
-          setImages(data.images);
-        }
-        if (data.videos) {
-          setVideos(data.videos);
-        }
-        if (data.links) {
-          setLinks(data.links);
-        }
+        setImages(data.images ?? []);
+        setVideos(data.videos ?? []);
+        setLinks(data.links ?? []);
         // 设置表单初始值
         form.setFieldsValue({
           title: data.title,
@@ -57,15 +60,17 @@ export default function EditInspiration({ params }: { params: { id: string } }) 
           likes: data.likes || 0
         });
       } catch (error) {
+        if (signal.aborted) return;
         console.error('Error fetching inspiration:', error);
         message.error('获取笔记失败');
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     };
 
-    fetchInspiration();
-  }, [params.id, form]);
+    void fetchInspiration();
+    return () => controller.abort();
+  }, [params.id, form, message]);
 
   const handleImageUpload = async (file: RcFile) => {
     setUploading(true);
@@ -80,7 +85,7 @@ export default function EditInspiration({ params }: { params: { id: string } }) 
       });
       const data = await response.json();
       if (data.url) {
-        setImages([...images, data.url]);
+        setImages(previous => [...previous, data.url]);
         message.success('图片上传成功');
       } else {
         throw new Error('上传失败');
@@ -113,8 +118,12 @@ export default function EditInspiration({ params }: { params: { id: string } }) 
   };
 
   const handleSubmit = async (values: any) => {
+    if (savePending.current || uploading) return;
+    savePending.current = true;
+    setSaving(true);
+    setSaveError("");
     const updatedInspiration = {
-      title: values.title,
+      title: values.title?.trim() || values.content.trim().slice(0, 50),
       content: values.content,
       status: values.status,
       tags: values.tags?.split(',').map((tag: string) => tag.trim()).filter(Boolean) || [],
@@ -134,13 +143,15 @@ export default function EditInspiration({ params }: { params: { id: string } }) 
         body: JSON.stringify(updatedInspiration),
       });
 
-      if (response.ok) {
-        message.success('保存成功');
-        router.push('/admin/inspirations');
-      }
+      if (!response.ok) throw new Error("保存请求失败");
+      message.success('保存成功');
+      router.push('/admin/inspirations');
     } catch (error) {
       console.error('Error updating inspiration:', error);
-      message.error('保存失败');
+      setSaveError("保存失败，当前输入已保留，可以重试。");
+    } finally {
+      savePending.current = false;
+      setSaving(false);
     }
   };
 
@@ -157,7 +168,7 @@ export default function EditInspiration({ params }: { params: { id: string } }) 
   }
 
   if (!inspiration) {
-    return <div>笔记不存在</div>;
+    return <Alert type="error" showIcon message="无法加载这篇灵感笔记" action={<Button onClick={() => router.push("/admin/inspirations")}>返回列表</Button>} />;
   }
 
   const uploadButton = (
@@ -168,21 +179,23 @@ export default function EditInspiration({ params }: { params: { id: string } }) 
   );
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-20 h-[100vh] overflow-y-auto">
-      <div className="container mx-auto px-4 py-8">
+    <div className="pb-6">
+      <div className="min-w-0">
         <Card className="max-w-2xl mx-auto">
           <h1 className="text-2xl font-bold mb-6">编辑灵感笔记</h1>
 
           <Form
             form={form}
             layout="vertical"
+            disabled={saving}
             onFinish={handleSubmit}
           >
+            {saveError && <Alert className="mb-4" type="error" showIcon message={saveError} />}
             <Form.Item
               label="标题"
               name="title"
             >
-              <Input placeholder="请输入标题（选填）" />
+              <Input placeholder="选填，留空时使用正文开头" />
             </Form.Item>
 
             <Form.Item label="图片">
@@ -316,7 +329,7 @@ export default function EditInspiration({ params }: { params: { id: string } }) 
             <Form.Item
               label="内容"
               name="content"
-              rules={[{ required: true, message: '请输入内容' }]}
+              rules={[{ required: true, whitespace: true, message: '请输入内容' }]}
             >
               <TextArea rows={8} />
             </Form.Item>
@@ -359,10 +372,10 @@ export default function EditInspiration({ params }: { params: { id: string } }) 
 
             <Form.Item>
               <Space>
-                <Button type="primary" htmlType="submit">
+                <Button type="primary" htmlType="submit" loading={saving} disabled={uploading}>
                   保存
                 </Button>
-                <Button onClick={() => router.back()}>
+                <Button disabled={saving} onClick={() => router.push("/admin/inspirations")}>
                   取消
                 </Button>
               </Space>

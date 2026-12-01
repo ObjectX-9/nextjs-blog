@@ -1,6 +1,6 @@
 import { request } from "@/utils/request";
 import { IProjectRequirements, ProjectRequirementsStatus, ProjectRequirementsType, type ProjectRequirementsStats } from "../model/types/project-requirements";
-import type { ProjectRequirementOption } from "../model/types/project-requirements";
+import type { ProjectRequirementEditorMetadata, ProjectRequirementOption } from "../model/types/project-requirements";
 
 interface GetProjectRequirementsParams {
   type?: ProjectRequirementsType;
@@ -64,6 +64,13 @@ class ProjectRequirementsBusiness {
   async getProjectRequirement(id: string): Promise<IProjectRequirements> {
     const response = await request.get<{ projectRequirement: IProjectRequirements }>(`project-requirements/${id}`);
     return response.data.projectRequirement;
+  }
+
+  async getEditorMetadata(id: string, signal: AbortSignal): Promise<ProjectRequirementEditorMetadata> {
+    const { data } = await request.get<{ projectRequirement: ProjectRequirementEditorMetadata }>(
+      `project-requirements/${id}`, { view: 'editor' }, { signal },
+    );
+    return data.projectRequirement;
   }
 
   /**

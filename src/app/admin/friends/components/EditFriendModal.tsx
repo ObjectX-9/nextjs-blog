@@ -1,4 +1,4 @@
-import { Modal, Form, Input, Checkbox, Button } from 'antd';
+import { Modal, Form, Input, Checkbox } from 'antd';
 import { FriendWithId } from '../types';
 import { AvatarUpload } from './AvatarUpload';
 
@@ -30,16 +30,20 @@ export const EditFriendModal = ({
   return (
     <Modal
       title="编辑友链"
-      visible={visible}
-      onCancel={onCancel}
-      footer={null}
+      open={visible}
+      onCancel={() => { if (!isUpdating) onCancel(); }}
+      onOk={onSave}
+      okText="保存修改"
+      okButtonProps={{ disabled: !friend.name.trim() || !friend.link.trim() }}
+      confirmLoading={isUpdating}
+      cancelButtonProps={{ disabled: isUpdating }}
+      maskClosable={false}
     >
       <Form
-        labelCol={{ span: 4 }}
-        wrapperCol={{ span: 20 }}
-        initialValues={friend}
+        layout="vertical"
+        disabled={isUpdating}
       >
-        <Form.Item label="头像" name="avatar">
+        <Form.Item label="头像">
           <AvatarUpload
             imageUrl={friend.avatar}
             previewUrl={editingPreviewUrl}
@@ -48,8 +52,10 @@ export const EditFriendModal = ({
             hasFile={!!editingFile}
           />
         </Form.Item>
-        <Form.Item label="名称" name="name">
+        <Form.Item label="名称" required htmlFor="friend-display-name">
           <Input
+            id="friend-display-name"
+            placeholder="请输入友链名称"
             value={friend.name}
             onChange={(e) =>
               onFriendChange({
@@ -59,7 +65,7 @@ export const EditFriendModal = ({
             }
           />
         </Form.Item>
-        <Form.Item label="标题" name="title">
+        <Form.Item label="标题">
           <Input
             value={friend.title}
             onChange={(e) =>
@@ -70,7 +76,7 @@ export const EditFriendModal = ({
             }
           />
         </Form.Item>
-        <Form.Item label="描述" name="description">
+        <Form.Item label="描述">
           <Input
             value={friend.description}
             onChange={(e) =>
@@ -81,8 +87,10 @@ export const EditFriendModal = ({
             }
           />
         </Form.Item>
-        <Form.Item label="链接" name="link">
+        <Form.Item label="链接" required htmlFor="friend-website-url">
           <Input
+            id="friend-website-url"
+            placeholder="https://example.com"
             value={friend.link}
             onChange={(e) =>
               onFriendChange({
@@ -92,7 +100,7 @@ export const EditFriendModal = ({
             }
           />
         </Form.Item>
-        <Form.Item label="职位" name="position">
+        <Form.Item label="职位">
           <Input
             value={friend.position || ""}
             onChange={(e) =>
@@ -103,7 +111,7 @@ export const EditFriendModal = ({
             }
           />
         </Form.Item>
-        <Form.Item label="地址" name="location">
+        <Form.Item label="地址">
           <Input
             value={friend.location || ""}
             onChange={(e) =>
@@ -114,7 +122,7 @@ export const EditFriendModal = ({
             }
           />
         </Form.Item>
-        <Form.Item label="状态" name="isApproved" valuePropName="checked">
+        <Form.Item label="状态">
           <Checkbox
             checked={friend.isApproved}
             onChange={(e) =>
@@ -126,22 +134,6 @@ export const EditFriendModal = ({
           >
             审核通过
           </Checkbox>
-        </Form.Item>
-        <Form.Item wrapperCol={{ offset: 4, span: 20 }}>
-          <Button
-            type="primary"
-            onClick={onSave}
-            loading={isUpdating}
-          >
-            保存修改
-          </Button>
-          <Button
-            type="default"
-            onClick={onCancel}
-            style={{ marginLeft: 16 }}
-          >
-            取消
-          </Button>
         </Form.Item>
       </Form>
     </Modal>

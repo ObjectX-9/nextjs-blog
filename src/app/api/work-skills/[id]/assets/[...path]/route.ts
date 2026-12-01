@@ -1,6 +1,5 @@
-import { ObjectId } from "mongodb";
 import { getArchiveImageType, readArchiveImage } from "@/lib/work-skill-archive";
-import { workSkillsCollection } from "@/lib/work-skills";
+import { getSkillCollections, workSkillId, workSkillsCollection } from "@/lib/work-skills";
 
 const imageCache = new Map<string, ArrayBuffer>();
 const pendingImages = new Map<string, Promise<ArrayBuffer | null>>();
@@ -8,13 +7,13 @@ const pendingArchives = new Map<string, Promise<Buffer | null>>();
 const MAX_CACHED_IMAGES = 32;
 const MAX_CACHED_IMAGE_BYTES = 256 * 1024;
 
-function loadArchive(id: ObjectId) {
-  const key = id.toHexString();
+function loadArchive(id: ReturnType<typeof workSkillId>) {
+  const key = id.toString();
   const pending = pendingArchives.get(key);
   if (pending) return pending;
 
   const request = workSkillsCollection().then(async (collection) => {
-    const skill = await collection.findOne({ _id: id }, { projection: { archive: 1 } });
+    const skill = await collection.findOne({ _id: id, hidden: { $ne: true } }, { projection: { archive: 1 } });
     const bytes = skill?.archive.value();
     return bytes ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null;
   }).finally(() => pendingArchives.delete(key));
@@ -22,7 +21,7 @@ function loadArchive(id: ObjectId) {
   return request;
 }
 
-function loadImage(id: ObjectId, path: string, key: string) {
+function loadImage(id: ReturnType<typeof workSkillId>, path: string, key: string) {
   const pending = pendingImages.get(key);
   if (pending) return pending;
 
@@ -42,11 +41,23 @@ function loadImage(id: ObjectId, path: string, key: string) {
 export async function GET(_request: Request, { params }: { params: { id: string; path: string[] } }) {
   const path = params.path.join("/");
   const contentType = getArchiveImageType(path);
-  if (!contentType || !ObjectId.isValid(params.id)) return new Response(null, { status: 404 });
+  if (!contentType) return new Response(null, { status: 404 });
 
-  const id = new ObjectId(params.id);
-  const key = `${id.toHexString()}/${path}`;
-  const image = imageCache.get(key) ?? await loadImage(id, path, key);
+  const id = workSkillId(params.id);
+  if (typeof id === "string") await getSkillCollections();
+  const key = `${id.toString()}/${path}`;
+  const cached = imageCache.get(key);
+  if (cached) {
+    const skill = await (await workSkillsCollection()).findOne(
+      { _id: id, hidden: { $ne: true } },
+      { projection: { _id: 1 } },
+    );
+    if (!skill) {
+      imageCache.delete(key);
+      return new Response(null, { status: 404 });
+    }
+  }
+  const image = cached ?? await loadImage(id, path, key);
   if (!image) return new Response(null, { status: 404 });
 
   // 上传创建新的 ID，已有 ZIP 的图片路径保持不变。

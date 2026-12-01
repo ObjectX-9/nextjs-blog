@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/mongodb';
-import { ObjectId, type Db } from 'mongodb';
+import { ObjectId, type Collection, type Db } from 'mongodb';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
 
         if (funnelId) {
             // 获取漏斗分析结果
-            const funnel = await db.collection('analytics_funnels').findOne({
+            const funnel = await db.collection<{ name: string; steps: FunnelStep[] }>('analytics_funnels').findOne({
                 _id: new ObjectId(funnelId)
             });
 
@@ -109,15 +109,46 @@ interface FunnelStep {
     properties?: Record<string, unknown>;
 }
 
-async function analyzeFunnel(db: Db, funnel: any, startDate: Date) {
-    const steps: FunnelStep[] = funnel.steps;
-    const results: { name: string; eventName: string; count: number; conversionRate: number; overallRate: number }[] = [];
-    const events = db.collection('analytics_events');
+async function countByEventNames(events: Collection, names: string[], startDate: Date) {
+    const eventName = { $in: [...new Set(names)] };
+    // Count each visitor by the length of the matching funnel prefix.
+    const prefixes = await events.aggregate<{ _id: number; count: number }>([
+        { $match: { timestamp: { $gte: startDate }, eventName, visitorId: { $exists: true } } },
+        { $project: { _id: 0, eventName: 1, visitorId: 1 } },
+        { $unwind: '$eventName' },
+        { $match: { eventName } },
+        { $unwind: { path: '$visitorId', preserveNullAndEmptyArrays: true } },
+        { $match: { visitorId: { $exists: true } } },
+        { $group: { _id: '$visitorId', names: { $addToSet: '$eventName' } } },
+        { $project: {
+            matched: { $map: {
+                input: { $literal: names },
+                as: 'step',
+                in: { $in: ['$$step', '$names'] },
+            } },
+        } },
+        { $group: { _id: { $indexOfArray: ['$matched', false] }, count: { $sum: 1 } } },
+    ], { allowDiskUse: true }).toArray();
+
+    const countsByPrefix = new Map(prefixes.map(({ _id, count }) => [_id, count]));
+    const counts = new Array<number>(names.length);
+    let total = countsByPrefix.get(-1) ?? 0;
+    for (let index = names.length - 1; index >= 0; index--) {
+        total += countsByPrefix.get(index + 1) ?? 0;
+        counts[index] = total;
+    }
+    return counts;
+}
+
+async function countStepsWithFilters(events: Collection, steps: FunnelStep[], startDate: Date) {
     const batchSize = 4;
-    let previousVisitors = new Set<unknown>();
+    const counts = new Array<number>(steps.length).fill(0);
+    let previousVisitors: Set<unknown> | undefined;
 
     for (let offset = 0; offset < steps.length; offset += batchSize) {
+        if (previousVisitors?.size === 0) break;
         const batch = steps.slice(offset, offset + batchSize);
+        const distinctQueries = new Map<string, Promise<unknown[]>>();
         const visitorsByStep = await Promise.all(batch.map((step) => {
             const filter: Record<string, unknown> = {
                 timestamp: { $gte: startDate },
@@ -127,30 +158,42 @@ async function analyzeFunnel(db: Db, funnel: any, startDate: Date) {
             for (const [key, value] of Object.entries(step.properties ?? {})) {
                 filter[`properties.${key}`] = value;
             }
-            return events.distinct('visitorId', filter);
+            const key = JSON.stringify(filter);
+            const pending = distinctQueries.get(key);
+            if (pending) return pending;
+            const query = events.distinct('visitorId', filter);
+            distinctQueries.set(key, query);
+            return query;
         }));
 
-        for (const [index, step] of batch.entries()) {
-            const visitors = visitorsByStep[index];
-            const isFirstStep = offset === 0 && index === 0;
-            previousVisitors = new Set(isFirstStep ? visitors : visitors.filter((visitor) => previousVisitors.has(visitor)));
-            const count = previousVisitors.size;
-            const firstStepCount = results[0]?.count || count;
-            const prevStepCount = results.at(-1)?.count || count;
-
-            results.push({
-                name: step.name,
-                eventName: step.eventName,
-                count,
-                conversionRate: isFirstStep ? 100 : Math.round((count / prevStepCount) * 100),
-                overallRate: Math.round((count / firstStepCount) * 100),
-            });
+        for (const [index, visitors] of visitorsByStep.entries()) {
+            const previous = previousVisitors;
+            previousVisitors = new Set(previous ? visitors.filter(visitor => previous.has(visitor)) : visitors);
+            counts[offset + index] = previousVisitors.size;
         }
     }
+    return counts;
+}
 
-    const totalConversionRate = results.length > 0
-        ? results[results.length - 1].overallRate
-        : 0;
+async function analyzeFunnel(db: Db, funnel: { _id: ObjectId; name: string; steps: FunnelStep[] }, startDate: Date) {
+    const { steps } = funnel;
+    const events = db.collection('analytics_events');
+    const simpleSteps = steps.every(step => typeof step.eventName === 'string' && !step.eventCategory && !Object.keys(step.properties ?? {}).length);
+    const counts = steps.length && simpleSteps
+        ? await countByEventNames(events, steps.map(step => step.eventName), startDate)
+        : await countStepsWithFilters(events, steps, startDate);
+    const first = counts[0] ?? 0;
+    const results = steps.map(({ name, eventName }, index) => {
+        const count = counts[index];
+        const previous = counts[index - 1] ?? 0;
+        return {
+            name,
+            eventName,
+            count,
+            conversionRate: index === 0 ? 100 : previous ? Math.round(count * 100 / previous) : 0,
+            overallRate: first ? Math.round(count * 100 / first) : 0,
+        };
+    });
 
     return {
         funnel: {
@@ -160,6 +203,6 @@ async function analyzeFunnel(db: Db, funnel: any, startDate: Date) {
         },
         dateRange: { start: startDate, end: new Date() },
         steps: results,
-        totalConversionRate,
+        totalConversionRate: results.at(-1)?.overallRate ?? 0,
     };
 }

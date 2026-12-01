@@ -1,102 +1,63 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import dynamic from "next/dynamic";
+import MarkdownEditor, { preloadAdminMarkdownEditor } from "@/app/admin/components/AdminMarkdownEditor";
 import {
-  Layout,
+  App as AntApp,
+  Alert,
   Button,
   Modal,
-  Form,
-  Input,
   Spin,
-  message,
 } from "antd";
 
-const MarkdownEditor = dynamic(
-  () => import('@/components/customMdRender/components/MarkdownEditor').then(mod => ({ default: mod.MarkdownEditor })),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="w-full h-full flex items-center justify-center">
-        <div className="text-center">
-          <Spin size="large" />
-          <div className="mt-2 text-gray-600">正在加载编辑器...</div>
-        </div>
-      </div>
-    )
-  }
-);
 import "@/styles/markdown.css";
 import { projectRequirementsBusiness } from "@/app/business/project-requirements";
-import { IProjectRequirements } from "@/app/model/types/project-requirements";
+import type { ProjectRequirementEditorMetadata } from "@/app/model/types/project-requirements";
+import { readMarkdown } from "@/app/admin/components/readMarkdown";
 
-const { Header, Content } = Layout;
-
-const EditReflection = ({ params }: { params: { id: string } }) => {
+const EditReflection = ({ params, searchParams }: { params: { id: string }; searchParams: { from?: string } }) => {
+  const { message } = AntApp.useApp();
   const router = useRouter();
+  const returnPath = searchParams.from === "admin" ? "/admin/project-requirements" : "/project-requirements";
   const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const savePending = useRef(false);
   const [content, setContent] = useState("");
-  const [requirement, setRequirement] = useState<IProjectRequirements | null>(null);
+  const [requirement, setRequirement] = useState<ProjectRequirementEditorMetadata | null>(null);
   const [initialContentState, setInitialContentState] = useState("");
 
-  // 获取项目需求和反思笔记内容
   useEffect(() => {
-    const fetchRequirement = async () => {
-      try {
-        setLoading(true);
-        const response = await projectRequirementsBusiness.getProjectRequirement(params.id);
-        setRequirement(response);
+    const controller = new AbortController();
+    const { signal } = controller;
+    preloadAdminMarkdownEditor();
+    setFetching(true);
+    setLoadError(false);
 
-        // 如果已有反思笔记文件，获取内容
-        if (response.reflectionOssPath) {
-          try {
-            const contentResponse = await fetch(`/api/proxy-content?url=${encodeURIComponent(response.reflectionOssPath)}`);
-            if (contentResponse.ok) {
-              const contentText = await contentResponse.text();
+    projectRequirementsBusiness.getEditorMetadata(params.id, signal).then(async metadata => {
+      const path = metadata.reflectionOssPath;
+      const markdown = path ? await readMarkdown(path, signal) : "";
+      if (signal.aborted) return;
+      setRequirement(metadata);
+      setInitialContentState(markdown);
+      setContent(markdown);
+    }).catch(() => {
+      if (!signal.aborted) setLoadError(true);
+    }).finally(() => {
+      if (!signal.aborted) setFetching(false);
+    });
 
-              // 尝试解析 JSON，如果是 JSON 格式则提取 content 字段
-              let markdownContent = contentText;
-              try {
-                const parsedContent = JSON.parse(contentText);
-                if (parsedContent && typeof parsedContent.content === 'string') {
-                  markdownContent = parsedContent.content;
-                }
-              } catch (jsonError) {
-                // 如果不是 JSON 格式，直接使用原内容
-                console.log("内容不是 JSON 格式，直接使用原内容");
-              }
-
-              setInitialContentState(markdownContent);
-              setContent(markdownContent);
-            }
-          } catch (error) {
-            console.error("获取反思笔记内容失败:", error);
-            // 如果获取失败，使用空内容
-            setInitialContentState("");
-            setContent("");
-          }
-        } else {
-          setInitialContentState("");
-          setContent("");
-        }
-      } catch (error) {
-        console.error("获取项目需求失败:", error);
-        message.error("获取项目需求失败");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchRequirement();
+    return () => controller.abort();
   }, [params.id]);
 
   // 保存反思笔记
   const handleSave = useCallback(async () => {
-    if (!requirement) {
-      message.error("项目需求信息不完整");
-      return;
-    }
+    if (!requirement || loadError || fetching || savePending.current || content === initialContentState) return;
+    savePending.current = true;
+    setSaveError("");
 
     try {
       setLoading(true);
@@ -131,16 +92,21 @@ const EditReflection = ({ params }: { params: { id: string } }) => {
       message.success("反思笔记保存成功");
 
       // 保存成功后返回
-      router.push("/project-requirements");
+      router.push(returnPath);
     } catch (error) {
       console.error("保存失败:", error);
-      message.error(error instanceof Error ? error.message : "保存失败，请重试");
+      setSaveError(error instanceof Error ? error.message : "保存失败，请重试");
     } finally {
+      savePending.current = false;
       setLoading(false);
     }
-  }, [content, requirement, params.id, router]);
+  }, [content, requirement, params.id, router, loadError, fetching, initialContentState]);
 
-  if (!requirement) {
+  if (loadError) {
+    return <Alert className="m-4" type="error" showIcon message="无法读取原有正文，请返回项目需求后重试。" action={<Button onClick={() => router.push(returnPath)}>返回</Button>} />;
+  }
+
+  if (!requirement || fetching) {
     return (
       <div className="flex justify-center items-center min-h-screen">
         <Spin size="large" />
@@ -149,9 +115,9 @@ const EditReflection = ({ params }: { params: { id: string } }) => {
   }
 
   return (
-    <div className="w-full h-full flex flex-col bg-white overflow-hidden">
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-background">
       {/* 顶部工具栏 */}
-      <div className="flex-shrink-0 bg-white px-6 py-4 border-b border-gray-200 flex justify-between items-center shadow-sm">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-6">
         <div className="flex items-center gap-4 min-w-0">
           <h1 className="text-xl font-semibold text-gray-900 truncate">
             项目反思笔记
@@ -165,7 +131,11 @@ const EditReflection = ({ params }: { params: { id: string } }) => {
         </div>
         <div className="flex items-center gap-3 flex-shrink-0">
           <Button
-            onClick={() => router.push("/project-requirements")}
+            onClick={() => {
+              if (content !== initialContentState) setConfirmDiscard(true);
+              else router.push(returnPath);
+            }}
+            disabled={loading}
             size="middle"
             className="border-gray-300 hover:border-gray-400"
           >
@@ -175,8 +145,8 @@ const EditReflection = ({ params }: { params: { id: string } }) => {
             type="primary"
             onClick={handleSave}
             loading={loading}
+            disabled={content === initialContentState}
             size="middle"
-            className="bg-purple-600 hover:bg-purple-700 border-purple-600 hover:border-purple-700"
           >
             {loading ? "保存中..." : "保存"}
           </Button>
@@ -185,23 +155,16 @@ const EditReflection = ({ params }: { params: { id: string } }) => {
 
       {/* 编辑器区域 */}
       <div className="flex-1 min-h-0 relative">
-        {loading && !content ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-white">
-            <div className="text-center">
-              <Spin size="large" />
-              <div className="mt-2 text-gray-600">正在加载内容...</div>
-            </div>
-          </div>
-        ) : (
           <MarkdownEditor
             initialContent={initialContentState}
-            onChange={(value) => setContent(value)}
+            onChange={setContent}
             showToc={true}
             documentTheme="notion"
             className="w-full h-full"
           />
-        )}
       </div>
+      {saveError && <Alert className="m-4" type="error" showIcon message={saveError} />}
+      <Modal title="放弃未保存的正文？" open={confirmDiscard} onCancel={() => setConfirmDiscard(false)} onOk={() => router.push(returnPath)} okText="放弃修改" okButtonProps={{ danger: true }} cancelText="继续编辑" />
     </div>
   );
 };

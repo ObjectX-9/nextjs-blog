@@ -1,10 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { IDemo, IDemoCategory } from "@/app/model/demo";
+import AdminCardCover from "@/app/admin/components/AdminCardCover";
+import { useEffect, useMemo, useState } from "react";
+import { DEMO_ADMIN_PAGE_SIZE as pageSize, type DemoAdminItem, type DemoAdminPage, type IDemo } from "@/app/model/demo";
 import Image from "next/image";
 import {
+  App as AntApp,
+  Alert,
   Button,
+  Empty,
   Input,
   Select,
   Tabs,
@@ -13,7 +17,7 @@ import {
   Tag,
   Space,
   Modal,
-  message,
+  Pagination,
   Form,
   Spin,
 } from "antd";
@@ -28,20 +32,19 @@ interface EditingDemo {
   categoryId: string;
   newCategoryId: string;
   demoId: string;
-  demo: Partial<IDemo>;
-}
-
-interface ActionModalDemo {
-  categoryId: string;
-  demoId: string;
-  demo: IDemo;
-  categoryName: string;
+  demo: Partial<DemoAdminItem>;
 }
 
 export default function DemosManagementPage() {
-  const [categories, setCategories] = useState<IDemoCategory[]>([]);
+  const { modal: adminModal, message } = AntApp.useApp();
+  const [categories, setCategories] = useState<DemoAdminPage["categories"]>([]);
+  const [demos, setDemos] = useState<DemoAdminItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [filterCategoryId, setFilterCategoryId] = useState("");
+  const [listRevision, setListRevision] = useState(0);
   const [activeTab, setActiveTab] = useState("demos");
-  const [newCategory, setNewCategory] = useState<Partial<IDemoCategory>>({
+  const [newCategory, setNewCategory] = useState({
     name: "",
     description: "",
   });
@@ -54,7 +57,9 @@ export default function DemosManagementPage() {
     completed: false,
   });
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
-  const [showAddDemo, setShowAddDemo] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [addError, setAddError] = useState("");
   const [isUpdating, setIsUpdating] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [editingDemo, setEditingDemo] = useState<EditingDemo | null>(null);
@@ -62,24 +67,68 @@ export default function DemosManagementPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
 
-  useEffect(() => {
-    fetchCategories();
-  }, []);
+  const refreshList = () => setListRevision(revision => revision + 1);
 
-  const fetchCategories = async () => {
-    try {
-      const response = await fetch("/api/demos/categories");
-      const data = await response.json();
-      if (data?.categories) {
-        setCategories(data.categories);
-        if (data.categories.length > 0) {
-          setSelectedCategoryId(data.categories[0]._id.toString());
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({ view: "admin", page: String(page) });
+    if (filterCategoryId) params.set("categoryId", filterCategoryId);
+
+    setLoadError(false);
+    setLoading(true);
+    fetch(`/api/demos?${params}`, { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error("加载 Demo 失败");
+        return await response.json() as DemoAdminPage;
+      })
+      .then(({ categories, demos, total }) => {
+        if (controller.signal.aborted) return;
+        setCategories(categories);
+        setSelectedCategoryId(current => categories.some(category => category._id === current)
+          ? current
+          : categories[0]?._id ?? "");
+        if (filterCategoryId && !categories.some(category => category._id === filterCategoryId)) {
+          setFilterCategoryId("");
+          setPage(1);
+          return;
         }
-      }
-    } catch (error) {
-      console.error("Failed to fetch categories:", error);
+        const lastPage = Math.max(1, Math.ceil(total / pageSize));
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setDemos(demos);
+        setTotal(total);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadError(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [filterCategoryId, listRevision, page]);
+
+  useEffect(() => {
+    if (!selectedFile) {
+      setPreviewUrl("");
+      return;
     }
-  };
+    const url = URL.createObjectURL(selectedFile);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [selectedFile]);
+
+  const demosByCategory = useMemo(() => {
+    const groups = new Map<string, DemoAdminItem[]>();
+    for (const demo of demos) {
+      const group = groups.get(demo.categoryId);
+      if (group) group.push(demo);
+      else groups.set(demo.categoryId, [demo]);
+    }
+    return groups;
+  }, [demos]);
 
   const uploadFile = async (file: File) => {
     setIsUploading(true);
@@ -162,11 +211,6 @@ export default function DemosManagementPage() {
     }
 
     setSelectedFile(file);
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setPreviewUrl(reader.result as string);
-    };
-    reader.readAsDataURL(file);
 
     try {
       // 如果文件大于2MB，进行压缩
@@ -196,7 +240,7 @@ export default function DemosManagementPage() {
           throw new Error("Failed to create category");
         }
 
-        await fetchCategories();
+        refreshList();
         setNewCategory({ name: "", description: "" });
       } catch (error) {
         console.error("Error creating category:", error);
@@ -208,7 +252,7 @@ export default function DemosManagementPage() {
   };
 
   const handleDeleteCategory = async (categoryId: string) => {
-    Modal.confirm({
+    adminModal.confirm({
       title: '确认删除',
       content: '确定要删除这个分类及其所有demo吗？此操作不可恢复。',
       okText: '确认删除',
@@ -225,7 +269,7 @@ export default function DemosManagementPage() {
             throw new Error("Failed to delete category");
           }
 
-          await fetchCategories();
+          refreshList();
           message.success('分类删除成功');
         } catch (error) {
           console.error("Error deleting category:", error);
@@ -238,7 +282,8 @@ export default function DemosManagementPage() {
   };
 
   const handleAddDemo = async () => {
-    if (newDemo.name?.trim() && selectedCategoryId) {
+    if (!isUpdating && !isUploading && newDemo.name?.trim() && selectedCategoryId) {
+      setAddError("");
       setIsUpdating(true);
       try {
         const response = await fetch("/api/demos", {
@@ -254,7 +299,9 @@ export default function DemosManagementPage() {
           throw new Error("Failed to create demo");
         }
 
-        await fetchCategories();
+        if (filterCategoryId && filterCategoryId !== selectedCategoryId) setFilterCategoryId(selectedCategoryId);
+        setPage(1);
+        refreshList();
         setNewDemo({
           name: "",
           description: "",
@@ -263,13 +310,11 @@ export default function DemosManagementPage() {
           tags: [],
           completed: false,
         });
-        setShowAddDemo(false);
         setActiveTab("demos");
-        setPreviewUrl("");
         setSelectedFile(null);
       } catch (error) {
         console.error("Error creating demo:", error);
-        alert("Failed to create demo. Please try again.");
+        setAddError("添加 Demo 失败，请重试。");
       } finally {
         setIsUpdating(false);
       }
@@ -277,7 +322,7 @@ export default function DemosManagementPage() {
   };
 
   const handleDeleteDemo = async (demoId: string) => {
-    Modal.confirm({
+    adminModal.confirm({
       title: '确认删除',
       content: '确定要删除这个demo吗？此操作不可恢复。',
       okText: '确认删除',
@@ -294,7 +339,7 @@ export default function DemosManagementPage() {
             throw new Error("Failed to delete demo");
           }
 
-          await fetchCategories();
+          refreshList();
           message.success('Demo删除成功');
         } catch (error) {
           console.error("Error deleting demo:", error);
@@ -306,10 +351,8 @@ export default function DemosManagementPage() {
     });
   };
 
-  const handleUpdateDemo = async (
-    demoId: string,
-    updatedDemo: Partial<IDemo>
-  ) => {
+  const handleUpdateDemo = async ({ categoryId, newCategoryId, demoId, demo }: EditingDemo) => {
+    const updatedDemo = { ...demo, categoryId: newCategoryId !== categoryId ? newCategoryId : undefined };
     setIsUpdating(true);
     try {
       const response = await fetch(`/api/demos`, {
@@ -322,7 +365,7 @@ export default function DemosManagementPage() {
         throw new Error("Failed to update demo");
       }
 
-      await fetchCategories();
+      refreshList();
       setEditingDemo(null);
     } catch (error) {
       console.error("Error updating demo:", error);
@@ -350,17 +393,13 @@ export default function DemosManagementPage() {
   };
 
   return (
-    <div className="container mx-auto p-4">
-      <h1 className="text-2xl font-bold mb-4">Demo 管理</h1>
+    <div className="min-w-0">
+      <div className="admin-page-heading"><h1>Demo 管理</h1></div>
+      {loadError && <Alert type="error" showIcon message="无法加载 Demo" action={<Button onClick={refreshList}>重试</Button>} />}
 
       <Tabs
         activeKey={activeTab}
-        onChange={(key) => {
-          setActiveTab(key);
-          if (key === "add") {
-            setShowAddDemo(true);
-          }
-        }}
+        onChange={setActiveTab}
         items={[
           {
             key: "demos",
@@ -424,7 +463,7 @@ export default function DemosManagementPage() {
               >
                 <div className="flex items-center gap-3">
                   <h3 className="text-lg font-semibold">{category.name}</h3>
-                  <Tag color="blue">{category.demos?.length || 0} 个demo</Tag>
+                  <Tag color="blue">{category.count} 个 Demo</Tag>
                 </div>
                 <p className="text-gray-600 mt-1">{category.description}</p>
               </Card>
@@ -436,7 +475,11 @@ export default function DemosManagementPage() {
       {/* Add Demo Form */}
       {activeTab === "add" && (
         <Card className="mt-4">
-          <h2 className="text-xl font-bold mb-4">添加新Demo</h2>
+          <h2 className="mb-4 text-lg font-semibold">添加 Demo</h2>
+          {addError && <Alert type="error" className="mb-4" showIcon message={addError} />}
+          {!loading && !loadError && !categories.length && (
+            <Alert className="mb-4" type="info" message="添加 Demo 前需要一个分类" action={<Button onClick={() => setActiveTab("categories")}>管理分类</Button>} />
+          )}
           <Form layout="vertical">
             <Form.Item label="选择分类">
               <Select
@@ -557,7 +600,7 @@ export default function DemosManagementPage() {
               <Button
                 type="primary"
                 onClick={handleAddDemo}
-                disabled={isUpdating}
+                disabled={isUpdating || isUploading || !newDemo.name?.trim() || !selectedCategoryId}
                 loading={isUpdating}
               >
                 添加Demo
@@ -569,19 +612,39 @@ export default function DemosManagementPage() {
 
       {/* Demo List */}
       {activeTab === "demos" && (
-        <div className="space-y-4 mt-4">
-          {categories.map((category) => (
+        <div className="mt-4 space-y-4">
+          {loading && <div className="p-6 text-center"><Spin /></div>}
+          {!loading && !loadError && !categories.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无 Demo 分类" />}
+          {!!categories.length && (
+            <div className="admin-toolbar">
+              <Select
+                aria-label="筛选 Demo 分类"
+                value={filterCategoryId}
+                onChange={(value) => { setFilterCategoryId(value); setPage(1); }}
+                options={[
+                  { value: "", label: "全部分类" },
+                  ...categories.map(category => ({ value: category._id, label: category.name })),
+                ]}
+                style={{ width: 180 }}
+              />
+            </div>
+          )}
+          {!loading && !loadError && !!categories.length && !total && (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前分类暂无 Demo" />
+          )}
+          {!loading && categories.filter(category => demosByCategory.has(category._id)).map((category) => (
             <Card
-              key={category._id?.toString()}
+              key={category._id}
               title={category.name}
               className="mb-4"
             >
               <div className="space-y-4">
-                {category.demos?.map((demo) => (
+                {demosByCategory.get(category._id)?.map((demo) => (
                   <Card
                     key={demo._id?.toString()}
                     size="small"
-                    className="w-full"
+                    className="w-full overflow-hidden"
+                    cover={demo.gifUrl ? <AdminCardCover src={demo.gifUrl} variant="wide" fit="contain" /> : undefined}
                     extra={
                       <Space>
                         <Button
@@ -609,17 +672,7 @@ export default function DemosManagementPage() {
                       </Space>
                     }
                   >
-                    <div className="flex gap-4">
-                      {demo.gifUrl && (
-                        <div className="relative w-32 h-24 flex-shrink-0">
-                          <Image
-                            src={demo.gifUrl}
-                            alt={demo.name}
-                            fill
-                            className="object-cover rounded"
-                          />
-                        </div>
-                      )}
+                    <div className="flex flex-col gap-3 sm:flex-row">
                       <div className="flex-1">
                         <h3 className="text-lg font-semibold">{demo.name}</h3>
                         <p className="text-gray-600 mt-1">{demo.description}</p>
@@ -633,7 +686,7 @@ export default function DemosManagementPage() {
                             href={demo.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-blue-500 hover:text-blue-700 mt-2 inline-block"
+                            className="admin-text-link mt-2 inline-block"
                           >
                             查看Demo
                           </a>
@@ -645,6 +698,9 @@ export default function DemosManagementPage() {
               </div>
             </Card>
           ))}
+          {total > pageSize && (
+            <Pagination current={page} total={total} pageSize={pageSize} onChange={setPage} showSizeChanger={false} />
+          )}
         </div>
       )}
 
@@ -654,10 +710,10 @@ export default function DemosManagementPage() {
         open={!!editingDemo}
         onOk={() => {
           if (editingDemo) {
-            handleUpdateDemo(editingDemo.demoId, editingDemo.demo);
+            handleUpdateDemo(editingDemo);
           }
         }}
-        onCancel={() => setEditingDemo(null)}
+        onCancel={() => { if (!isUpdating) setEditingDemo(null); }}
         confirmLoading={isUpdating}
         okText="保存"
         cancelText="取消"

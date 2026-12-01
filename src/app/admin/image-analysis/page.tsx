@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
-import { Button, Upload, Card, Alert, Spin, Space, Typography, Row, Col, Statistic, Progress } from 'antd';
+import { useEffect, useRef, useState } from "react";
+import { App as AntApp, Button, Upload, Card, Alert, Spin, Space, Typography, Row, Col, Statistic, Progress } from 'antd';
 import { UploadOutlined, BgColorsOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import type { UploadProps } from 'antd';
 import Image from 'next/image';
-import { message } from 'antd';
 import dynamic from 'next/dynamic';
+import type { ImageAnalysisResult } from "@/app/model/photo";
+import { calculateToneMatches } from "@/utils/image-tone";
 
-const Bar = dynamic(() => import('@/components/photo-analysis-charts').then(module => module.Bar), { ssr: false });
-const Radar = dynamic(() => import('@/components/photo-analysis-charts').then(module => module.Radar), { ssr: false });
+const HistogramChart = dynamic(() => import('./ImageCharts').then(module => module.HistogramChart), { ssr: false });
+const RGBHistogramChart = dynamic(() => import('./ImageCharts').then(module => module.RGBHistogramChart), { ssr: false });
+const ToneMatchRadarChart = dynamic(() => import('./ImageCharts').then(module => module.ToneMatchRadarChart), { ssr: false });
+const TenZoneChart = dynamic(() => import('./ImageCharts').then(module => module.TenZoneChart), { ssr: false });
+const PercentageChart = dynamic(() => import('../components/PercentageChart').then(module => module.PercentageChart), { ssr: false });
 
 const { Title, Text } = Typography;
 
@@ -371,421 +375,20 @@ const ToneTypeExplanation = ({ toneType }: { toneType: string }) => {
     );
 };
 
-
-
-
-
-// 直方图组件
-const HistogramChart = ({ histogram, title }: { histogram: number[], title: string }) => {
-    const labels = Array.from({ length: 256 }, (_, i) => i.toString());
-
-    const data = {
-        labels,
-        datasets: [
-            {
-                label: '像素数量',
-                data: histogram,
-                backgroundColor: 'rgba(24, 144, 255, 0.6)',
-                borderColor: 'rgba(24, 144, 255, 1)',
-                borderWidth: 1,
-                barThickness: 1,
-                maxBarThickness: 1,
-            },
-        ],
-    };
-
-    const options = {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                display: false,
-            },
-            title: {
-                display: true,
-                text: title,
-                font: {
-                    size: 14,
-                    weight: 'bold' as const,
-                },
-            },
-            tooltip: {
-                callbacks: {
-                    title: (context: any) => `亮度值: ${context[0].label}`,
-                    label: (context: any) => `像素数量: ${context.parsed.y}`,
-                },
-            },
-        },
-        scales: {
-            x: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '亮度值 (0-255)',
-                },
-                ticks: {
-                    callback: function (value: any, index: number) {
-                        // 只显示关键刻度值
-                        if (index % 32 === 0 || value === 255) {
-                            return value;
-                        }
-                        return '';
-                    },
-                    maxTicksLimit: 9,
-                },
-            },
-            y: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '像素数量',
-                },
-                beginAtZero: true,
-            },
-        },
-        interaction: {
-            intersect: false,
-            mode: 'index' as const,
-        },
-    };
-
-    return (
-        <div className="h-64">
-            <Bar data={data} options={options} />
-        </div>
-    );
-};
-
-// RGB通道直方图组件
-const RGBHistogramChart = ({ rgbHistograms }: { rgbHistograms: { red: number[], green: number[], blue: number[] } }) => {
-    const labels = Array.from({ length: 256 }, (_, i) => i.toString());
-
-    const data = {
-        labels,
-        datasets: [
-            {
-                label: '红色通道',
-                data: rgbHistograms.red,
-                backgroundColor: 'rgba(255, 99, 132, 0.4)',
-                borderColor: 'rgba(255, 99, 132, 1)',
-                borderWidth: 1,
-                barThickness: 1,
-                maxBarThickness: 1,
-            },
-            {
-                label: '绿色通道',
-                data: rgbHistograms.green,
-                backgroundColor: 'rgba(75, 192, 192, 0.4)',
-                borderColor: 'rgba(75, 192, 192, 1)',
-                borderWidth: 1,
-                barThickness: 1,
-                maxBarThickness: 1,
-            },
-            {
-                label: '蓝色通道',
-                data: rgbHistograms.blue,
-                backgroundColor: 'rgba(54, 162, 235, 0.4)',
-                borderColor: 'rgba(54, 162, 235, 1)',
-                borderWidth: 1,
-                barThickness: 1,
-                maxBarThickness: 1,
-            },
-        ],
-    };
-
-    const options = {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                display: true,
-                position: 'top' as const,
-                labels: {
-                    usePointStyle: true,
-                    padding: 15,
-                },
-            },
-            title: {
-                display: true,
-                text: 'RGB三通道色彩分布',
-                font: {
-                    size: 14,
-                    weight: 'bold' as const,
-                },
-            },
-            tooltip: {
-                callbacks: {
-                    title: (context: any) => `色彩值: ${context[0].label}`,
-                    label: (context: any) => `${context.dataset.label}: ${context.parsed.y}`,
-                },
-            },
-        },
-        scales: {
-            x: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '色彩值 (0-255)',
-                },
-                ticks: {
-                    callback: function (value: any, index: number) {
-                        // 只显示关键刻度值
-                        if (index % 32 === 0 || value === 255) {
-                            return value;
-                        }
-                        return '';
-                    },
-                    maxTicksLimit: 9,
-                },
-            },
-            y: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '像素数量',
-                },
-                beginAtZero: true,
-            },
-        },
-        interaction: {
-            intersect: false,
-            mode: 'index' as const,
-        },
-    };
-
-    return (
-        <div className="h-64">
-            <Bar data={data} options={options} />
-        </div>
-    );
-};
-
-// 影调匹配度雷达图组件
-const ToneMatchRadarChart = ({ analysisResult }: { analysisResult: ImageAnalysisResult }) => {
-    const { toneAnalysis, brightness } = analysisResult;
-
-    // 计算各种影调的匹配度
-    const calculateToneMatches = () => {
-        const { zones } = toneAnalysis;
-        const { average } = brightness;
-        const tonalRange = brightness.max - brightness.min;
-        const simpleContrast = tonalRange / 255; // 简化的对比度计算
-
-        return {
-            高长调: Math.min(100, zones.high * 1.2 + (tonalRange > 200 ? 30 : 0) + (simpleContrast > 0.7 ? 20 : 0)),
-            高中调: Math.min(100, zones.high * 1.1 + (zones.mid > 20 ? 20 : 0) + (average > 180 ? 20 : 0)),
-            高短调: Math.min(100, zones.high * 1.3 + (tonalRange < 100 ? 30 : 0) + (simpleContrast < 0.3 ? 20 : 0)),
-            中长调: Math.min(100, zones.mid * 1.2 + (tonalRange > 200 ? 30 : 0) + (Math.abs(average - 128) < 30 ? 20 : 0)),
-            中中调: Math.min(100, zones.mid * 1.3 + (simpleContrast < 0.5 ? 20 : 0) + (Math.abs(average - 128) < 20 ? 30 : 0)),
-            中短调: Math.min(100, zones.mid * 1.1 + (tonalRange < 100 ? 30 : 0) + (simpleContrast < 0.3 ? 25 : 0)),
-            低长调: Math.min(100, zones.low * 1.2 + (tonalRange > 200 ? 30 : 0) + (simpleContrast > 0.7 ? 20 : 0)),
-            低中调: Math.min(100, zones.low * 1.1 + (zones.mid > 20 ? 20 : 0) + (average < 100 ? 20 : 0)),
-            低短调: Math.min(100, zones.low * 1.3 + (tonalRange < 100 ? 30 : 0) + (simpleContrast < 0.3 ? 20 : 0)),
-            全长调: Math.min(100, (zones.low > 25 && zones.high > 25 && zones.mid < 30 ? 80 : 0) + (simpleContrast > 0.8 ? 20 : 0))
-        };
-    };
-
-    const matches = calculateToneMatches();
-
-    const data = {
-        labels: Object.keys(matches),
-        datasets: [
-            {
-                label: '匹配度 (%)',
-                data: Object.values(matches),
-                backgroundColor: 'rgba(24, 144, 255, 0.2)',
-                borderColor: 'rgba(24, 144, 255, 1)',
-                borderWidth: 2,
-                fill: true,
-                pointBackgroundColor: 'rgba(24, 144, 255, 1)',
-                pointBorderColor: '#fff',
-                pointHoverBackgroundColor: '#fff',
-                pointHoverBorderColor: 'rgba(24, 144, 255, 1)',
-            },
-        ],
-    };
-
-    const options = {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                display: false,
-            },
-            title: {
-                display: true,
-                text: '十大影调匹配度分析',
-                font: {
-                    size: 14,
-                    weight: 'bold' as const,
-                },
-            },
-            tooltip: {
-                callbacks: {
-                    label: (context: any) => {
-                        const match = context.parsed.y.toFixed(1);
-                        return `${context.label}: ${match}%`;
-                    },
-                },
-            },
-        },
-        scales: {
-            r: {
-                angleLines: {
-                    display: true,
-                },
-                suggestedMin: 0,
-                suggestedMax: 100,
-                ticks: {
-                    stepSize: 20,
-                    callback: function (value: any) {
-                        return value + '%';
-                    },
-                },
-                pointLabels: {
-                    font: {
-                        size: 12,
-                    },
-                    callback: function (label: string) {
-                        // 为当前识别的影调类型添加标记
-                        return label === toneAnalysis.type ? `★ ${label}` : label;
-                    },
-                },
-            },
-        },
-    };
-
-    return (
-        <div className="h-80">
-            <Radar data={data} options={options} />
-        </div>
-    );
-};
-
-// 摄影十区域可视化组件
-const TenZoneChart = ({ histogram }: { histogram: number[] }) => {
-    // 将256个亮度值分成10个区域
-    const zones = [];
-    for (let i = 0; i < 10; i++) {
-        const start = Math.floor(i * 25.5);
-        const end = Math.floor((i + 1) * 25.5);
-        const count = histogram.slice(start, end).reduce((sum, val) => sum + val, 0);
-        zones.push(count);
-    }
-
-    const totalPixels = zones.reduce((sum, val) => sum + val, 0);
-    const zonePercentages = zones.map(count => (count / totalPixels * 100));
-
-    const data = {
-        labels: ['区域1', '区域2', '区域3', '区域4', '区域5', '区域6', '区域7', '区域8', '区域9', '区域10'],
-        datasets: [
-            {
-                label: '像素分布 (%)',
-                data: zonePercentages,
-                backgroundColor: [
-                    '#000000', '#1a1a1a', '#333333', // 低调区 (1-3)
-                    '#4d4d4d', '#666666', '#808080', '#999999', // 中调区 (4-7)
-                    '#b3b3b3', '#cccccc', '#e6e6e6', // 高调区 (8-10)
-                ],
-                borderColor: '#ffffff',
-                borderWidth: 1,
-            },
-        ],
-    };
-
-    const options = {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: {
-                display: false,
-            },
-            title: {
-                display: true,
-                text: '摄影十区域分布',
-                font: {
-                    size: 14,
-                    weight: 'bold' as const,
-                },
-            },
-            tooltip: {
-                callbacks: {
-                    title: (context: any) => context[0].label,
-                    label: (context: any) => `分布: ${context.parsed.y.toFixed(1)}%`,
-                    afterLabel: (context: any) => {
-                        const zoneIndex = context.dataIndex;
-                        if (zoneIndex < 3) return '(低调区)';
-                        if (zoneIndex < 7) return '(中调区)';
-                        return '(高调区)';
-                    },
-                },
-            },
-        },
-        scales: {
-            x: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '摄影区域',
-                },
-            },
-            y: {
-                display: true,
-                title: {
-                    display: true,
-                    text: '像素分布 (%)',
-                },
-                beginAtZero: true,
-                max: Math.max(...zonePercentages) * 1.1,
-            },
-        },
-    };
-
-    return (
-        <div className="h-64">
-            <Bar data={data} options={options} />
-        </div>
-    );
-};
-
-interface ImageAnalysisResult {
-    dimensions: {
-        width: number;
-        height: number;
-    };
-    brightness: {
-        average: number;
-        min: number;
-        max: number;
-        histogram: number[];
-        rgbHistograms: {
-            red: number[];
-            green: number[];
-            blue: number[];
-        };
-    };
-    toneAnalysis: {
-        type: string;
-        confidence: number;
-        shadowRatio: number;
-        midtoneRatio: number;
-        highlightRatio: number;
-        factors: string[];
-        notation: string;
-        zones: {
-            low: number;
-            mid: number;
-            high: number;
-        };
-    };
-}
-
 export default function ImageAnalysisTestPage() {
+    const { message } = AntApp.useApp();
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [previewUrl, setPreviewUrl] = useState<string>("");
     const [analyzing, setAnalyzing] = useState(false);
     const [analysisResult, setAnalysisResult] = useState<ImageAnalysisResult | null>(null);
     const [error, setError] = useState<string>("");
+
+    const activeRequest = useRef<AbortController | null>(null);
+
+    useEffect(() => () => activeRequest.current?.abort(), []);
+    useEffect(() => {
+        if (previewUrl) return () => URL.revokeObjectURL(previewUrl);
+    }, [previewUrl]);
 
     const handleFileSelect = async (file: File) => {
         if (!file.type.startsWith("image/")) {
@@ -793,6 +396,9 @@ export default function ImageAnalysisTestPage() {
             return;
         }
 
+        activeRequest.current?.abort();
+        activeRequest.current = null;
+        setAnalyzing(false);
         setSelectedFile(file);
         setError("");
         setAnalysisResult(null);
@@ -808,6 +414,9 @@ export default function ImageAnalysisTestPage() {
             return;
         }
 
+        if (activeRequest.current) return;
+        const controller = new AbortController();
+        activeRequest.current = controller;
         setAnalyzing(true);
         setError("");
 
@@ -817,33 +426,39 @@ export default function ImageAnalysisTestPage() {
 
             const response = await fetch('/api/image-analysis', {
                 method: 'POST',
+                signal: controller.signal,
                 body: formData
             });
 
             const result = await response.json();
 
-            if (result.success) {
+            if (controller.signal.aborted) return;
+            if (response.ok && result.success) {
                 setAnalysisResult(result.data.analysis);
                 message.success(`图像分析完成！检测到影调类型：${result.data.analysis.toneAnalysis.type}`);
             } else {
-                setError(result.error || '图像分析失败');
+                setError(result.error || result.message || '图像分析失败');
             }
-        } catch (error: any) {
+        } catch (error) {
+            if (controller.signal.aborted) return;
             console.error('图像分析错误:', error);
             setError('图像分析过程中发生错误，请重试');
         } finally {
-            setAnalyzing(false);
+            if (activeRequest.current === controller) {
+                activeRequest.current = null;
+                setAnalyzing(false);
+            }
         }
     };
 
     const clearAll = () => {
+        activeRequest.current?.abort();
+        activeRequest.current = null;
+        setAnalyzing(false);
         setSelectedFile(null);
         setPreviewUrl("");
         setAnalysisResult(null);
         setError("");
-        if (previewUrl) {
-            URL.revokeObjectURL(previewUrl);
-        }
     };
 
     const uploadProps: UploadProps = {
@@ -856,7 +471,7 @@ export default function ImageAnalysisTestPage() {
     };
 
     return (
-        <div className="p-6">
+        <div className="min-w-0">
             <div className="mb-6">
                 <Title level={2}>
                     <BgColorsOutlined className="mr-2" />
@@ -867,7 +482,7 @@ export default function ImageAnalysisTestPage() {
                 </Text>
             </div>
 
-            <Row gutter={24}>
+            <Row gutter={[24, 16]}>
                 {/* 左侧：上传和预览 */}
                 <Col xs={24} lg={12}>
                     <Card title="图片上传" className="h-fit">
@@ -917,7 +532,7 @@ export default function ImageAnalysisTestPage() {
                                     </Button>
 
                                     <Button onClick={clearAll} size="large">
-                                        清除
+                                        {analyzing ? "取消分析" : "清除"}
                                     </Button>
                                 </Space>
                             )}
@@ -984,7 +599,7 @@ export default function ImageAnalysisTestPage() {
                                 <Statistic
                                     title="影调类型"
                                     value={analysisResult.toneAnalysis.type}
-                                    valueStyle={{ color: '#1890ff', fontSize: '20px' }}
+                                    valueStyle={{ fontSize: 20 }}
                                 />
                                 <Progress
                                     percent={Math.round(analysisResult.toneAnalysis.confidence * 100)}
@@ -1012,7 +627,7 @@ export default function ImageAnalysisTestPage() {
                                 <Statistic
                                     title="影调记号"
                                     value={analysisResult.toneAnalysis.notation}
-                                    valueStyle={{ color: '#52c41a', fontSize: '18px' }}
+                                    valueStyle={{ fontSize: 18 }}
                                 />
                                 <div className="text-xs text-gray-500 mt-1">
                                     亮度范围: {analysisResult.brightness.max - analysisResult.brightness.min}
@@ -1025,46 +640,15 @@ export default function ImageAnalysisTestPage() {
                         <Col xs={24} md={12}>
                             <Card size="small" title="摄影十区域分布">
                                 <div className="space-y-3">
-                                    <div>
-                                        <div className="flex justify-between mb-1">
-                                            <span>低调区域 (1-3区):</span>
-                                            <span>{analysisResult.toneAnalysis.zones.low}%</span>
-                                        </div>
-                                        <Progress
-                                            percent={analysisResult.toneAnalysis.zones.low}
-                                            size="small"
-                                            strokeColor="#2c2c2c"
-                                        />
-                                    </div>
-
-                                    <div>
-                                        <div className="flex justify-between mb-1">
-                                            <span>中调区域 (4-7区):</span>
-                                            <span>{analysisResult.toneAnalysis.zones.mid}%</span>
-                                        </div>
-                                        <Progress
-                                            percent={analysisResult.toneAnalysis.zones.mid}
-                                            size="small"
-                                            strokeColor="#808080"
-                                        />
-                                    </div>
-
-                                    <div>
-                                        <div className="flex justify-between mb-1">
-                                            <span>高调区域 (8-10区):</span>
-                                            <span>{analysisResult.toneAnalysis.zones.high}%</span>
-                                        </div>
-                                        <Progress
-                                            percent={analysisResult.toneAnalysis.zones.high}
-                                            size="small"
-                                            strokeColor="#e6e6e6"
-                                        />
-                                    </div>
-
+                                    <PercentageChart label="摄影十区域分布" rows={[
+                                        { label: '低调区 1–3', value: analysisResult.toneAnalysis.zones.low, color: '#27272a' },
+                                        { label: '中调区 4–7', value: analysisResult.toneAnalysis.zones.mid, color: '#71717a' },
+                                        { label: '高调区 8–10', value: analysisResult.toneAnalysis.zones.high, color: '#a1a1aa' },
+                                    ]} />
                                     <div className="mt-3 pt-3 border-t">
                                         <div className="flex justify-between">
                                             <span className="font-semibold">影调记号:</span>
-                                            <span className="font-mono text-blue-600">{analysisResult.toneAnalysis.notation}</span>
+                                            <span className="font-mono text-foreground">{analysisResult.toneAnalysis.notation}</span>
                                         </div>
                                     </div>
                                 </div>
@@ -1091,7 +675,6 @@ export default function ImageAnalysisTestPage() {
                             <Card title="亮度直方图" className="h-fit">
                                 <HistogramChart
                                     histogram={analysisResult.brightness.histogram}
-                                    title="图像亮度分布"
                                 />
                                 <div className="mt-2 text-xs text-gray-500 text-center">
                                     横轴：亮度值(0-255)，纵轴：该亮度的像素数量
@@ -1102,7 +685,8 @@ export default function ImageAnalysisTestPage() {
                         <Col xs={24} lg={12}>
                             <Card title="影调匹配度分析" className="h-fit">
                                 <ToneMatchRadarChart
-                                    analysisResult={analysisResult}
+                                    matches={calculateToneMatches(analysisResult)}
+                                    toneType={analysisResult.toneAnalysis.type}
                                 />
                                 <div className="mt-2 text-xs text-gray-500 text-center">
                                     雷达图显示当前图像与十大影调类型的匹配程度，★标记为最终识别结果

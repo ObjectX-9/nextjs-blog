@@ -7,14 +7,14 @@ class ExternalArticlesService {
    * 获取外部文章列表
    */
   async getExternalArticles(params: ExternalArticleQueryParams = {}, signal?: AbortSignal): Promise<PaginatedExternalArticles> {
-    return this.fetchList<PaginatedExternalArticles>(params, signal);
+    return this.fetchList<PaginatedExternalArticles>(params, signal, 'table');
   }
 
   async getExternalArticleItems(params: ExternalArticleQueryParams, signal: AbortSignal): Promise<{ items: IExternalArticle[] }> {
     return this.fetchList<{ items: IExternalArticle[] }>(params, signal, 'list');
   }
 
-  private async fetchList<T>(params: ExternalArticleQueryParams, signal?: AbortSignal, view?: 'list'): Promise<T> {
+  private async fetchList<T>(params: ExternalArticleQueryParams, signal?: AbortSignal, view?: 'list' | 'table'): Promise<T> {
     const searchParams = new URLSearchParams();
     
     if (params.page) searchParams.append('page', params.page.toString());

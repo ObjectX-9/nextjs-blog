@@ -1,5 +1,5 @@
 import { request } from "@/utils/request";
-import type { ArticleOverview } from "../model/article";
+import type { ArticleOverview, ArticleEditorMetadata, ArticleEditorSettings, ArticleCategoryOption } from "../model/article";
 import { Article, ArticleCountByCategory, ArticleStatus, ArticleTableItem, ArticleTitle, PaginatedArticleList, PaginatedArticles, ArticleCategory } from "../model/article";
 
 interface GetArticlesParams {
@@ -101,6 +101,20 @@ class ArticlesBusiness {
       id,
     }, { signal });
     return response.data;
+  }
+
+  async getEditorMetadata(id: string, signal: AbortSignal): Promise<ArticleEditorMetadata> {
+    const { data } = await request.get<ArticleEditorMetadata>('articles', { id, view: 'editor-metadata' }, { signal });
+    return data;
+  }
+
+  async updateEditorMetadata(id: string, settings: ArticleEditorSettings): Promise<void> {
+    await request.put(`articles?id=${id}&view=editor-metadata`, settings);
+  }
+
+  async getCategoryOptions(signal: AbortSignal): Promise<ArticleCategoryOption[]> {
+    const { data } = await request.get<ArticleCategoryOption[]>('articles/categories', { view: 'options' }, { signal });
+    return data;
   }
 
   /**

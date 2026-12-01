@@ -3,6 +3,7 @@ import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../
 import { travelRecordDb } from "@/utils/db-instances";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 import { verifyAdmin } from "@/utils/auth";
+import { travelAdminCount } from "../admin-record-counts";
 
 interface TravelRecordResponse {
     records: ITravelRecord[];
@@ -41,7 +42,7 @@ export const GET = withErrorHandler<[Request], TravelRecordResponse>(async (requ
         return successResponse({ records: await items });
     }
 
-    const [records, total] = await Promise.all([items, travelRecordDb.countDocuments(filter)]);
+    const [records, total] = await Promise.all([items, isAdmin ? travelAdminCount.read() : travelRecordDb.countDocuments(filter)]);
 
     const response: TravelRecordResponse = {
         records,
@@ -91,6 +92,7 @@ export const POST = withErrorHandler<[Request], { record?: ITravelRecord; insert
         }));
 
         const result = await travelRecordDb.insertMany(recordsToInsert);
+        travelAdminCount.invalidate();
 
         return successResponse({ insertedCount: result.length });
     } else {
@@ -116,6 +118,7 @@ export const POST = withErrorHandler<[Request], { record?: ITravelRecord; insert
         };
 
         const result = await travelRecordDb.insertOne(record);
+        travelAdminCount.invalidate();
 
         return successResponse({ record: result });
     }
@@ -142,15 +145,8 @@ export const PUT = withErrorHandler<[Request], { record: ITravelRecord }>(async 
         updatedAt: new Date().toISOString(),
     };
 
-    const updateResult = await travelRecordDb.updateOne({ _id: data._id }, { $set: updateData });
-
-    if (updateResult.matchedCount > 0) {
-        // 获取更新后的文档
-        const updatedRecord = await travelRecordDb.findById(data._id!);
-        if (updatedRecord) {
-            return successResponse({ record: updatedRecord });
-        }
-    }
+    const record = await travelRecordDb.updateByIdAndRead(data._id!, { $set: updateData });
+    if (record) return successResponse({ record });
 
     return errorResponse(ApiErrors.NOT_FOUND('旅行记录未找到'));
 });
@@ -161,16 +157,10 @@ export const DELETE = withErrorHandler<[Request], { record: ITravelRecord }>(asy
 
     RequestValidator.validateRequired({ id }, ['id']);
 
-    // 先获取要删除的文档
-    const recordToDelete = await travelRecordDb.findById(id!);
-    if (!recordToDelete) {
-        return errorResponse(ApiErrors.NOT_FOUND('旅行记录未找到'));
-    }
-
-    const result = await travelRecordDb.deleteOne({ _id: id });
-
-    if (result.deletedCount > 0) {
-        return successResponse({ record: recordToDelete });
+    const record = await travelRecordDb.deleteByIdAndRead(id!);
+    if (record) {
+      travelAdminCount.invalidate();
+      return successResponse({ record });
     }
 
     return errorResponse(ApiErrors.NOT_FOUND('旅行记录未找到'));

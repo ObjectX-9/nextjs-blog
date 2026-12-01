@@ -3,6 +3,7 @@ import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../
 import { timelineDb } from "@/utils/db-instances";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 import { verifyAdmin } from "@/utils/auth";
+import { timelineAdminCount } from "../admin-record-counts";
 
 interface TimelineResponse {
   events: ITimelineEvent[];
@@ -39,7 +40,7 @@ export const GET = withErrorHandler<[Request], TimelineResponse>(async (request:
       return successResponse({ events: await items });
   }
 
-  const [events, total] = await Promise.all([items, timelineDb.countDocuments(filter)]);
+  const [events, total] = await Promise.all([items, isAdmin ? timelineAdminCount.read() : timelineDb.countDocuments(filter)]);
 
   const response: TimelineResponse = {
     events,
@@ -87,6 +88,7 @@ export const POST = withErrorHandler<[Request], { event?: ITimelineEvent; insert
     }));
 
     const result = await timelineDb.insertMany(eventsToInsert);
+    timelineAdminCount.invalidate();
 
     return successResponse({ insertedCount: result.length });
   } else {
@@ -110,6 +112,7 @@ export const POST = withErrorHandler<[Request], { event?: ITimelineEvent; insert
     };
 
     const result = await timelineDb.insertOne(event);
+    timelineAdminCount.invalidate();
 
     return successResponse({ event: result });
   }
@@ -134,15 +137,8 @@ export const PUT = withErrorHandler<[Request], { event: ITimelineEvent }>(async 
     updatedAt: new Date().toISOString(),
   };
 
-  const updateResult = await timelineDb.updateOne({ _id: data._id }, { $set: updateData });
-
-  if (updateResult.matchedCount > 0) {
-    // 获取更新后的文档
-    const updatedEvent = await timelineDb.findById(data._id!);
-    if (updatedEvent) {
-      return successResponse({ event: updatedEvent });
-    }
-  }
+  const event = await timelineDb.updateByIdAndRead(data._id!, { $set: updateData });
+  if (event) return successResponse({ event });
 
   return errorResponse(ApiErrors.NOT_FOUND('时间线事件未找到'));
 });
@@ -153,16 +149,10 @@ export const DELETE = withErrorHandler<[Request], { event: ITimelineEvent }>(asy
 
   RequestValidator.validateRequired({ id }, ['id']);
 
-  // 先获取要删除的文档
-  const eventToDelete = await timelineDb.findById(id!);
-  if (!eventToDelete) {
-    return errorResponse(ApiErrors.NOT_FOUND('时间线事件未找到'));
-  }
-
-  const result = await timelineDb.deleteOne({ _id: id });
-
-  if (result.deletedCount > 0) {
-    return successResponse({ event: eventToDelete });
+  const event = await timelineDb.deleteByIdAndRead(id!);
+  if (event) {
+    timelineAdminCount.invalidate();
+    return successResponse({ event });
   }
 
   return errorResponse(ApiErrors.NOT_FOUND('时间线事件未找到'));

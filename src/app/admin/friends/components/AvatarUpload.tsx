@@ -1,4 +1,4 @@
-import { Button, Upload, message } from 'antd';
+import { App as AntApp, Button, Upload } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import Image from 'next/image';
 
@@ -17,6 +17,7 @@ export const AvatarUpload = ({
   onRemove,
   hasFile,
 }: AvatarUploadProps) => {
+  const { message } = AntApp.useApp();
   return (
     <>
       <Upload

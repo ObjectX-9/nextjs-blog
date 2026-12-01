@@ -8,7 +8,7 @@ import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api
 import { UpdateFilter } from "mongodb";
 import { verifyAdmin } from "@/utils/auth";
 import { createDbHelper, IdHelper } from "@/utils/db-helpers";
-import { invalidateExternalArticleCategoryCounts } from "./category-counts";
+import { getExternalArticleTotal, invalidateExternalArticleCategoryCounts } from "./category-counts";
 import { EXTERNAL_ARTICLE_CARD_PROJECTION } from "./list-options";
 
 const externalArticleDb = createDbHelper("externalArticles");
@@ -32,7 +32,7 @@ export const POST = withErrorHandler(async (request: Request) => {
   }
 
   // 检查URL是否已存在
-  const existingArticle = await externalArticleDb.findOne({ url: article.url });
+  const existingArticle = await externalArticleDb.findOne({ url: article.url }, { projection: { _id: 1 } });
   if (existingArticle) {
     throw ApiErrors.VALIDATION_ERROR('该URL已经被收录');
   }
@@ -144,24 +144,34 @@ export const GET = withErrorHandler<[Request], IExternalArticle | PaginatedExter
   // 按最新时间排序
   const sortOptions = { createdAt: -1, _id: -1 };
 
-  if (params.getString('view') === 'list') {
+  const view = params.getString('view');
+  if (view === 'list' || (view === 'table' && isAdmin && !categoryId && !search)) {
     const skip = (page - 1) * limit;
     if (!Number.isSafeInteger(skip) || page < 1 || limit < 1 || limit > 100) {
       throw ApiErrors.BAD_REQUEST('分页参数无效');
     }
-    const items = await externalArticleDb.find(query, {
+    const articles = externalArticleDb.find(query, {
       sort: sortOptions,
       skip,
       limit,
-      projection: params.getString('fields') === 'card' ? EXTERNAL_ARTICLE_CARD_PROJECTION : undefined,
+      projection: view === 'table' || params.getString('fields') === 'card' ? EXTERNAL_ARTICLE_CARD_PROJECTION : undefined,
     });
+    if (view === 'table') {
+      const [items, total] = await Promise.all([articles, getExternalArticleTotal()]);
+      return successResponse<PaginatedExternalArticles>({
+        items: items as IExternalArticle[],
+        pagination: { page, limit, total, totalPages: Math.ceil(total / limit), hasMore: skip + items.length < total },
+      }, '获取外部文章列表成功');
+    }
+    const items = await articles;
     return successResponse({ items: items as IExternalArticle[] }, '获取外部文章列表成功');
   }
 
   const paginatedData = await externalArticleDb.paginate(query, {
     page,
     limit,
-    sort: sortOptions
+    sort: sortOptions,
+    projection: view === 'table' ? EXTERNAL_ARTICLE_CARD_PROJECTION : undefined,
   });
 
   return successResponse<PaginatedExternalArticles>(paginatedData as PaginatedExternalArticles, '获取外部文章列表成功');
@@ -190,8 +200,8 @@ export const PUT = withErrorHandler(async (request: Request) => {
     // 检查URL是否已存在（排除当前文章）
     const existingArticle = await externalArticleDb.findOne({ 
       url: article.url, 
-      _id: { $ne: IdHelper.toObjectId(id) } 
-    });
+      _id: { $ne: IdHelper.toObjectId(id) }
+    }, { projection: { _id: 1 } });
     if (existingArticle) {
       throw ApiErrors.VALIDATION_ERROR('该URL已经被收录');
     }

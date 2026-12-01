@@ -25,6 +25,7 @@ import { TodoMiniItem } from "./TodoMiniItem";
 
 interface ProjectRequirementItemProps {
     requirement: IProjectRequirements;
+    embedded?: boolean;
     onStatusChange: (id: string, status: ProjectRequirementsStatus) => void;
     onDelete: (id: string) => void;
     onEdit: (requirement: IProjectRequirements) => void;
@@ -36,6 +37,7 @@ interface ProjectRequirementItemProps {
 
 export const ProjectRequirementItem = ({
     requirement,
+    embedded,
     onStatusChange,
     onDelete,
     onEdit,
@@ -233,7 +235,7 @@ export const ProjectRequirementItem = ({
                             编辑
                         </button>
                         <button
-                            onClick={() => window.location.href = `/admin/project-requirements/edit/${requirement._id}/tech-solution`}
+                            onClick={() => window.location.href = `/admin/project-requirements/edit/${requirement._id}/tech-solution${embedded ? "?from=admin" : ""}`}
                             title={requirement.techSolutionOssPath ? "编辑技术方案" : "创建技术方案"}
                             className={`inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-lg transition-all duration-200 ${requirement.techSolutionOssPath
                                 ? "text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100"
@@ -244,7 +246,7 @@ export const ProjectRequirementItem = ({
                             {requirement.techSolutionOssPath ? "方案✓" : "方案"}
                         </button>
                         <button
-                            onClick={() => window.location.href = `/admin/project-requirements/edit/${requirement._id}/reflection`}
+                            onClick={() => window.location.href = `/admin/project-requirements/edit/${requirement._id}/reflection${embedded ? "?from=admin" : ""}`}
                             title={requirement.reflectionOssPath ? "编辑反思笔记" : "创建反思笔记"}
                             className={`inline-flex items-center px-3 py-1.5 text-xs font-medium rounded-lg transition-all duration-200 ${requirement.reflectionOssPath
                                 ? "text-purple-700 bg-purple-50 border border-purple-200 hover:bg-purple-100"

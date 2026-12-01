@@ -1,27 +1,14 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import dynamic from 'next/dynamic';
-import { Button, Input, Space, Typography, message, Spin, DatePicker, Switch } from 'antd';
+import MarkdownEditor from "@/app/admin/components/AdminMarkdownEditor";
+import { App as AntApp, Alert, Modal, Button, Input, Space, Typography, DatePicker, Switch } from 'antd';
 import { timelinesBusiness } from '@/app/business/timelines';
 import dayjs from 'dayjs';
 import "@/styles/markdown.css";
 
 const { Title } = Typography;
-
-// 动态导入 MarkdownEditor，禁用 SSR
-const MarkdownEditor = dynamic(
-    () => import('@/components/customMdRender/components/MarkdownEditor').then(mod => ({ default: mod.MarkdownEditor })),
-    {
-        ssr: false,
-        loading: () => (
-            <div className="flex items-center justify-center h-full">
-                <Spin size="large" tip="正在加载编辑器..." />
-            </div>
-        )
-    }
-);
 
 const initialContent = `# 开始编写你的时间轴详情...
 
@@ -39,9 +26,14 @@ function extractTitle(content: string): string {
 }
 
 export default function NewTimelinePage() {
+    const { message } = AntApp.useApp();
     const router = useRouter();
     const [loading, setLoading] = useState(false);
+    const savePending = useRef(false);
+    const [saveError, setSaveError] = useState("");
+    const [confirmDiscard, setConfirmDiscard] = useState(false);
     const [content, setContent] = useState(initialContent);
+    const editorDraft = useRef(initialContent);
     const [showSettingsForm, setShowSettingsForm] = useState(false);
     const [eventSettings, setEventSettings] = useState({
         title: '',
@@ -56,12 +48,16 @@ export default function NewTimelinePage() {
     // 打开设置表单
     const handleSave = useCallback(() => {
         const title = extractTitle(content);
-        setEventSettings(prev => ({ ...prev, title }));
+        editorDraft.current = content;
+        setEventSettings(prev => ({ ...prev, title: prev.title || title }));
         setShowSettingsForm(true);
     }, [content]);
 
     // 保存时间轴事件
     const saveEvent = async () => {
+        if (savePending.current || !eventSettings.title.trim() || !eventSettings.description.trim() || !content.trim()) return;
+        savePending.current = true;
+        setSaveError("");
         try {
             setLoading(true);
 
@@ -85,8 +81,8 @@ export default function NewTimelinePage() {
 
             // 2. 保存时间轴事件信息
             const response = await timelinesBusiness.createTimelineEvent({
-                title: eventSettings.title,
-                description: eventSettings.description,
+                title: eventSettings.title.trim(),
+                description: eventSettings.description.trim(),
                 location: eventSettings.location || undefined,
                 year: eventSettings.year,
                 month: eventSettings.month,
@@ -95,39 +91,41 @@ export default function NewTimelinePage() {
                 isAdminOnly: eventSettings.isAdminOnly,
             });
 
+            if (!response) throw new Error("保存失败，请重试");
             if (response) {
                 // 3. 跳转到时间轴管理页
                 router.push('/admin/timelines');
                 message.success('保存成功');
             }
         } catch (error) {
-            message.error(error instanceof Error ? error.message : '保存失败，请重试');
+            setSaveError(error instanceof Error ? error.message : '保存失败，请重试');
         } finally {
+            savePending.current = false;
             setLoading(false);
         }
     };
 
     return (
-        <div className="flex flex-col h-screen">
+        <div className="flex h-dvh flex-col">
             {!showSettingsForm ? (
                 <>
                     {/* 编辑器工具栏 */}
-                    <div className="flex justify-between items-center px-6 py-3 border-b bg-white shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-3 sm:px-6">
                         <Title level={4} style={{ margin: 0 }}>新建时间轴详情</Title>
                         <Space>
-                            <Button onClick={() => router.push('/admin/timelines')} disabled={loading}>
+                            <Button onClick={() => { if (content !== initialContent || eventSettings.title) setConfirmDiscard(true); else router.push("/admin/timelines"); }} disabled={loading}>
                                 取消
                             </Button>
-                            <Button type="primary" onClick={handleSave} loading={loading}>
+                            <Button type="primary" onClick={handleSave} disabled={!content.trim()} loading={loading}>
                                 {loading ? '保存中...' : '保存'}
                             </Button>
                         </Space>
                     </div>
 
                     {/* MarkdownEditor */}
-                    <div className="flex-1 h-[calc(100vh-57px)]">
+                    <div className="min-h-0 flex-1">
                         <MarkdownEditor
-                            initialContent={content}
+                            initialContent={editorDraft.current}
                             onChange={setContent}
                         />
                     </div>
@@ -135,22 +133,23 @@ export default function NewTimelinePage() {
             ) : (
                 <>
                     {/* 设置表单工具栏 */}
-                    <div className="flex justify-between items-center px-6 py-3 border-b bg-white shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-background px-4 py-3 sm:px-6">
                         <Title level={4} style={{ margin: 0 }}>设置时间轴事件信息</Title>
                         <Space>
-                            <Button onClick={() => setShowSettingsForm(false)}>
+                            <Button onClick={() => setShowSettingsForm(false)} disabled={loading}>
                                 返回编辑
                             </Button>
-                            <Button type="primary" onClick={saveEvent} loading={loading}>
+                            <Button type="primary" onClick={saveEvent} loading={loading} disabled={!eventSettings.title.trim() || !eventSettings.description.trim()}>
                                 {loading ? '保存中...' : '确认保存'}
                             </Button>
                         </Space>
                     </div>
 
                     {/* 设置表单 */}
-                    <div className="flex-1 p-6 bg-gray-50">
-                        <div className="max-w-2xl mx-auto bg-white rounded-lg p-6 shadow-sm">
-                            <div className="space-y-6">
+                    <div className="min-h-0 flex-1 overflow-auto bg-muted/40 p-4 sm:p-6">
+                        <div className="admin-settings-panel mx-auto max-w-2xl">
+                            <fieldset disabled={loading} className="min-w-0 space-y-6">
+                                {saveError && <Alert type="error" showIcon message={saveError} />}
                                 <div>
                                     <Typography.Text className="block mb-2 font-medium">事件标题</Typography.Text>
                                     <Input
@@ -161,8 +160,9 @@ export default function NewTimelinePage() {
                                     />
                                 </div>
                                 <div>
-                                    <Typography.Text className="block mb-2 font-medium">事件描述</Typography.Text>
+                                    <label htmlFor="timeline-description" className="block mb-2 font-medium">事件描述</label>
                                     <Input.TextArea
+                                        id="timeline-description"
                                         rows={4}
                                         size="large"
                                         value={eventSettings.description}
@@ -204,11 +204,12 @@ export default function NewTimelinePage() {
                                         onChange={(checked) => setEventSettings(prev => ({ ...prev, isAdminOnly: checked }))}
                                     />
                                 </div>
-                            </div>
+                            </fieldset>
                         </div>
                     </div>
                 </>
             )}
+            <Modal title="放弃未保存的时间笔记？" open={confirmDiscard} onCancel={() => setConfirmDiscard(false)} onOk={() => router.push("/admin/timelines")} okText="放弃修改" okButtonProps={{ danger: true }} cancelText="继续编辑" />
         </div>
     );
 } 

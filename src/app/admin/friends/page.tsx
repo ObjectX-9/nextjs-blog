@@ -2,15 +2,27 @@
 
 import { useState, useEffect } from "react";
 import { Friend } from "@/config/friends";
-import { Button, message, Modal } from "antd";
+import { App as AntApp, Alert, Button } from "antd";
+import { PlusOutlined } from "@ant-design/icons";
 import { FriendWithId } from "./types";
 import { FriendTable } from "./components/FriendTable";
+import { useAdminPagination } from "@/hooks/useAdminPagination";
+import { adminFriendsListUrl, friendPageSize } from "../first-page-data";
 import { AddFriendModal } from "./components/AddFriendModal";
 import { EditFriendModal } from "./components/EditFriendModal";
 import { FriendDetailModal } from "./components/FriendDetailModal";
 
+async function loadPage(page: number, limit: number, signal: AbortSignal) {
+  const response = await fetch(adminFriendsListUrl(page, limit), { signal });
+  if (!response.ok) throw new Error("获取友链失败");
+  const data: { success: boolean; friends: FriendWithId[]; total: number } = await response.json();
+  if (!data.success) throw new Error("获取友链失败");
+  return { items: data.friends, total: data.total };
+}
+
 export default function FriendsManagementPage() {
-  const [friends, setFriends] = useState<FriendWithId[]>([]);
+  const { message, modal: adminModal } = AntApp.useApp();
+  const { items: friends, loading, error, page, pageSize, total, setPage, refresh } = useAdminPagination(loadPage, friendPageSize);
   const [showAddFriend, setShowAddFriend] = useState(false);
   const [editingFriend, setEditingFriend] = useState<{
     index: number;
@@ -35,10 +47,6 @@ export default function FriendsManagementPage() {
   const [previewUrl, setPreviewUrl] = useState<string>("");
   const [editingFile, setEditingFile] = useState<File | null>(null);
   const [editingPreviewUrl, setEditingPreviewUrl] = useState<string>("");
-
-  useEffect(() => {
-    fetchFriends();
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -145,21 +153,8 @@ export default function FriendsManagementPage() {
     return data.url;
   };
 
-  const fetchFriends = async () => {
-    try {
-      const response = await fetch("/api/friends");
-      const data = await response.json();
-      if (data.success) {
-        setFriends(data.friends);
-      }
-    } catch (error) {
-      console.error("Error fetching friends:", error);
-      message.error("获取友链失败，请重试");
-    }
-  };
-
   const handleAddFriend = async () => {
-    if (newFriend.name && newFriend.link) {
+    if (!isUpdating && newFriend.name.trim() && newFriend.link.trim()) {
       setIsUpdating(true);
       try {
         let avatarUrl = newFriend.avatar;
@@ -183,7 +178,7 @@ export default function FriendsManagementPage() {
 
         const data = await response.json();
         if (data.success) {
-          await fetchFriends();
+          refresh(true);
           setNewFriend({
             avatar: "",
             name: "",
@@ -211,7 +206,7 @@ export default function FriendsManagementPage() {
   };
 
   const handleDeleteFriend = async (_id: string) => {
-    Modal.confirm({
+    adminModal.confirm({
       title: "确认删除",
       content: "确定要删除这个友链吗？此操作不可恢复。",
       okText: "确认",
@@ -225,7 +220,7 @@ export default function FriendsManagementPage() {
 
           const data = await response.json();
           if (data.success) {
-            await fetchFriends();
+            refresh();
             message.success("删除成功");
           } else {
             throw new Error(data.error || "Failed to delete friend");
@@ -270,7 +265,7 @@ export default function FriendsManagementPage() {
 
         const data = await response.json();
         if (data.success) {
-          await fetchFriends();
+          refresh();
           setEditingFriend(null);
           setEditingFile(null);
           setEditingPreviewUrl("");
@@ -288,19 +283,24 @@ export default function FriendsManagementPage() {
   };
 
   return (
-    <div className="flex flex-col h-[100vh] w-full max-w-full">
-      <h1 className="text-2xl font-bold p-4 md:p-6">友链管理</h1>
-
-      <div className="flex-1 px-4 md:px-6 pb-6">
+    <div className="min-w-0">
+      <div className="admin-page-heading">
+        <h1>友链管理</h1>
         <Button
-          className="w-full md:w-auto px-4 py-2 bg-blue-500 text-white rounded text-sm md:text-base"
+          type="primary"
+          icon={<PlusOutlined />}
           onClick={() => setShowAddFriend(true)}
         >
           添加友链
         </Button>
+      </div>
 
+      {!!error && <Alert className="mb-4" type="error" showIcon message="无法加载友链" action={<Button onClick={() => refresh()}>重试</Button>} />}
+      <div className="admin-settings-panel admin-table-card">
         <FriendTable
+          loading={loading}
           friends={friends}
+          pagination={{ current: page, pageSize, total, showSizeChanger: false, onChange: setPage }}
           onEdit={(friend, index) => setEditingFriend({ index, friend })}
           onDelete={(id) => handleDeleteFriend(id)}
         />

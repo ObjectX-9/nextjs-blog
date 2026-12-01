@@ -64,3 +64,11 @@ export interface InspirationFeedPage {
   data: IInspiration[];
   hasMore: boolean;
 }
+
+export type InspirationAdminCard = Pick<IInspiration, '_id' | 'title' | 'bilibili' | 'tags' | 'views' | 'likes'> & {
+  contentPreview: string;
+  image?: string;
+  video?: IInspirationVideo;
+};
+
+export type InspirationAdminPage = PaginatedData<InspirationAdminCard>;

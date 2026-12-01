@@ -1,6 +1,6 @@
 'use client';
-import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { Editor } from '@toast-ui/react-editor';
+import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
+import Editor from '@toast-ui/editor';
 import '@toast-ui/editor/dist/toastui-editor.css';
 import 'prismjs/themes/prism.css';
 import '@toast-ui/editor-plugin-code-syntax-highlight/dist/toastui-editor-plugin-code-syntax-highlight.css';
@@ -29,9 +29,6 @@ import 'prismjs/components/prism-sql';
 import { HeadingItem, TableOfContents } from './TableOfContents';
 import { generateHeadingId } from '@/utils/heading-utils';
 
-// 浏览器环境检查
-const isBrowser = typeof window !== 'undefined';
-
 // 文档主题类型定义
 type DocumentTheme = 'default' | 'github' | 'notion' | 'dark' | 'academic' | 'minimal' | 'material' | 'dracula' | 'solarized-light' | 'vscode' | 'monokai' | 'typora' | 'bear';
 
@@ -45,25 +42,23 @@ interface MarkdownEditorProps {
   onDocumentThemeChange?: (theme: DocumentTheme) => void; // 主题变化回调
 }
 
-export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
+export const MarkdownEditor = React.memo(function MarkdownEditor({
   initialContent = '',
   onChange,
   className = '',
   showToc = true,
   documentTheme = 'github',
   onDocumentThemeChange,
-}) => {
-  const editorRef = useRef<Editor>(null);
+}: MarkdownEditorProps) {
+  const editorElement = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<Editor | null>(null);
+  const initialValue = useRef(initialContent);
+  const latestMarkdown = useRef(initialContent);
+  const headingTimer = useRef<ReturnType<typeof setTimeout>>();
   const [uploading, setUploading] = useState(false);
   const [headings, setHeadings] = useState<HeadingItem[]>([]);
   const [tocCollapsed, setTocCollapsed] = useState(false);
   const [currentDocumentTheme, setCurrentDocumentTheme] = useState<DocumentTheme>(documentTheme);
-  const [isClient, setIsClient] = useState(false);
-
-  // 确保组件只在客户端渲染
-  useEffect(() => {
-    setIsClient(true);
-  }, []);
 
   // 文档主题切换处理
   const handleDocumentThemeToggle = useCallback(() => {
@@ -150,26 +145,36 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     return headings;
   }, []);
 
-  // 处理内容变化
+  const syncHeadings = useCallback((markdown: string) => {
+    const next = parseHeadings(markdown);
+    setHeadings(current => current.length === next.length && current.every((heading, index) => (
+      heading.level === next[index].level && heading.text === next[index].text
+    )) ? current : next);
+  }, [parseHeadings]);
+
   const handleChange = useCallback(() => {
-    if (editorRef.current) {
-      const content = editorRef.current.getInstance().getMarkdown();
+    if (!editorRef.current) return;
+    const content = editorRef.current.getMarkdown();
+    latestMarkdown.current = content;
+    onChange?.(content);
+    if (!showToc || tocCollapsed) return;
+    clearTimeout(headingTimer.current);
+    headingTimer.current = setTimeout(() => syncHeadings(latestMarkdown.current), 180);
+  }, [onChange, showToc, syncHeadings, tocCollapsed]);
 
-      // 解析标题
-      const parsedHeadings = parseHeadings(content);
-      setHeadings(parsedHeadings);
+  const changeHandler = useRef(handleChange);
+  useLayoutEffect(() => {
+    changeHandler.current = handleChange;
+  }, [handleChange]);
 
-      onChange?.(content);
-    }
-  }, [onChange, parseHeadings]);
-
-  // 初始化时解析标题
   useEffect(() => {
-    if (initialContent) {
-      const parsedHeadings = parseHeadings(initialContent);
-      setHeadings(parsedHeadings);
-    }
-  }, [initialContent, parseHeadings]);
+    latestMarkdown.current = initialContent;
+  }, [initialContent]);
+
+  useEffect(() => {
+    if (showToc && !tocCollapsed) syncHeadings(latestMarkdown.current);
+    return () => clearTimeout(headingTimer.current);
+  }, [initialContent, showToc, syncHeadings, tocCollapsed]);
 
   // 处理目录点击，滚动到对应位置
   const handleHeadingClick = useCallback((id: string) => {
@@ -179,7 +184,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     }
 
     try {
-      const editor = editorRef.current.getInstance();
+      const editor = editorRef.current;
       console.log('编辑器实例:', editor);
 
       // 找到对应的标题文本
@@ -298,7 +303,7 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   }, [headings]);
 
   // 简化的图片上传
-  const handleImageUpload = async (file: File): Promise<string> => {
+  const handleImageUpload = useCallback(async (file: Blob): Promise<string> => {
     try {
       setUploading(true);
 
@@ -336,19 +341,39 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
     } finally {
       setUploading(false);
     }
-  };
+  }, []);
 
-  // 在服务端或客户端初始化期间显示加载状态
-  if (!isClient || !isBrowser) {
-    return (
-      <div className={`markdown-editor w-full h-full flex items-center justify-center ${className}`}>
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mx-auto mb-2"></div>
-          <div className="text-gray-500">正在加载编辑器...</div>
-        </div>
-      </div>
-    );
-  }
+  useLayoutEffect(() => {
+    const el = editorElement.current;
+    if (!el) return;
+
+    const editor: Editor = new Editor({
+      el,
+      initialValue: initialValue.current,
+      previewStyle: 'vertical',
+      height: '100%',
+      initialEditType: 'markdown',
+      useCommandShortcut: true,
+      events: { change: () => changeHandler.current() },
+      plugins: [[codeSyntaxHighlight, { highlighter: Prism }]],
+      hooks: {
+        addImageBlobHook: async (blob, callback) => {
+          try {
+            const imageUrl = await handleImageUpload(blob);
+            if (editorRef.current === editor) callback(imageUrl, 'image');
+          } catch (error) {
+            console.error('图片上传失败:', error);
+          }
+        },
+      },
+    });
+    editorRef.current = editor;
+
+    return () => {
+      editorRef.current = null;
+      editor.destroy();
+    };
+  }, [handleImageUpload]);
 
   return (
     <div className={`markdown-editor w-full h-full flex ${className}`}>
@@ -411,30 +436,9 @@ export const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
         )}
 
         <div className={`flex-1 min-h-0 ${getThemeClass()}`}>
-          <Editor
-            ref={editorRef}
-            initialValue={initialContent}
-            previewStyle="vertical"
-            height="100%"
-            initialEditType="markdown"
-            useCommandShortcut={true}
-            onChange={handleChange}
-            plugins={[
-              [codeSyntaxHighlight, { highlighter: Prism }]
-            ]}
-            hooks={{
-              addImageBlobHook: async (blob: Blob | File, callback: (url: string, alt?: string) => void) => {
-                try {
-                  const imageUrl = await handleImageUpload(blob as File);
-                  callback(imageUrl, 'image');
-                } catch (error) {
-                  console.error('图片上传失败:', error);
-                }
-              },
-            }}
-          />
+          <div ref={editorElement} />
         </div>
       </div>
     </div>
   );
-};
+});

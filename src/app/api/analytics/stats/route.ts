@@ -5,9 +5,17 @@ import { getDb } from '@/lib/mongodb';
 export const dynamic = 'force-dynamic';
 
 type TrafficTotals = { pageViews: number; uniqueVisitors: number };
+type DateFilter = { timestamp: { $gte: Date; $lte: Date } };
+type TrafficOverview = Awaited<ReturnType<typeof getTrafficOverview>>;
 const TRAFFIC_TOTALS_TTL = 30_000;
+const TRAFFIC_OVERVIEW_TTL = 15_000;
 let cachedTrafficTotals: { endTime: number; expiresAt: number; value: TrafficTotals } | undefined;
 let pendingTrafficTotals: { endTime: number; request: Promise<TrafficTotals> } | undefined;
+const overviewCache = new Map<string, {
+    endTime: number;
+    expiresAt: number;
+    request: Promise<TrafficOverview>;
+}>();
 
 // 获取统计数据
 export async function GET(request: NextRequest) {
@@ -55,29 +63,16 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ overview, realtimeCount: { count } });
         }
 
-        // 并行获取各项统计
-        const [
-            overview,
-            dailyTraffic,
-            topPages,
-            topReferrers,
-            breakdowns,
-            realtimeCount,
-        ] = await Promise.all([
-            getOverview(db, dateFilter),
-            getDailyStats(db, start, end),
-            getTopPages(db, dateFilter),
-            getTopReferrers(db, dateFilter),
-            getTrafficBreakdowns(db, dateFilter),
+        const cacheable = view === 'overview' && !startDate && !endDate && ['7d', '30d', '90d'].includes(range);
+        const [overview, realtimeCount] = await Promise.all([
+            cacheable
+                ? getCachedTrafficOverview(db, range, dateFilter, searchParams.get('refresh') === '1')
+                : getTrafficOverview(db, dateFilter),
             view === 'overview' ? undefined : getRealtimeVisitors(db),
         ]);
 
         return NextResponse.json({
-            overview: { ...overview, pageViews: dailyTraffic.pageViews, avgDuration: dailyTraffic.avgDuration },
-            dailyStats: dailyTraffic.days,
-            topPages,
-            topReferrers,
-            ...breakdowns,
+            ...overview,
             realtimeCount,
             dateRange: { start, end },
         });
@@ -85,6 +80,47 @@ export async function GET(request: NextRequest) {
         console.error('Stats error:', error);
         return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
+}
+
+async function getTrafficOverview(db: Db, dateFilter: DateFilter) {
+    const { $gte: start, $lte: end } = dateFilter.timestamp;
+    const [overview, dailyTraffic, topPages, topReferrers, breakdowns] = await Promise.all([
+        getOverview(db, dateFilter),
+        getDailyStats(db, start, end),
+        getTopPages(db, dateFilter),
+        getTopReferrers(db, dateFilter),
+        getTrafficBreakdowns(db, dateFilter),
+    ]);
+
+    return {
+        overview: { ...overview, pageViews: dailyTraffic.pageViews, avgDuration: dailyTraffic.avgDuration },
+        dailyStats: dailyTraffic.days,
+        topPages,
+        topReferrers,
+        ...breakdowns,
+    };
+}
+
+function getCachedTrafficOverview(db: Db, range: string, dateFilter: DateFilter, refresh: boolean) {
+    const endTime = dateFilter.timestamp.$lte.getTime();
+    const cached = overviewCache.get(range);
+    if (cached?.endTime === endTime && (cached.expiresAt === 0 || (!refresh && cached.expiresAt > Date.now()))) {
+        return cached.request;
+    }
+
+    const entry = {
+        endTime,
+        expiresAt: 0,
+        request: getTrafficOverview(db, dateFilter).then(result => {
+            entry.expiresAt = Date.now() + TRAFFIC_OVERVIEW_TTL;
+            return result;
+        }).catch(error => {
+            if (overviewCache.get(range) === entry) overviewCache.delete(range);
+            throw error;
+        }),
+    };
+    overviewCache.set(range, entry);
+    return entry.request;
 }
 
 function getCachedTrafficTotals(db: Db, dateFilter: { timestamp: { $gte: Date; $lte: Date } }) {

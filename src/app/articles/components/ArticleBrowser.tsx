@@ -7,6 +7,7 @@ import type { ArticleCountByCategory, ArticleListItem } from '@/app/model/articl
 import { ArticleSkeleton, ArticleSkeletonDesktop, CategorySkeleton } from './Skeletons';
 import { MobileView } from './MobileView';
 import { DesktopView } from './DesktopView';
+import { getCollectionCategoryName } from './collection-category-name';
 import { articlesService } from '@/app/business/articles';
 import { useDeviceDetection } from '@/hooks/useDeviceDetection';
 
@@ -22,19 +23,16 @@ export type BrowserCategory = Pick<ArticleCountByCategory, 'categoryId' | 'categ
 interface ArticleCollection {
   title: string;
   categoryPrefix: string;
-  topics: { id: string; name: string; description: string; count: number; content: ReactNode }[];
+  topics: { id: string; name: string; sourceName?: string; description: string; count: number; content: ReactNode }[];
 }
 
 function getCollectionCategories(categories: BrowserCategory[], collection: ArticleCollection): BrowserCategory[] {
-  const prefix = collection.categoryPrefix.toLowerCase();
   const remote = categories.flatMap((category) => {
-    const [group, ...parts] = category.categoryName.trim().split(/\s*[/／]\s*/);
-    if (group.toLowerCase() !== prefix) return [];
-    const name = parts.join(' / ');
-    return [{ ...category, categoryName: name || `${collection.categoryPrefix} 通用` }];
+    const categoryName = getCollectionCategoryName(category.categoryName, collection.categoryPrefix);
+    return categoryName ? [{ ...category, categoryName }] : [];
   });
   const topics = collection.topics.map((topic) => {
-    const matching = remote.find(({ categoryName }) => categoryName === topic.name);
+    const matching = remote.find(({ categoryName }) => categoryName === (topic.sourceName ?? topic.name));
     return {
       ...matching,
       categoryId: topic.id,

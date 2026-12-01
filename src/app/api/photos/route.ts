@@ -57,16 +57,21 @@ const getAlbumFirstPage = unstable_cache(() => photoDb.find({}, {
   projection: albumGridProjection,
 }), [albumFirstPageTag], { revalidate: 30, tags: [albumFirstPageTag] });
 
-export const GET = withErrorHandler<[Request], { photos: IPhoto[] } | { imageAnalysis: IPhoto['imageAnalysis'] | null } | PhotoTablePage | PhotoGridPage>(async (request) => {
+export const GET = withErrorHandler<[Request], { photos: IPhoto[] } | { photo: IPhoto } | { imageAnalysis: IPhoto['imageAnalysis'] | null } | PhotoTablePage | PhotoGridPage>(async (request) => {
   const params = createApiParams(request);
+  const view = params.getString('view');
   const id = params.getObjectId('id');
   if (id) {
+    if (view === 'detail') {
+      const photo = await photoDb.findOne({ _id: id }, { projection: { imageAnalysis: 0 } });
+      if (!photo) throw ApiErrors.NOT_FOUND('Photo not found');
+      return successResponse({ photo });
+    }
     const photo = await photoDb.findOne({ _id: id }, { projection: { imageAnalysis: 1 } });
     if (!photo) throw ApiErrors.NOT_FOUND('Photo not found');
     return successResponse({ imageAnalysis: photo.imageAnalysis ?? null });
   }
 
-  const view = params.getString('view');
   const pagedGrid = view === 'grid' && Boolean(params.getString('page') || params.getString('limit') || params.getString('q'));
   if (view === 'table' || pagedGrid) {
     const { page, limit } = params.getPagination(1, pagedGrid ? defaultGridLimit : 20);
@@ -131,17 +136,24 @@ export const GET = withErrorHandler<[Request], { photos: IPhoto[] } | { imageAna
       });
     }
 
-    const { items, pagination } = await photoDb.paginate({}, {
-      page,
-      limit,
-      sort: { date: -1, _id: -1 },
-      projection: {
-        src: 1, width: 1, height: 1, title: 1, location: 1, date: 1, exif: 1, updatedAt: 1,
-        'imageAnalysis.toneAnalysis.type': 1,
-        'imageAnalysis.toneAnalysis.confidence': 1,
-        'imageAnalysis.toneAnalysis.notation': 1,
-      },
-    });
+    const skip = (page - 1) * limit;
+    const [items, total] = await Promise.all([
+      photoDb.find({}, {
+        skip,
+        limit,
+        sort: { date: -1, _id: -1 },
+        projection: {
+          src: 1, width: 1, height: 1, title: 1, location: 1, date: 1, updatedAt: 1,
+          'exif.Make': 1, 'exif.Model': 1, 'exif.FocalLength': 1,
+          'exif.Aperture': 1, 'exif.ShutterSpeed': 1, 'exif.ISO': 1,
+          'imageAnalysis.toneAnalysis.type': 1,
+          'imageAnalysis.toneAnalysis.confidence': 1,
+          'imageAnalysis.toneAnalysis.notation': 1,
+        },
+      }),
+      getAlbumCount(),
+    ]);
+    const pagination = { page, limit, total, totalPages: Math.ceil(total / limit), hasMore: skip + items.length < total };
     return successResponse<PhotoTablePage>({
       items: items.map(({ imageAnalysis, ...photo }) => ({ ...photo, toneSummary: imageAnalysis?.toneAnalysis })),
       pagination,

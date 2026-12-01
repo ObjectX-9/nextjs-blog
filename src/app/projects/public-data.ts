@@ -10,6 +10,11 @@ export interface ProjectOverview {
   categories: PublicProjectCategory[];
 }
 
+export function findFeaturedProduct(projects: PublicProject[], matchTitle: string, fallbackTitle: string) {
+  return projects.find(({ title }) => title.trim() === matchTitle)
+    ?? projects.find(({ title }) => title.trim() === fallbackTitle);
+}
+
 const PROJECTS_KEY = "projects_data";
 const CATEGORIES_KEY = "project_categories";
 let pendingOverview: Promise<ProjectOverview> | undefined;

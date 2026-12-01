@@ -56,7 +56,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({
                                     onChange={(e: ChangeEvent<HTMLInputElement>) =>
                                         handleInputChange("giscusRepo", e.target.value)
                                     }
-                                    disabled={!isEditing}
+                                    readOnly={!isEditing}
                                     placeholder="格式: owner/repo，如: ObjectX-9/nextjs-blog"
                                 />
                             </Form.Item>
@@ -67,7 +67,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({
                                     onChange={(e: ChangeEvent<HTMLInputElement>) =>
                                         handleInputChange("giscusRepoId", e.target.value)
                                     }
-                                    disabled={!isEditing}
+                                    readOnly={!isEditing}
                                     placeholder="如: R_kgDONPpElg"
                                 />
                             </Form.Item>
@@ -78,7 +78,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({
                                     onChange={(e: ChangeEvent<HTMLInputElement>) =>
                                         handleInputChange("giscusCategory", e.target.value)
                                     }
-                                    disabled={!isEditing}
+                                    readOnly={!isEditing}
                                     placeholder="如: Announcements"
                                 />
                             </Form.Item>
@@ -89,7 +89,7 @@ export const CommentsTab: React.FC<CommentsTabProps> = ({
                                     onChange={(e: ChangeEvent<HTMLInputElement>) =>
                                         handleInputChange("giscusCategoryId", e.target.value)
                                     }
-                                    disabled={!isEditing}
+                                    readOnly={!isEditing}
                                     placeholder="如: DIC_kwDONPpEls4C0B5L"
                                 />
                             </Form.Item>

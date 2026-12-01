@@ -7,11 +7,13 @@ import {
 import { articleDb, articleCategoryDb, IArticleCategory } from "@/utils/db-instances";
 import { verifyAdmin } from "@/utils/auth";
 import { invalidateAlgorithmExerciseCategoryIds } from "../algorithm-exercise-filter";
+import { ARTICLE_CATEGORY_OPTION_SORT } from "../list-options";
 
 // 获取所有文章分类
 export const GET = withErrorHandler(async (request: Request) => {
   const { searchParams } = new URL(request.url);
   const includeStats = searchParams.get('includeStats') === 'true';
+  const optionsOnly = searchParams.get('view') === 'options' && !includeStats;
 
   // 验证是否为管理员
   const isAdmin = await verifyAdmin();
@@ -26,7 +28,8 @@ export const GET = withErrorHandler(async (request: Request) => {
 
   // 使用新的db-helpers API
   const categories = await articleCategoryDb.find(query, {
-    sort: { isTop: -1, order: 1, name: 1 } // 首先按isTop降序排序(置顶在前)，其次按order升序排序，最后按name升序排序
+    projection: optionsOnly ? { name: 1, isAdminOnly: 1 } : undefined,
+    sort: ARTICLE_CATEGORY_OPTION_SORT,
   });
 
   // 如果需要包含统计信息

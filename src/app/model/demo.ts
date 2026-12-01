@@ -27,6 +27,19 @@ export interface IDemoCategory extends WithTimestamps {
   demos?: IDemo[];  
 }
 
+export const DEMO_ADMIN_PAGE_SIZE = 12;
+
+export type DemoAdminItem = Omit<IDemo, 'createdAt' | 'updatedAt' | 'views' | 'likes' | '_id' | 'categoryId'> & {
+  _id: string;
+  categoryId: string;
+};
+
+export interface DemoAdminPage {
+  categories: { _id: string; name: string; description?: string; count: number }[];
+  demos: DemoAdminItem[];
+  total: number;
+}
+
 // Database interfaces (for MongoDB)
 export interface IDemoDB extends Omit<IDemo, '_id'> {
   _id?: ObjectId;

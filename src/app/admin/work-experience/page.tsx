@@ -1,17 +1,20 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import {
   IWorkExperience,
   IWorkExperienceBase,
 } from "@/app/model/work-experience";
 import {
+  App as AntApp,
+  Alert,
+  Empty,
+  Spin,
   Button,
   Card,
   Form,
   Input,
   Modal,
-  message,
   Typography,
   Layout,
   Space,
@@ -32,10 +35,16 @@ const { Content } = Layout;
 const { TextArea } = Input;
 
 export default function WorkExperienceManagementPage() {
+  const { message, modal: adminModal } = AntApp.useApp();
   const [items, setItems] = useState<IWorkExperience[]>([]);
   const [editingItem, setEditingItem] = useState<IWorkExperienceBase | null>(
     null
   );
+  const [isLoading, setIsLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
+  const [loadError, setLoadError] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [form] = Form.useForm();
 
   useEffect(() => {
@@ -43,47 +52,58 @@ export default function WorkExperienceManagementPage() {
   }, []);
 
   const fetchWorkExperiences = async () => {
+    setIsLoading(true);
+    setLoadError(false);
     try {
       const workExperiences = await workExperienceBusiness.getWorkExperiences();
       setItems(workExperiences);
     } catch (error) {
-      message.error("获取工作经历失败，请刷新重试");
+      setLoadError(true);
+    } finally {
+      setIsLoading(false);
     }
   };
 
   const handleSaveItem = async () => {
-    const isUpdate = !!editingItem?._id;
+    if (savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
+    setSaveError("");
     try {
       const values = await form.validateFields();
+      if (!values.isCurrentJob && values.endDate?.isBefore(values.startDate, "day")) {
+        form.setFields([{ name: "endDate", errors: ["结束日期不能早于开始日期"] }]);
+        return;
+      }
+
       const formData = {
         ...editingItem,
         ...values,
         startDate: values.startDate.format("YYYY-MM-DD"),
-        endDate: values.isCurrentJob
-          ? null
-          : values.endDate?.format("YYYY-MM-DD"),
+        endDate: values.isCurrentJob ? null : values.endDate?.format("YYYY-MM-DD"),
       };
+      const isUpdate = !!editingItem?._id;
+      const result = isUpdate
+        ? await workExperienceBusiness.updateWorkExperience(formData)
+        : await workExperienceBusiness.createWorkExperience(formData);
+      if (!result) throw new Error("保存失败");
 
-      const workExperience = isUpdate ? await workExperienceBusiness.updateWorkExperience(formData) : await workExperienceBusiness.createWorkExperience(formData);
-
-      if (workExperience) {
-        await fetchWorkExperiences();
-        setEditingItem(null);
-        form.resetFields();
-        message.success(`${isUpdate ? "更新" : "创建"}成功`);
-      } else {
-        throw new Error(
-          `Failed to ${isUpdate ? "update" : "create"
-          } work experience`
-        );
-      }
+      await fetchWorkExperiences();
+      setEditingItem(null);
+      form.resetFields();
+      message.success(isUpdate ? "更新成功" : "创建成功");
     } catch (error) {
-      message.error("保存失败，请重试");
+      if (!(typeof error === "object" && error !== null && "errorFields" in error)) {
+        setSaveError("保存失败，当前输入已保留，可以重试。");
+      }
+    } finally {
+      savePending.current = false;
+      setSaving(false);
     }
   };
 
   const handleDeleteItem = async (id: string) => {
-    Modal.confirm({
+    adminModal.confirm({
       title: "确认删除",
       content: "确定要删除这条工作经历吗？此操作不可恢复。",
       okText: "确认",
@@ -139,10 +159,10 @@ export default function WorkExperienceManagementPage() {
   };
 
   return (
-    <Layout className="min-h-screen bg-white">
-      <Content className="p-6">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-8">
+    <Layout className="min-w-0">
+      <Content className="min-w-0">
+        <div className="min-w-0">
+          <div className="admin-page-heading">
             <Title level={2} className="!mb-0">
               工作经历管理
             </Title>
@@ -155,6 +175,10 @@ export default function WorkExperienceManagementPage() {
               添加经历
             </Button>
           </div>
+
+          {isLoading && <div className="p-4 text-center"><Spin /></div>}
+          {loadError && <Alert className="mb-4" type="error" showIcon message="无法加载工作经历" action={<Button onClick={fetchWorkExperiences}>重试</Button>} />}
+          {!isLoading && !loadError && !items.length && <Empty description="暂无工作经历" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
 
           <div className="space-y-4">
             {items.map((item) => (
@@ -219,21 +243,26 @@ export default function WorkExperienceManagementPage() {
               </Title>
             }
             open={!!editingItem}
+            maskClosable={false}
             onCancel={() => {
+              if (savePending.current) return;
+              setSaveError("");
               setEditingItem(null);
               form.resetFields();
             }}
             footer={[
               <Button
                 key="cancel"
+                disabled={saving}
                 onClick={() => {
+                  setSaveError("");
                   setEditingItem(null);
                   form.resetFields();
                 }}
               >
                 取消
               </Button>,
-              <Button key="submit" type="primary" onClick={handleSaveItem}>
+              <Button key="submit" type="primary" loading={saving} onClick={handleSaveItem}>
                 保存
               </Button>,
             ]}
@@ -241,7 +270,8 @@ export default function WorkExperienceManagementPage() {
             destroyOnClose
             centered
           >
-            <Form form={form} layout="vertical" className="mt-6">
+            <Form form={form} layout="vertical" disabled={saving} className="mt-6">
+              {saveError && <Alert className="mb-4" type="error" showIcon message={saveError} />}
               <Form.Item
                 name="company"
                 label="公司名称"

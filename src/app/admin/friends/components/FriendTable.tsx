@@ -1,18 +1,21 @@
-import { Button, Table } from "antd";
+import { Avatar, Button, Empty, Space, Table, Tag, type TablePaginationConfig } from "antd";
 import { EditOutlined, DeleteOutlined } from "@ant-design/icons";
 import Image from "next/image";
-import { Avatar } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { FriendWithId } from "../types";
 
 interface FriendTableProps {
   friends: FriendWithId[];
+  loading: boolean;
+  pagination: TablePaginationConfig;
   onEdit: (friend: FriendWithId, index: number) => void;
   onDelete: (id: string) => void;
 }
 
 export const FriendTable = ({
   friends,
+  loading,
+  pagination,
   onEdit,
   onDelete,
 }: FriendTableProps) => {
@@ -59,7 +62,7 @@ export const FriendTable = ({
           href={link}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-blue-500"
+          className="admin-text-link"
         >
           {link}
         </a>
@@ -83,14 +86,16 @@ export const FriendTable = ({
       title: "状态",
       dataIndex: "isApproved",
       key: "isApproved",
-      render: (isApproved: boolean) => (isApproved ? "已审核" : "待审核"),
+      render: (isApproved: boolean) => (
+        <Tag color={isApproved ? "success" : "warning"}>{isApproved ? "已审核" : "待审核"}</Tag>
+      ),
     },
     {
       title: "操作",
       key: "action",
       width: 150,
       render: (_, record, index) => (
-        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+        <Space wrap size={4}>
           <Button
             size="small"
             icon={<EditOutlined />}
@@ -106,14 +111,12 @@ export const FriendTable = ({
           >
             删除
           </Button>
-        </div>
+        </Space>
       ),
     },
   ];
 
   return (
-    <div className="mt-6 bg-white rounded-lg shadow">
-      <Table columns={columns} dataSource={friends} rowKey="_id" pagination={{ pageSize: 20 }} />
-    </div>
+    <Table columns={columns} dataSource={friends} loading={loading} rowKey="_id" pagination={pagination} locale={{ emptyText: <Empty description="暂无友链" image={Empty.PRESENTED_IMAGE_SIMPLE} /> }} />
   );
 };

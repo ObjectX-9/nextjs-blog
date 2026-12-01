@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createHash } from "node:crypto";
 import { getDb } from "@/lib/mongodb";
+import { verifyAdmin } from "@/utils/auth";
 import { ObjectId } from "mongodb";
 import { IFriend } from "@/app/model/friend";
 
@@ -42,6 +43,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const isApproved = searchParams.get("approved");
     const cards = isApproved === "true" && searchParams.get("view") === "cards";
+    const adminList = searchParams.get("view") === "admin-list";
+    if (adminList && !await verifyAdmin()) {
+      return NextResponse.json({ error: "需要管理员权限" }, { status: 401 });
+    }
 
     const db = await getDb();
     let query = {};
@@ -50,8 +55,30 @@ export async function GET(request: Request) {
       query = { isApproved: isApproved === "true" };
     }
 
-    const friends = await db
-      .collection<IFriend>("friends")
+    const collection = db.collection<IFriend>("friends");
+    if (adminList) {
+      const page = Number(searchParams.get("page") ?? 1);
+      const limit = Number(searchParams.get("limit") ?? 20);
+      const skip = (page - 1) * limit;
+      if (!Number.isSafeInteger(page) || !Number.isSafeInteger(limit) || !Number.isSafeInteger(skip)
+        || page < 1 || limit < 1 || limit > 100) {
+        return NextResponse.json({ error: "分页参数无效" }, { status: 400 });
+      }
+
+      const [friends, total] = await Promise.all([
+        collection.find(query, {
+          projection: { avatar: 1, name: 1, title: 1, description: 1, link: 1, position: 1, location: 1, isApproved: 1 },
+        }).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).toArray(),
+        isApproved === null ? collection.countDocuments({}, { hint: '_id_' }) : collection.countDocuments(query),
+      ]);
+      return NextResponse.json({
+        success: true,
+        friends: friends.map(friend => ({ ...friend, _id: String(friend._id) })),
+        total,
+      });
+    }
+
+    const friends = await collection
       .find(query, cards ? {
         projection: { avatar: 1, name: 1, title: 1, description: 1, link: 1, location: 1, isApproved: 1 },
       } : undefined)
@@ -97,29 +124,26 @@ export async function PUT(request: Request) {
     const { _id, ...updateData } = data;
 
     const db = await getDb();
-    const result = await db.collection<IFriend>("friends").updateOne(
+    const updatedFriend = await db.collection<IFriend>("friends").findOneAndUpdate(
       { _id: new ObjectId(_id) as any },
       {
         $set: {
           ...updateData,
           updatedAt: new Date(),
         },
-      }
+      },
+      { returnDocument: 'after', includeResultMetadata: false },
     );
 
-    if (!result.matchedCount) {
+    if (!updatedFriend) {
       return NextResponse.json({ error: "Friend not found" }, { status: 404 });
     }
-
-    const updatedFriend = await db
-      .collection<IFriend>("friends")
-      .findOne({ _id: new ObjectId(_id) as any });
 
     return NextResponse.json({
       success: true,
       friend: {
         ...updatedFriend,
-        _id: String(updatedFriend?._id),
+        _id: String(updatedFriend._id),
       },
     });
   } catch (error) {

@@ -27,11 +27,6 @@ export const GET = withErrorHandler(async (request: NextRequest) => {
 export const PUT = withErrorHandler(async (request: NextRequest) => {
   const id = getIdFromUrl(request);
   const data = await request.json();
-  const inspiration = await inspirationDb.findById(id);
-
-  if (!inspiration) {
-    throw ApiErrors.NOT_FOUND("Inspiration not found");
-  }
 
   const now = new Date();
   let updateData: any = {
@@ -62,7 +57,7 @@ export const PUT = withErrorHandler(async (request: NextRequest) => {
 
   const result = await inspirationDb.updateById(id, { $set: updateData });
 
-  if (!result) {
+  if (!result.matchedCount) {
     throw ApiErrors.NOT_FOUND("Inspiration not found");
   }
 

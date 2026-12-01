@@ -4,13 +4,8 @@ import { unstable_cache } from "next/cache";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import "@/styles/notion-scrollbar.css";
-import SiteProvider from "@/components/providers/SiteProvider";
 import { getDb } from "@/lib/mongodb";
 import LayoutWrapper from "@/components/LayoutWrapper";
-import GoogleTagManagerHead from "@/components/GoogleTagManagerHead";
-import GoogleTagManagerBody from "@/components/GoogleTagManagerBody";
-import { Suspense } from "react";
-import { AnalyticsProvider } from "@/components/AnalyticsProvider";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -83,20 +78,13 @@ export default function RootLayout({
   return (
     <html lang="en">
       <head>
-        <GoogleTagManagerHead />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLdData) }}
         />
       </head>
       <body className={`${cn(inter.className)} h-dvh w-dvw`}>
-        <SiteProvider>
-          <GoogleTagManagerBody />
-          <Suspense fallback={null}>
-            <AnalyticsProvider />
-          </Suspense>
-          <LayoutWrapper>{children}</LayoutWrapper>
-        </SiteProvider>
+        <LayoutWrapper>{children}</LayoutWrapper>
       </body>
     </html>
   );

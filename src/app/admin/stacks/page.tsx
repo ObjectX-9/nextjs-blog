@@ -1,16 +1,19 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import { IStack } from "@/app/model/stack";
 import Image from "next/image";
 import {
+  App as AntApp,
+  Alert,
+  Empty,
+  Spin,
   Button,
   Card,
   Form,
   Input,
   Modal,
   Upload,
-  message,
   Typography,
   Layout,
   Row,
@@ -31,6 +34,7 @@ const { Title, Paragraph, Text } = Typography;
 const { Content } = Layout;
 
 export default function StacksAdmin() {
+  const { message, modal: adminModal } = AntApp.useApp();
   const [stacks, setStacks] = useState<IStack[]>([]);
   const [editingStack, setEditingStack] = useState<Partial<IStack> | null>(
     null
@@ -38,6 +42,10 @@ export default function StacksAdmin() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
   const [isUploading, setIsUploading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const savePending = useRef(false);
+  const [loadError, setLoadError] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [form] = Form.useForm();
 
   useEffect(() => {
@@ -92,9 +100,12 @@ export default function StacksAdmin() {
 
   const handleSaveStack = async () => {
     const isUpdate = !!editingStack?._id;
+    if (savePending.current) return;
+    savePending.current = true;
+    setIsUploading(true);
+    setSaveError("");
     try {
       const values = await form.validateFields();
-      setIsUploading(true);
 
       let iconUrl = editingStack?.iconSrc || "";
 
@@ -130,8 +141,11 @@ export default function StacksAdmin() {
         );
       }
     } catch (error) {
-      message.error("保存失败，请重试");
+      if (!(typeof error === "object" && error !== null && "errorFields" in error)) {
+        setSaveError("保存失败，当前输入已保留，可以重试。");
+      }
     } finally {
+      savePending.current = false;
       setIsUploading(false);
     }
   };
@@ -156,12 +170,16 @@ export default function StacksAdmin() {
   };
 
   const fetchStacks = async () => {
+    setIsLoading(true);
+    setLoadError(false);
     try {
       const stacks = await stacksBusiness.getStacks();
       setStacks(stacks);
     } catch (error) {
       console.error("Error fetching stacks:", error);
-      message.error("获取数据失败，请刷新重试");
+      setLoadError(true);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -171,7 +189,7 @@ export default function StacksAdmin() {
       return;
     }
 
-    Modal.confirm({
+    adminModal.confirm({
       title: "确认删除",
       content: "确定要删除这个技术栈吗？此操作不可恢复。",
       okText: "确认删除",
@@ -199,10 +217,10 @@ export default function StacksAdmin() {
   };
 
   return (
-    <Layout className="min-h-screen bg-white">
-      <Content className="p-6 md:p-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-8">
+    <Layout className="min-w-0">
+      <Content className="min-w-0">
+        <div className="min-w-0">
+          <div className="admin-page-heading">
             <Title level={2} className="!mb-0">
               技术栈管理
             </Title>
@@ -215,6 +233,10 @@ export default function StacksAdmin() {
               添加技术栈
             </Button>
           </div>
+
+          {isLoading && <div className="p-4 text-center"><Spin /></div>}
+          {loadError && <Alert className="mb-4" type="error" showIcon message="无法加载技术栈" action={<Button onClick={fetchStacks}>重试</Button>} />}
+          {!isLoading && !loadError && !stacks.length && <Empty description="暂无技术栈" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
 
           <Row gutter={[16, 16]}>
             {stacks.map((stack) => (
@@ -295,14 +317,19 @@ export default function StacksAdmin() {
               </Title>
             }
             open={!!editingStack}
+            maskClosable={false}
             onCancel={() => {
+              if (savePending.current) return;
+              setSaveError("");
               setEditingStack(null);
               form.resetFields();
             }}
             footer={[
               <Button
                 key="cancel"
+                disabled={isUploading}
                 onClick={() => {
+                  setSaveError("");
                   setEditingStack(null);
                   form.resetFields();
                 }}
@@ -324,10 +351,11 @@ export default function StacksAdmin() {
           >
             <Form
               form={form}
-              layout="vertical"
+              layout="vertical" disabled={isUploading}
               initialValues={editingStack || {}}
               className="mt-6"
             >
+              {saveError && <Alert className="mb-4" type="error" showIcon message={saveError} />}
               <Form.Item
                 name="title"
                 label="标题"

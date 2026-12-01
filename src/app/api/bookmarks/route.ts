@@ -1,16 +1,26 @@
-import { IBookmark } from "@/app/model/bookmark";
+import { BOOKMARK_TABLE_PAGE_SIZE, type BookmarkTablePage, type IBookmark } from "@/app/model/bookmark";
 import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../data";
 import { bookmarkDb } from "@/utils/db-instances";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 import { invalidateBookmarkCategoryCounts } from "./category-counts";
+import { getBookmarkTable } from "./table";
 
-export const GET = withErrorHandler<[Request], { bookmarks: IBookmark[] }>(async (request: Request) => {
+export const GET = withErrorHandler<[Request], { bookmarks: IBookmark[] } | BookmarkTablePage>(async (request: Request) => {
   const apiParams = createApiParams(request);
   const categoryId = apiParams.getString('categoryId');
   const keyword = apiParams.getString('q');
   const match = keyword?.trim()
     ? { $regex: keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' }
     : undefined;
+
+  if (apiParams.getString('view') === 'table') {
+    const page = apiParams.getNumber('page', 1)!;
+    if (!Number.isSafeInteger(page) || page < 1 || page > Math.floor(Number.MAX_SAFE_INTEGER / BOOKMARK_TABLE_PAGE_SIZE)) {
+      throw ApiErrors.BAD_REQUEST('分页参数无效');
+    }
+    return successResponse(await getBookmarkTable(page, categoryId, match), '获取收藏夹成功');
+  }
+
   const bookmarks = await bookmarkDb.find({
     ...(categoryId && { categoryId }),
     ...(match && { $or: [{ title: match }, { description: match }, { url: match }] }),

@@ -35,6 +35,14 @@ export interface BookmarkOverview {
   bookmarks: IBookmark[] | null;
 }
 
+export interface BookmarkTablePage {
+  categories: { _id: string; name: string; count: number }[];
+  items: IBookmark[];
+  total: number;
+}
+
+export const BOOKMARK_TABLE_PAGE_SIZE = 10;
+
 // 数据库接口（用于 MongoDB）
 export interface IBookmarkDB {
   _id?: ObjectId;

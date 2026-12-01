@@ -1,10 +1,14 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
-import { IBookmark, IBookmarkCategory } from "@/app/model/bookmark";
+import AdminCardCover from "@/app/admin/components/AdminCardCover";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { BOOKMARK_TABLE_PAGE_SIZE as pageSize, type BookmarkTablePage, type IBookmark } from "@/app/model/bookmark";
 import { bookmarksBusiness } from "@/app/business/bookmarks";
 import {
+  App as AntApp,
+  Alert,
   Button,
+  Empty,
   Input,
   Select,
   Table,
@@ -20,6 +24,8 @@ import { MessageInstance } from "antd/es/message/interface";
 const { Title } = Typography;
 const { TextArea } = Input;
 const { TabPane } = Tabs;
+const pageCacheDuration = 20_000;
+const pageCacheLimit = 6;
 
 interface EditingBookmark {
   categoryId: string;
@@ -47,14 +53,13 @@ const createCategoryColumns = (handleDeleteCategory: (id: string) => void) => [
   },
   {
     title: "书签数量",
-    dataIndex: "bookmarks",
+    dataIndex: "count",
     key: "bookmarkCount",
-    render: (bookmarks: IBookmark[]) => bookmarks.length,
   },
   {
     title: "操作",
     key: "action",
-    render: (_: unknown, record: IBookmarkCategory) => (
+    render: (_: unknown, record: BookmarkTablePage["categories"][number]) => (
       <Button
         type="primary"
         danger
@@ -79,17 +84,24 @@ const createBookmarkColumns = (
       title: "标题",
       dataIndex: "title",
       key: "title",
+      render: (title: string, record: IBookmark) => (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <AdminCardCover src={record.imageUrl} variant="thumbnail" />
+          <span className="break-words [overflow-wrap:anywhere]">{title}</span>
+        </div>
+      ),
     },
     {
       title: "链接",
       dataIndex: "url",
       key: "url",
+      ellipsis: true,
       render: (url: string) => (
         <a
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-blue-600"
+          className="admin-text-link"
         >
           {url}
         </a>
@@ -104,7 +116,7 @@ const createBookmarkColumns = (
       title: "操作",
       key: "action",
       render: (_: unknown, record: IBookmark & { categoryName: string }) => (
-          <Space>
+          <Space size={4} wrap>
             <Button
               onClick={() =>
                 startEditingBookmark(
@@ -119,6 +131,7 @@ const createBookmarkColumns = (
             </Button>
             <Button
               danger
+              aria-label={`删除 ${record.title}`}
               onClick={() => handleDeleteBookmark(record._id?.toString() || "")}
               icon={<DeleteOutlined />}
             >
@@ -149,9 +162,20 @@ const modalConfig = {
 };
 
 export default function BookmarksManagementPage() {
-  const [categories, setCategories] = useState<IBookmarkCategory[]>([]);
+  const { modal: adminModal } = AntApp.useApp();
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [bookmarkPage, setBookmarkPage] = useState(1);
+  const [listRevision, setListRevision] = useState(0);
+  const listRequest = useRef<AbortController | null>(null);
+  const pageCache = useRef(new Map<string, { data: BookmarkTablePage; expiresAt: number }>());
+  const [categories, setCategories] = useState<BookmarkTablePage["categories"]>([]);
+  const [bookmarks, setBookmarks] = useState<IBookmark[]>([]);
+  const [bookmarkTotal, setBookmarkTotal] = useState(0);
   const [activeTab, setActiveTab] = useState("bookmarks");
-  const [newCategory, setNewCategory] = useState<Partial<IBookmarkCategory>>({
+  const [newCategory, setNewCategory] = useState({
     name: "",
   });
   const [newBookmark, setNewBookmark] = useState<Partial<IBookmark>>({
@@ -167,33 +191,93 @@ export default function BookmarksManagementPage() {
   const [messageApi, contextHolder] = message.useMessage();
   const [filterCategoryId, setFilterCategoryId] = useState<string>("all");
 
-  // 使用 useCallback 优化回调函数
-  const fetchCategories = useCallback(async () => {
-    try {
-      const data = await bookmarksBusiness.getBookmarkCategories();
-      setCategories(data);
-      setSelectedCategoryId(current => (
-        data.some(category => category._id === current) ? current : data[0]?._id || ""
-      ));
-    } catch (error) {
-      handleApiError(error, messageApi, "获取分类失败");
-    }
-  }, [messageApi]);
+  const queryTerm = query.trim();
+  useEffect(() => {
+    if (queryTerm === search) return;
+    const timer = setTimeout(() => {
+      setSearch(queryTerm);
+      setBookmarkPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [queryTerm, search]);
 
   useEffect(() => {
-    fetchCategories();
-  }, [fetchCategories]);
+    if (queryTerm !== search) return;
+
+    const params = {
+      page: bookmarkPage,
+      categoryId: filterCategoryId === "all" ? undefined : filterCategoryId,
+      q: search || undefined,
+    };
+    const key = JSON.stringify(params);
+    const cache = pageCache.current;
+    const cached = cache.get(key);
+    cache.delete(key);
+    setLoadError(false);
+
+    const applyPage = ({ categories, items, total }: BookmarkTablePage) => {
+      setCategories(categories);
+      setSelectedCategoryId(current => categories.some(category => category._id === current) ? current : categories[0]?._id || "");
+      if (filterCategoryId !== "all" && !categories.some(category => category._id === filterCategoryId)) {
+        setFilterCategoryId("all");
+        setBookmarkPage(1);
+        return false;
+      }
+      const lastPage = Math.max(1, Math.ceil(total / pageSize));
+      if (bookmarkPage > lastPage) {
+        setBookmarkPage(lastPage);
+        return false;
+      }
+      setBookmarks(items);
+      setBookmarkTotal(total);
+      return true;
+    };
+
+    if (cached && cached.expiresAt > Date.now()) {
+      if (applyPage(cached.data)) cache.set(key, cached);
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    listRequest.current = controller;
+    setLoading(true);
+
+    bookmarksBusiness.getBookmarkTable(params, controller.signal).then(data => {
+      if (controller.signal.aborted || !applyPage(data)) return;
+      const oldest = cache.keys().next().value;
+      if (cache.size >= pageCacheLimit && oldest !== undefined) cache.delete(oldest);
+      cache.set(key, { data, expiresAt: Date.now() + pageCacheDuration });
+    }).catch(() => {
+      if (!controller.signal.aborted) setLoadError(true);
+    }).finally(() => {
+      if (listRequest.current === controller) listRequest.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    });
+
+    return () => controller.abort();
+  }, [bookmarkPage, filterCategoryId, listRevision, queryTerm, search]);
+
+  const reload = useCallback(() => {
+    listRequest.current?.abort();
+    pageCache.current.clear();
+    setListRevision(revision => revision + 1);
+  }, []);
 
   const handleDeleteCategory = useCallback(
     async (categoryId: string) => {
-      Modal.confirm({
+      adminModal.confirm({
         ...modalConfig.deleteConfirm,
         content: "确定要删除这个分类及其所有书签吗？",
         onOk: async () => {
           setIsUpdating(true);
           try {
             await bookmarksBusiness.deleteBookmarkCategory(categoryId);
-            await fetchCategories();
+            if (categoryId === filterCategoryId) {
+              setFilterCategoryId("all");
+              setBookmarkPage(1);
+            }
+            reload();
             messageApi.success("分类删除成功");
           } catch (error) {
             handleApiError(error, messageApi, "删除分类失败");
@@ -203,19 +287,19 @@ export default function BookmarksManagementPage() {
         },
       });
     },
-    [fetchCategories, messageApi]
+    [adminModal, filterCategoryId, messageApi, reload]
   );
 
   const handleDeleteBookmark = useCallback(
     async (bookmarkId: string) => {
-      Modal.confirm({
+      adminModal.confirm({
         ...modalConfig.deleteConfirm,
         content: "确定要删除这个书签吗？",
         onOk: async () => {
           setIsUpdating(true);
           try {
             await bookmarksBusiness.deleteBookmark(bookmarkId);
-            await fetchCategories();
+            reload();
             messageApi.success("书签删除成功");
           } catch (error) {
             handleApiError(error, messageApi, "删除书签失败");
@@ -225,7 +309,7 @@ export default function BookmarksManagementPage() {
         },
       });
     },
-    [fetchCategories, messageApi]
+    [adminModal, messageApi, reload]
   );
 
   const startEditingBookmark = useCallback(
@@ -240,31 +324,17 @@ export default function BookmarksManagementPage() {
     []
   );
 
-  // 使用 useMemo 优化派生状态
-  const allBookmarks = useMemo(
-    () =>
-      categories
-        .filter((category) => category._id)
-        .flatMap((category) =>
-          category.bookmarks.map((bookmark) => ({
-            ...bookmark,
-            categoryId: category._id!,
-            categoryName: category.name,
-          }))
-        ),
-    [categories]
-  );
+  const bookmarkRows = useMemo(() => {
+    const names = new Map(categories.map(({ _id, name }) => [_id, name]));
+    return bookmarks.map(bookmark => ({ ...bookmark, categoryName: names.get(bookmark.categoryId) ?? "" }));
+  }, [bookmarks, categories]);
 
-  const filteredBookmarks = useMemo(
-    () =>
-      filterCategoryId === "all"
-        ? allBookmarks
-        : allBookmarks.filter(
-          (bookmark) => bookmark.categoryId.toString() === filterCategoryId
-        ),
-    [allBookmarks, filterCategoryId]
-  );
-
+  const resetFilters = () => {
+    setQuery("");
+    setSearch("");
+    setFilterCategoryId("all");
+    setBookmarkPage(1);
+  };
   // 使用 useMemo 优化表格列配置
   const categoryColumns = useMemo(
     () => createCategoryColumns(handleDeleteCategory),
@@ -285,7 +355,7 @@ export default function BookmarksManagementPage() {
       setIsUpdating(true);
       try {
         await bookmarksBusiness.createBookmarkCategory({ name: newCategory.name });
-        await fetchCategories();
+        reload();
         setNewCategory({ name: "" });
         messageApi.success("分类创建成功");
       } catch (error) {
@@ -304,7 +374,7 @@ export default function BookmarksManagementPage() {
           ...newBookmark,
           categoryId: selectedCategoryId,
         } as Omit<IBookmark, '_id' | 'createdAt' | 'updatedAt'>);
-        await fetchCategories();
+        reload();
         setNewBookmark({ title: "", url: "", description: "" });
         setShowAddBookmark(false);
         messageApi.success("书签创建成功");
@@ -325,7 +395,7 @@ export default function BookmarksManagementPage() {
           ...editingBookmark.bookmark,
           categoryId: editingBookmark.newCategoryId,
         } as IBookmark);
-        await fetchCategories();
+        reload();
         setEditingBookmark(null);
         messageApi.success("书签更新成功");
       } catch (error) {
@@ -337,9 +407,10 @@ export default function BookmarksManagementPage() {
   };
 
   return (
-    <div className="p-6">
+    <div className="min-w-0">
       {contextHolder}
-      <Title level={2}>书签管理</Title>
+      <div className="admin-page-heading"><Title level={2}>书签管理</Title></div>
+      {loadError && <Alert type="error" showIcon message="无法加载书签" action={<Button onClick={reload}>重试</Button>} />}
 
       <Tabs activeKey={activeTab} onChange={setActiveTab} className="mb-4">
         <TabPane tab="书签列表" key="bookmarks" />
@@ -347,19 +418,21 @@ export default function BookmarksManagementPage() {
       </Tabs>
 
       {activeTab === "categories" && (
-        <div className="space-y-4">
-          <Space className="w-full">
+        <div className="admin-settings-panel admin-table-card space-y-4">
+          <Space wrap className="w-full">
             <Input
               value={newCategory.name}
               onChange={(e) =>
                 setNewCategory({ ...newCategory, name: e.target.value })
               }
+              aria-label="分类名称"
               placeholder="请输入分类名称"
             />
             <Button
               type="primary"
               onClick={handleAddCategory}
               loading={isUpdating}
+              disabled={!newCategory.name?.trim()}
             >
               添加分类
             </Button>
@@ -368,6 +441,7 @@ export default function BookmarksManagementPage() {
           <Table
             columns={categoryColumns}
             dataSource={categories}
+            loading={loading}
             rowKey={(record) => record._id?.toString() || ""}
             pagination={false}
           />
@@ -375,19 +449,29 @@ export default function BookmarksManagementPage() {
       )}
 
       {activeTab === "bookmarks" && (
-        <>
-          <Space className="mb-4">
+        <div className="admin-settings-panel admin-table-card">
+          <div className="admin-toolbar">
             <Button
               type="primary"
               icon={<PlusOutlined />}
               onClick={() => setShowAddBookmark(true)}
+              disabled={!categories.length}
             >
               添加书签
             </Button>
+            <Input
+              allowClear
+              aria-label="搜索书签"
+              placeholder="搜索标题或链接"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              style={{ maxWidth: 240 }}
+            />
             <Select
-              style={{ width: 200 }}
+              aria-label="书签分类筛选"
+              style={{ width: 160 }}
               value={filterCategoryId}
-              onChange={setFilterCategoryId}
+              onChange={(value) => { setFilterCategoryId(value); setBookmarkPage(1); }}
               placeholder="选择分类筛选"
             >
               <Select.Option value="all">全部分类</Select.Option>
@@ -400,15 +484,22 @@ export default function BookmarksManagementPage() {
                 </Select.Option>
               ))}
             </Select>
-          </Space>
+            {(query || filterCategoryId !== "all") && <Button onClick={resetFilters}>清除筛选</Button>}
+          </div>
 
           <Table
             columns={bookmarkColumns}
-            dataSource={filteredBookmarks}
+            dataSource={bookmarkRows}
+            loading={loading || queryTerm !== search}
+            locale={{ emptyText: (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={query || filterCategoryId !== "all" ? "没有符合条件的书签" : "暂无书签"}>
+                {!categories.length && !loadError && <Button onClick={() => setActiveTab("categories")}>先添加分类</Button>}
+              </Empty>
+            ) }}
             rowKey={(record) => record._id?.toString() || ""}
-            pagination={{ pageSize: 10 }}
+            pagination={{ pageSize, current: bookmarkPage, total: bookmarkTotal, showSizeChanger: false, onChange: setBookmarkPage }}
           />
-        </>
+        </div>
       )}
 
       <Modal
@@ -421,7 +512,8 @@ export default function BookmarksManagementPage() {
         <Space direction="vertical" className="w-full">
           <Select
             className="w-full"
-            value={selectedCategoryId}
+            aria-label="书签分类"
+            value={selectedCategoryId || undefined}
             onChange={setSelectedCategoryId}
             placeholder="选择分类"
           >
@@ -439,6 +531,7 @@ export default function BookmarksManagementPage() {
             onChange={(e) =>
               setNewBookmark({ ...newBookmark, title: e.target.value })
             }
+            aria-label="书签标题"
             placeholder="请输入书签标题"
           />
           <Input
@@ -446,6 +539,7 @@ export default function BookmarksManagementPage() {
             onChange={(e) =>
               setNewBookmark({ ...newBookmark, url: e.target.value })
             }
+            aria-label="书签链接"
             placeholder="请输入链接地址"
           />
           <TextArea

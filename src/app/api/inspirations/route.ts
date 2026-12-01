@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { IInspiration, IInspirationCreate, IInspirationFilter, IInspirationUpdate, PaginatedInspirations } from "@/app/model/inspiration";
-import type { InspirationFeedPage } from "@/app/model/inspiration";
+import type { InspirationAdminCard, InspirationAdminPage, InspirationFeedPage } from "@/app/model/inspiration";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 import { ApiErrors, successResponse, withErrorHandler } from "../data";
 import { inspirationDb } from "@/utils/db-instances";
@@ -8,7 +8,7 @@ import { inspirationDb } from "@/utils/db-instances";
 /**
  * 获取灵感笔记列表
  */
-export const GET = withErrorHandler<[Request], PaginatedInspirations | InspirationFeedPage>(async (request: Request) => {
+export const GET = withErrorHandler<[Request], PaginatedInspirations | InspirationFeedPage | InspirationAdminPage>(async (request: Request) => {
   const params = createApiParams(request);
 
   // 获取参数
@@ -22,10 +22,30 @@ export const GET = withErrorHandler<[Request], PaginatedInspirations | Inspirati
   if (tags) query.tags = tags.split(',') as string[];
 
   const sort = { createdAt: -1, _id: -1 };
-  if (params.getString("view") === "feed") {
+  const view = params.getString("view");
+  if (view === "feed" || view === "admin-card") {
     const skip = (page - 1) * limit;
     if (page < 1 || limit < 1 || limit > 100 || !Number.isSafeInteger(skip)) {
       throw ApiErrors.BAD_REQUEST("分页参数无效");
+    }
+    if (view === "admin-card") {
+      const collection = await inspirationDb.getRawCollection();
+      const [data, total] = await Promise.all([
+        collection.aggregate<InspirationAdminCard>([
+          { $match: query },
+          { $sort: sort },
+          { $skip: skip },
+          { $limit: limit },
+          { $project: {
+            _id: { $toString: '$_id' }, title: 1, bilibili: 1, tags: 1, views: 1, likes: 1,
+            contentPreview: { $substrCP: [{ $convert: { input: '$content', to: 'string', onError: '', onNull: '' } }, 0, 360] },
+            image: { $arrayElemAt: [{ $cond: [{ $isArray: '$images' }, '$images', []] }, 0] },
+            video: { $arrayElemAt: [{ $cond: [{ $isArray: '$videos' }, '$videos', []] }, 0] },
+          } },
+        ], { allowDiskUse: true }).toArray(),
+        collection.countDocuments(query),
+      ]);
+      return successResponse({ data, total, page, limit });
     }
     const items = await inspirationDb.find(query, { sort, skip, limit: limit + 1 });
     return successResponse({ data: items.slice(0, limit), hasMore: items.length > limit });

@@ -40,13 +40,14 @@ function readEntry(path: string, entry: string, maxBuffer: number) {
   return unzip("unzip", ["-p", path, entry], { encoding: "buffer", maxBuffer, timeout: 5000 });
 }
 
-export function readSkillArchive(bytes: Buffer) {
+export function readSkillArchive(bytes: Buffer, allowSkillMarkdown = false) {
   return withArchive(bytes, async (path) => {
     const { stdout } = await unzip("unzip", ["-Z1", path], { maxBuffer: 256 * 1024, timeout: 5000 });
     const files = stdout.split(/\r?\n/).filter((entry) => !entry.endsWith("/") && isArchivePath(entry));
-    const readmePath = files
-      .filter((entry) => /^readme\.md$/i.test(posix.basename(entry)))
+    const document = (name: RegExp) => files
+      .filter((entry) => name.test(posix.basename(entry)))
       .sort((first, second) => first.split("/").length - second.split("/").length)[0];
+    const readmePath = document(/^readme\.md$/i) || (allowSkillMarkdown ? document(/^skill\.md$/i) : undefined);
     if (!readmePath) return null;
 
     const { stdout: readmeBytes } = await readEntry(path, readmePath, 256 * 1024);

@@ -38,5 +38,4 @@ export interface CaptchaDetail {
 export interface FileState {
   selectedFiles: { [key: string]: File };
   previewUrls: { [key: string]: string };
-  isUploading: { [key: string]: boolean };
 }

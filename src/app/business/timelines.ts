@@ -1,5 +1,5 @@
 import { request } from "@/utils/request";
-import { ITimelineEvent } from "../model/timeline";
+import type { ITimelineEvent, TimelineEditorSettings } from "../model/timeline";
 
 interface TimelineResponse {
     events: ITimelineEvent[];
@@ -40,6 +40,10 @@ class TimelinesBusiness {
     async updateTimelineEvent(event: ITimelineEvent): Promise<ITimelineEvent> {
         const response = await request.put<{ event: ITimelineEvent }>('timelines', event);
         return response.data.event;
+    }
+
+    async updateTimelineContent(id: string, settings: TimelineEditorSettings & { ossPath: string }): Promise<void> {
+        await request.patch(`timelines/${id}`, settings);
     }
 
     async deleteTimelineEvent(id: string): Promise<ITimelineEvent> {

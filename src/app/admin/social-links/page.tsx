@@ -1,15 +1,18 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import { ISocialLink } from "@/app/model/social-link";
 import Image from "next/image";
 import {
+  App as AntApp,
+  Alert,
+  Empty,
+  Spin,
   Button,
   Card,
   Form,
   Input,
   Modal,
-  message,
   Typography,
   Layout,
   Upload,
@@ -31,11 +34,17 @@ interface SocialLinkWithId extends ISocialLink {
 }
 
 export default function SocialLinksManagementPage() {
+  const { message, modal: adminModal } = AntApp.useApp();
   const [items, setItems] = useState<SocialLinkWithId[]>([]);
   const [editingItem, setEditingItem] =
     useState<Partial<SocialLinkWithId> | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string>("");
+  const [isLoading, setIsLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
+  const [loadError, setLoadError] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [form] = Form.useForm();
 
   useEffect(() => {
@@ -51,11 +60,15 @@ export default function SocialLinksManagementPage() {
   }, [previewUrl]);
 
   const fetchSocialLinks = async () => {
+    setIsLoading(true);
+    setLoadError(false);
     try {
       const socialLinks = await socialLinkBusiness.getSocialLinks();
       setItems(socialLinks);
     } catch (error) {
-      message.error("Error fetching social links:" + error);
+      setLoadError(true);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -102,6 +115,10 @@ export default function SocialLinksManagementPage() {
 
   const handleSaveItem = async () => {
     const isUpdate = !!editingItem?._id;
+    if (savePending.current) return;
+    savePending.current = true;
+    setSaving(true);
+    setSaveError("");
     try {
       const values = await form.validateFields();
       let iconUrl = editingItem?.icon;
@@ -113,7 +130,7 @@ export default function SocialLinksManagementPage() {
             throw new Error("图标上传失败");
           }
         } catch (error) {
-          message.error("图标上传失败，请重试");
+          setSaveError("图标上传失败，请重试。");
           return;
         }
       }
@@ -147,7 +164,12 @@ export default function SocialLinksManagementPage() {
       }
     } catch (error) {
       console.error("Error saving social link:", error);
-      message.error("保存失败，请重试");
+      if (!(typeof error === "object" && error !== null && "errorFields" in error)) {
+        setSaveError("保存失败，当前输入已保留，可以重试。");
+      }
+    } finally {
+      savePending.current = false;
+      setSaving(false);
     }
   };
 
@@ -171,7 +193,7 @@ export default function SocialLinksManagementPage() {
   };
 
   const handleDeleteItem = async (id: string) => {
-    Modal.confirm({
+    adminModal.confirm({
       title: "确认删除",
       content: "确定要删除这个社交链接吗？此操作不可恢复。",
       okText: "确认",
@@ -200,10 +222,10 @@ export default function SocialLinksManagementPage() {
   };
 
   return (
-    <Layout className="min-h-screen bg-white">
-      <Content className="p-6">
-        <div className="max-w-7xl mx-auto">
-          <div className="flex justify-between items-center mb-8">
+    <Layout className="min-w-0">
+      <Content className="min-w-0">
+        <div className="min-w-0">
+          <div className="admin-page-heading">
             <Title level={2} className="!mb-0">
               社交链接管理
             </Title>
@@ -216,6 +238,10 @@ export default function SocialLinksManagementPage() {
               添加链接
             </Button>
           </div>
+
+          {isLoading && <div className="p-4 text-center"><Spin /></div>}
+          {loadError && <Alert className="mb-4" type="error" showIcon message="无法加载社交链接" action={<Button onClick={fetchSocialLinks}>重试</Button>} />}
+          {!isLoading && !loadError && !items.length && <Empty description="暂无社交链接" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
 
           <div className="space-y-4">
             {items.map((item) => (
@@ -280,21 +306,26 @@ export default function SocialLinksManagementPage() {
               </Title>
             }
             open={!!editingItem}
+            maskClosable={false}
             onCancel={() => {
+              if (savePending.current) return;
+              setSaveError("");
               setEditingItem(null);
               form.resetFields();
             }}
             footer={[
               <Button
                 key="cancel"
+                disabled={saving}
                 onClick={() => {
+                  setSaveError("");
                   setEditingItem(null);
                   form.resetFields();
                 }}
               >
                 取消
               </Button>,
-              <Button key="submit" type="primary" onClick={handleSaveItem}>
+              <Button key="submit" type="primary" loading={saving} onClick={handleSaveItem}>
                 保存
               </Button>,
             ]}
@@ -302,7 +333,8 @@ export default function SocialLinksManagementPage() {
             destroyOnClose
             centered
           >
-            <Form form={form} layout="vertical" className="mt-6">
+            <Form form={form} layout="vertical" disabled={saving} className="mt-6">
+              {saveError && <Alert className="mb-4" type="error" showIcon message={saveError} />}
               <Form.Item
                 name="name"
                 label="名称"

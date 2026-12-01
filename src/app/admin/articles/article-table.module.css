@@ -1,0 +1,40 @@
+.frame {
+  overflow-x: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--admin-surface-radius);
+  background: hsl(var(--card));
+  scrollbar-width: thin;
+}
+
+.table {
+  width: 100%;
+  font-size: 0.875rem;
+  line-height: 1.5715;
+}
+
+.table :is(th, td) {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--admin-chrome-border);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.table th {
+  background: #f8f8f9;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.table tbody tr[data-row-key]:hover {
+  background: #f6f6f7;
+}
+
+.pagination {
+  margin-top: 0.875rem;
+  row-gap: 0.5rem;
+}

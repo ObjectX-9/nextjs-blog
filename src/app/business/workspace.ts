@@ -26,6 +26,8 @@ class WorkspaceBusiness {
      * 获取工作空间物品列表
      * @param params 分页参数，如果不传则获取所有数据
      */
+    async getWorkspaceItems(params: Required<PaginationParams>, signal?: AbortSignal): Promise<PaginatedWorkspaceResponse>;
+    async getWorkspaceItems(params?: PaginationParams, signal?: AbortSignal): Promise<IWorkspaceItem[] | PaginatedWorkspaceResponse>;
     async getWorkspaceItems(params?: PaginationParams, signal?: AbortSignal): Promise<IWorkspaceItem[] | PaginatedWorkspaceResponse> {
         if (params?.page && params?.limit) {
             // 分页查询

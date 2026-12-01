@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { IInspiration, IInspirationCreate } from "@/app/model/inspiration";
+import AdminCardCover from "@/app/admin/components/AdminCardCover";
+import { useState } from "react";
+import type { IInspirationCreate } from "@/app/model/inspiration";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
 import { inspirationsBusiness } from "@/app/business/inspirations";
 import {
+  App as AntApp,
+  Alert,
   Modal,
   Card,
   Button,
@@ -15,7 +17,6 @@ import {
   Space,
   Spin,
   Pagination,
-  message,
   Popconfirm,
   Empty,
 } from "antd";
@@ -25,7 +26,8 @@ import {
   DeleteOutlined,
   SendOutlined,
 } from "@ant-design/icons";
-import { DouyinVideoPreview } from "@/components/DouyinVideoPreview";
+import AdminVideoPreview from "@/app/admin/components/AdminVideoPreview";
+import { useAdminPagination } from "@/hooks/useAdminPagination";
 import { RcFile } from "antd/es/upload";
 
 const { TextArea } = Input;
@@ -40,13 +42,18 @@ const QuickInspirationDialog = ({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) => {
+  const { message } = AntApp.useApp();
   const [content, setContent] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(0);
+  const [submitError, setSubmitError] = useState("");
+  const busy = isSubmitting || uploading > 0;
 
   const handleSubmit = async () => {
-    if (!content.trim()) return;
+    if (!content.trim() || busy) return;
 
+    setSubmitError("");
     setIsSubmitting(true);
     try {
       await onSubmit({ content, images });
@@ -55,13 +62,15 @@ const QuickInspirationDialog = ({
       onOpenChange(false);
     } catch (error) {
       console.error("Error submitting inspiration:", error);
-      message.error("发送失败");
+      setSubmitError("发送失败，草稿已保留，可以重试。");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleImageUpload = async (file: RcFile) => {
+    if (isSubmitting) return false;
+    setUploading(count => count + 1);
     try {
       const formData = new FormData();
       formData.append("file", file);
@@ -87,6 +96,8 @@ const QuickInspirationDialog = ({
       console.error("Error uploading images:", error);
       message.error("图片上传失败");
       return false;
+    } finally {
+      setUploading(count => count - 1);
     }
   };
 
@@ -94,25 +105,29 @@ const QuickInspirationDialog = ({
     <Modal
       title="快速发送灵感笔记"
       open={open}
-      onCancel={() => onOpenChange(false)}
+      onCancel={() => { if (!busy) onOpenChange(false); }}
+      maskClosable={!busy}
       footer={[
-        <Button key="cancel" onClick={() => onOpenChange(false)}>
+        <Button key="cancel" disabled={busy} onClick={() => onOpenChange(false)}>
           取消
         </Button>,
         <Button
           key="submit"
           type="primary"
           loading={isSubmitting}
-          disabled={!content.trim()}
+          disabled={!content.trim() || busy}
           onClick={handleSubmit}
           icon={<SendOutlined />}
         >
-          发送
+          {uploading ? "等待图片上传" : "发送"}
         </Button>,
       ]}
       width={600}
     >
+      {submitError && <Alert className="mb-4" type="error" showIcon message={submitError} />}
       <TextArea
+        aria-label="笔记正文"
+        disabled={isSubmitting}
         placeholder="写下你的想法..."
         value={content}
         onChange={(e) => setContent(e.target.value)}
@@ -121,6 +136,8 @@ const QuickInspirationDialog = ({
       />
 
       <Upload
+        disabled={isSubmitting}
+        accept="image/*"
         listType="picture-card"
         fileList={images.map((url, index) => ({
           uid: `-${index}`,
@@ -143,70 +160,39 @@ const QuickInspirationDialog = ({
   );
 };
 
+async function loadPage(page: number, limit: number, signal: AbortSignal) {
+  const { data, total } = await inspirationsBusiness.getAdminCards(page, limit, signal);
+  return { items: data, total };
+}
+
 export default function InspirationManagement() {
-  const [inspirations, setInspirations] = useState<IInspiration[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [listRevision, setListRevision] = useState(0);
-  const pageSize = 12;
+  const { message } = AntApp.useApp();
+  const { items: inspirations, loading, error, page, total, pageSize, setPage, refresh } = useAdminPagination(loadPage);
   const [quickPostOpen, setQuickPostOpen] = useState(false);
   const router = useRouter();
-
-  // 获取灵感笔记列表
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    inspirationsBusiness.getInspirations(page, pageSize, controller.signal)
-      .then(result => {
-        if (controller.signal.aborted) return;
-        const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
-        if (page > lastPage) {
-          setPage(lastPage);
-          return;
-        }
-        setInspirations(result.data);
-        setTotal(result.total);
-      })
-      .catch(error => {
-        if (controller.signal.aborted) return;
-        console.error("Error fetching inspirations:", error);
-        message.error("获取灵感笔记列表失败");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [page, pageSize, listRevision]);
 
   // 快速发送灵感笔记
   const handleQuickPost = async (data: {
     content: string;
     images: string[];
   }) => {
-    try {
-      const inspirationData: IInspirationCreate = {
-        title: data.content.substring(0, 50) || "快速笔记", // 使用内容的前50个字符作为标题
-        content: data.content,
-        images: data.images,
-        status: "published",
-      };
+    const inspirationData: IInspirationCreate = {
+      title: data.content.substring(0, 50) || "快速笔记", // 使用内容的前50个字符作为标题
+      content: data.content,
+      images: data.images,
+      status: "published",
+    };
 
-      await inspirationsBusiness.createInspiration(inspirationData);
-      setPage(1);
-      setListRevision(revision => revision + 1);
-      message.success("发送成功");
-    } catch (error) {
-      console.error("Error creating inspiration:", error);
-      message.error("发送失败");
-    }
+    await inspirationsBusiness.createInspiration(inspirationData);
+    refresh(true);
+    message.success("发送成功");
   };
 
   // 删除灵感笔记
   const handleDelete = async (id: string) => {
     try {
       await inspirationsBusiness.deleteInspiration(id);
-      setListRevision(revision => revision + 1);
+      refresh();
       message.success("删除成功");
     } catch (error) {
       console.error("Error deleting inspiration:", error);
@@ -215,9 +201,9 @@ export default function InspirationManagement() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 h-[100vh]">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-3xl font-bold text-gray-800">灵感笔记管理</h1>
+    <div className="min-w-0">
+      <div className="admin-page-heading">
+        <h1>灵感笔记管理</h1>
         <Space>
           <Button
             onClick={() => setQuickPostOpen(true)}
@@ -241,124 +227,113 @@ export default function InspirationManagement() {
         onSubmit={handleQuickPost}
       />
 
+      {!!error && <Alert className="mb-4" type="error" showIcon message="无法加载灵感笔记" action={<Button onClick={() => refresh()}>重试</Button>} />}
       <Spin spinning={loading}>
+      {!loading && !error && !inspirations.length && <Empty description="暂无灵感笔记" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {inspirations?.map((inspiration) => (
-          <Card
-            key={inspiration._id?.toString()}
-            className="h-full flex flex-col"
-            bodyStyle={{
-              flex: 1,
-              display: "flex",
-              flexDirection: "column",
-              padding: "24px 24px 0",
-            }}
-            actions={[
-              <Button
-                key="edit"
-                type="link"
-                icon={<EditOutlined />}
-                onClick={() =>
-                  router.push(`/admin/inspirations/${inspiration._id}/edit`)
-                }
-              >
-                编辑
-              </Button>,
-              <Popconfirm
-                key="delete"
-                title="确定要删除这条灵感笔记吗？"
-                onConfirm={() =>
-                  handleDelete(inspiration._id?.toString() || "")
-                }
-                okText="确定"
-                cancelText="取消"
-              >
-                <Button type="link" danger icon={<DeleteOutlined />}>
-                  删除
-                </Button>
-              </Popconfirm>,
-            ]}
-          >
-            <div className="flex flex-col flex-1">
-              <div className="flex-1">
-                {inspiration.title && (
-                  <div className="text-lg font-medium mb-3">
-                    {inspiration.title}
-                  </div>
-                )}
-
-                {inspiration.videos && inspiration.videos.length > 0 ? (
-                  <div className="relative aspect-video mb-3">
-                    <DouyinVideoPreview url={inspiration.videos[0].url} />
-                  </div>
-                ) : inspiration.images && inspiration.images.length > 0 ? (
-                  <div className="relative aspect-video mb-3">
-                    <Image
-                      src={inspiration.images[0]}
-                      alt={inspiration.title || "灵感图片"}
-                      fill
-                      className="object-cover rounded-lg"
-                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                    />
-                  </div>
-                ) : (
-                  !inspiration.bilibili && (
-                    <div className="relative aspect-video mb-3 border border-dashed border-gray-300 rounded-lg flex items-center justify-center bg-gray-50">
-                      <Empty
-                        image={Empty.PRESENTED_IMAGE_SIMPLE}
-                        description="暂无图片"
-                        className="opacity-50"
-                      />
+        {inspirations?.map((inspiration) => {
+          const { image, video, bilibili } = inspiration;
+          const videoPreview = video && (
+            <AdminVideoPreview
+              type={(video.isDouyin ?? /douyin\.com|iesdouyin\.com/i.test(video.url)) ? "douyin" : "file"}
+              title={video.title}
+              url={video.url}
+              poster={video.thumbnail}
+            />
+          );
+          const bilibiliPreview = bilibili && (
+            <AdminVideoPreview
+              type="bilibili"
+              bvid={bilibili.bvid}
+              page={bilibili.page}
+              title={bilibili.title}
+              poster={bilibili.cover}
+            />
+          );
+          const cover = image ? <AdminCardCover src={image} alt={inspiration.title ? "" : "灵感图片"} />
+            : (videoPreview || bilibiliPreview) && <AdminCardCover>{videoPreview || bilibiliPreview}</AdminCardCover>;
+          return (
+            <Card
+              key={inspiration._id?.toString()}
+              className="h-full flex flex-col overflow-hidden"
+              cover={cover}
+              bodyStyle={{
+                flex: 1,
+                display: "flex",
+                flexDirection: "column",
+                padding: "24px 24px 0",
+              }}
+              actions={[
+                <Button
+                  key="edit"
+                  type="link"
+                  icon={<EditOutlined />}
+                  onClick={() =>
+                    router.push(`/admin/inspirations/${inspiration._id}/edit`)
+                  }
+                >
+                  编辑
+                </Button>,
+                <Popconfirm
+                  key="delete"
+                  title="确定要删除这条灵感笔记吗？"
+                  onConfirm={() =>
+                    handleDelete(inspiration._id?.toString() || "")
+                  }
+                  okText="确定"
+                  cancelText="取消"
+                >
+                  <Button type="link" danger icon={<DeleteOutlined />}>
+                    删除
+                  </Button>
+                </Popconfirm>,
+              ]}
+            >
+              <div className="flex flex-col flex-1">
+                <div className="flex-1">
+                  {inspiration.title && (
+                    <div className="text-lg font-medium mb-3">
+                      {inspiration.title}
                     </div>
-                  )
-                )}
+                  )}
 
-                {inspiration.bilibili && (
-                  <div className="mb-3">
-                    <div className="relative aspect-video mb-2">
-                      <iframe
-                        src={`//player.bilibili.com/player.html?bvid=${inspiration.bilibili.bvid
-                          }&page=${inspiration.bilibili.page || 1}`}
-                        scrolling="no"
-                        style={{ border: "none" }}
-                        frameBorder="no"
-                        allowFullScreen={true}
-                      loading="lazy"
-                        className="absolute inset-0 w-full h-full rounded-lg"
-                      />
+                  {image && videoPreview && <div className="mb-3 overflow-hidden rounded-lg"><AdminCardCover>{videoPreview}</AdminCardCover></div>}
+
+                  {bilibili && (
+                    <div className="mb-3">
+                      {(image || video) && <div className="mb-2 overflow-hidden rounded-lg"><AdminCardCover>{bilibiliPreview}</AdminCardCover></div>}
+                      <div className="text-sm text-gray-500 truncate">
+                        BV号: {bilibili.bvid}
+                        {bilibili.title && ` | ${bilibili.title}`}
+                      </div>
                     </div>
-                    <div className="text-sm text-gray-500 truncate">
-                      BV号: {inspiration.bilibili.bvid}
-                      {inspiration.bilibili.title &&
-                        ` | ${inspiration.bilibili.title}`}
-                    </div>
+                  )}
+
+                  <div className="text-gray-600 mb-3 line-clamp-3">
+                    {inspiration.contentPreview}
                   </div>
-                )}
 
-                <div className="text-gray-600 mb-3 line-clamp-3">
-                  {inspiration.content}
+                  {inspiration.tags && inspiration.tags.length > 0 && (
+                    <div className="mb-3 flex flex-wrap gap-1">
+                      {inspiration.tags.map((tag, index) => (
+                        <Tag key={index} color="blue">
+                          {tag}
+                        </Tag>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                {inspiration.tags && inspiration.tags.length > 0 && (
-                  <div className="mb-3 flex flex-wrap gap-1">
-                    {inspiration.tags.map((tag, index) => (
-                      <Tag key={index} color="blue">
-                        {tag}
-                      </Tag>
-                    ))}
-                  </div>
-                )}
+                <div className="text-sm text-gray-500 pb-6">
+                  <Space>
+                    <span>浏览: {inspiration.views}</span>
+                    <span>点赞: {inspiration.likes}</span>
+                  </Space>
+                </div>
               </div>
-
-              <div className="text-sm text-gray-500 pb-6">
-                <Space>
-                  <span>浏览: {inspiration.views}</span>
-                  <span>点赞: {inspiration.likes}</span>
-                </Space>
-              </div>
-            </div>
-          </Card>
-        ))}
+            </Card>
+          );
+        })}
       </div>
       {total > pageSize && (
         <Pagination

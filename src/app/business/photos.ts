@@ -40,6 +40,11 @@ class PhotosBusiness {
         return response.data;
     }
 
+    async getPhotoDetails(id: string, signal: AbortSignal): Promise<IPhoto> {
+        const response = await request.get<{ photo: IPhoto }>('photos', { id, view: 'detail' }, { signal });
+        return response.data.photo;
+    }
+
     async createPhoto(photo: Omit<IPhoto, '_id' | 'createdAt' | 'updatedAt'>): Promise<IPhoto> {
         const response = await request.post<{ photo: IPhoto }>('photos', photo);
         return response.data.photo;

@@ -33,7 +33,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               onChange={(e) =>
                 handleInputChange("googleTagManagerId", e.target.value)
               }
-              disabled={!isEditing}
+              readOnly={!isEditing}
               placeholder="请输入 GTM ID，格式如：GTM-XXXXXXX"
             />
           )}
@@ -57,7 +57,7 @@ export const AnalyticsTab: React.FC<AnalyticsTabProps> = ({
               onChange={(e) =>
                 handleInputChange("googleAdsenseId", e.target.value)
               }
-              disabled={!isEditing}
+              readOnly={!isEditing}
               placeholder="请输入 AdSense ID，格式如：6315396465673433"
             />
           )}

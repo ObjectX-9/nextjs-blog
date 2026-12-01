@@ -14,6 +14,7 @@ interface DouyinVideoInfo {
 interface DouyinVideoPreviewProps {
     url: string;
     className?: string;
+    autoPlay?: boolean;
 }
 
 const VIDEO_INFO_TTL = 30_000;
@@ -93,7 +94,7 @@ function useDouyinVideo(url: string) {
     return { ref, nearViewport, loading: !current, videoInfo: current?.videoInfo, error: current?.error };
 }
 
-export function DouyinVideoPreview({ url, className = '' }: DouyinVideoPreviewProps) {
+export function DouyinVideoPreview({ url, className = '', autoPlay }: DouyinVideoPreviewProps) {
     const { ref, nearViewport, loading, videoInfo, error } = useDouyinVideo(url);
 
     if (loading) {
@@ -125,6 +126,7 @@ export function DouyinVideoPreview({ url, className = '' }: DouyinVideoPreviewPr
         <video
             src={proxyUrl}
             controls
+            autoPlay={autoPlay}
             className={`w-full h-full object-contain bg-black rounded-lg ${className}`}
             poster={videoInfo.coverUrl}
             preload="none"

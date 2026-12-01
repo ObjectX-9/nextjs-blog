@@ -53,6 +53,7 @@ export interface ProjectRequirementsStats {
 }
 
 export type ProjectRequirementOption = Pick<IProjectRequirements, '_id' | 'title'>;
+export type ProjectRequirementEditorMetadata = Pick<IProjectRequirements, '_id' | 'title' | 'techSolutionOssPath' | 'reflectionOssPath'>;
 
 export interface IProjectRequirements {
     _id?: string;

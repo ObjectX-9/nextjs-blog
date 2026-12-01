@@ -1,18 +1,23 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { IExternalArticle, IExternalArticleCategory } from '@/app/model/external-article';
 import { externalArticlesService } from '@/app/business/external-articles';
 import { externalArticleCategoriesService } from '@/app/business/external-article-categories';
-import { message, Table, Button, Modal, Form, Input, Select, Space, Popconfirm, Card, ColorPicker } from 'antd';
+import { App as AntApp, Alert, Empty, Table, Button, Modal, Form, Input, Select, Space, Popconfirm, ColorPicker } from 'antd';
 import { PlusOutlined, EditOutlined, DeleteOutlined, LinkOutlined, FolderOutlined } from '@ant-design/icons';
 
 const { Option } = Select;
 
 export default function ExternalArticlesAdminPage() {
+  const { message } = AntApp.useApp();
   const [articles, setArticles] = useState<IExternalArticle[]>([]);
   const [categories, setCategories] = useState<IExternalArticleCategory[]>([]);
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const savingRef = useRef(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [total, setTotal] = useState(0);
@@ -38,6 +43,7 @@ export default function ExternalArticlesAdminPage() {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setListError(false);
     externalArticlesService.getExternalArticles({ page, limit: pageSize }, controller.signal)
       .then(({ items, pagination }) => {
         if (controller.signal.aborted) return;
@@ -49,8 +55,8 @@ export default function ExternalArticlesAdminPage() {
         setArticles(items);
         setTotal(pagination.total);
       })
-      .catch(error => {
-        if (!controller.signal.aborted) message.error('获取外部文章失败: ' + error);
+      .catch(() => {
+        if (!controller.signal.aborted) setListError(true);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -64,6 +70,7 @@ export default function ExternalArticlesAdminPage() {
 
   // 打开新增/编辑弹窗
   const openModal = (article?: IExternalArticle) => {
+    setSaveError('');
     setEditingArticle(article || null);
     setModalVisible(true);
     if (article) {
@@ -82,6 +89,7 @@ export default function ExternalArticlesAdminPage() {
 
   // 打开分类弹窗
   const openCategoryModal = (category?: IExternalArticleCategory) => {
+    setSaveError('');
     setEditingCategory(category || null);
     setCategoryModalVisible(true);
     if (category) {
@@ -100,19 +108,28 @@ export default function ExternalArticlesAdminPage() {
 
   // 保存外部文章
   const handleSave = async (values: any) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError('');
     try {
       if (editingArticle) {
-        await externalArticlesService.updateExternalArticle(editingArticle._id!, values);
+        const id = editingArticle._id!;
+        const updated = await externalArticlesService.updateExternalArticle(id, values);
+        setArticles(current => current.map(article => article._id === id ? { ...article, ...updated } : article));
         message.success('更新成功');
       } else {
         await externalArticlesService.createExternalArticle(values);
         message.success('创建成功');
         setPage(1);
+        setListRevision(revision => revision + 1);
       }
       closeModal();
-      setListRevision(revision => revision + 1);
-    } catch (error) {
-      message.error('保存失败: ' + error);
+    } catch {
+      setSaveError('保存失败，请重试。');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -129,6 +146,10 @@ export default function ExternalArticlesAdminPage() {
 
   // 保存分类
   const handleSaveCategory = async (values: any) => {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError('');
     try {
       if (editingCategory) {
         await externalArticleCategoriesService.updateCategory(editingCategory._id!, values);
@@ -139,8 +160,11 @@ export default function ExternalArticlesAdminPage() {
       }
       closeCategoryModal();
       fetchCategories();
-    } catch (error) {
-      message.error('保存失败: ' + error);
+    } catch {
+      setSaveError('保存失败，请重试。');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -155,11 +179,7 @@ export default function ExternalArticlesAdminPage() {
     }
   };
 
-  // 获取分类名称
-  const getCategoryName = (categoryId: string) => {
-    const category = categories.find(c => c._id === categoryId);
-    return category?.name || '未知分类';
-  };
+  const categoryNames = useMemo(() => new Map(categories.map(category => [category._id, category.name])), [categories]);
 
   const columns = [
     {
@@ -173,7 +193,7 @@ export default function ExternalArticlesAdminPage() {
           target="_blank" 
           rel="noopener noreferrer"
           title={text}
-          className="flex items-center text-blue-600 hover:text-blue-800 transition-colors"
+          className="admin-text-link flex items-center"
         >
           <LinkOutlined className="mr-2 flex-shrink-0" />
           <span className="truncate">
@@ -186,7 +206,7 @@ export default function ExternalArticlesAdminPage() {
       title: '分类',
       dataIndex: 'categoryId',
       key: 'categoryId',
-      render: (categoryId: string) => getCategoryName(categoryId),
+      render: (categoryId: string) => categoryNames.get(categoryId) || '未知分类',
     },
     {
       title: '收录时间',
@@ -202,6 +222,7 @@ export default function ExternalArticlesAdminPage() {
           <Button
             type="link"
             icon={<EditOutlined />}
+            disabled={loading}
             onClick={() => openModal(record)}
           >
             编辑
@@ -222,28 +243,30 @@ export default function ExternalArticlesAdminPage() {
   ];
 
   return (
-    <div className="p-6">
-      <Card>
-        <div className="flex justify-between items-center mb-4">
-          <h1 className="text-2xl font-bold">外部文章管理</h1>
-          <Space>
-            <Button
-              icon={<FolderOutlined />}
-              onClick={() => openCategoryModal()}
-            >
-              管理分类
-            </Button>
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              onClick={() => openModal()}
-            >
-              收录外部文章
-            </Button>
-          </Space>
-        </div>
+    <div className="min-w-0">
+      <div className="admin-page-heading">
+        <h1>外部文章管理</h1>
+        <Space wrap>
+          <Button
+            icon={<FolderOutlined />}
+            onClick={() => openCategoryModal()}
+          >
+            管理分类
+          </Button>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            onClick={() => openModal()}
+          >
+            收录外部文章
+          </Button>
+        </Space>
+      </div>
 
+      {listError && <Alert className="mb-4" type="error" showIcon message="无法加载收录文章" action={<Button onClick={() => setListRevision(revision => revision + 1)}>重试</Button>} />}
+      <div className="admin-settings-panel admin-table-card">
         <Table
+          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={listError ? "列表暂不可用" : "暂无收录文章"} /> }}
           columns={columns}
           dataSource={articles}
           rowKey="_id"
@@ -261,20 +284,25 @@ export default function ExternalArticlesAdminPage() {
             showTotal: (total) => `共 ${total} 条记录`,
           }}
         />
-      </Card>
+      </div>
 
       <Modal
         title={editingArticle ? '编辑外部文章' : '收录外部文章'}
         open={modalVisible}
-        onCancel={closeModal}
+        onCancel={() => { if (!saving) closeModal(); }}
         footer={null}
         width={600}
+        maskClosable={!saving}
+        closable={!saving}
+        keyboard={!saving}
       >
         <Form
           form={form}
           layout="vertical"
+          disabled={saving}
           onFinish={handleSave}
         >
+          {saveError && <Alert className="mb-4" type="error" showIcon message={saveError} />}
           <Form.Item
             name="title"
             label="文章标题"
@@ -313,7 +341,7 @@ export default function ExternalArticlesAdminPage() {
               <Button onClick={closeModal}>
                 取消
               </Button>
-              <Button type="primary" htmlType="submit">
+              <Button type="primary" htmlType="submit" loading={saving}>
                 {editingArticle ? '更新' : '收录'}
               </Button>
             </Space>
@@ -325,15 +353,20 @@ export default function ExternalArticlesAdminPage() {
       <Modal
         title={editingCategory ? '编辑分类' : '新建分类'}
         open={categoryModalVisible}
-        onCancel={closeCategoryModal}
+        onCancel={() => { if (!saving) closeCategoryModal(); }}
         footer={null}
         width={600}
+        maskClosable={!saving}
+        closable={!saving}
+        keyboard={!saving}
       >
         <Form
           form={categoryForm}
           layout="vertical"
+          disabled={saving}
           onFinish={handleSaveCategory}
         >
+          {saveError && <Alert className="mb-4" type="error" showIcon message={saveError} />}
           <Form.Item
             name="name"
             label="分类名称"
@@ -362,7 +395,7 @@ export default function ExternalArticlesAdminPage() {
               <Button onClick={closeCategoryModal}>
                 取消
               </Button>
-              <Button type="primary" htmlType="submit">
+              <Button type="primary" htmlType="submit" loading={saving}>
                 {editingCategory ? '更新' : '创建'}
               </Button>
             </Space>
@@ -376,7 +409,7 @@ export default function ExternalArticlesAdminPage() {
             {categories.map((category) => (
               <div
                 key={category._id}
-                className="flex items-center justify-between p-3 border border-gray-200 rounded-lg"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"
               >
                 <div className="flex items-center gap-3">
                   <div

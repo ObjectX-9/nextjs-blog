@@ -95,7 +95,10 @@ export interface ArticleOverview {
   articles: ArticleListItem[] | null;
 }
 
-export type ArticleTableItem = Pick<Article, '_id' | 'title' | 'categoryId' | 'status' | 'order' | 'updatedAt'>;
+export type ArticleTableItem = Pick<Article, '_id' | 'title' | 'categoryId' | 'status' | 'order' | 'updatedAt' | 'coverImage'>;
+export type ArticleEditorSettings = Pick<Article, 'title' | 'categoryId' | 'order' | 'status' | 'tags' | 'summary' | 'coverImage'>;
+export type ArticleEditorMetadata = ArticleEditorSettings & { contentPreview: string };
+export type ArticleCategoryOption = Pick<ArticleCategory, '_id' | 'name' | 'isAdminOnly'>;
 
 export interface PaginatedArticles<T = Article> {
   items: T[];

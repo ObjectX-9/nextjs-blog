@@ -1,7 +1,8 @@
 'use client';
 
+import AdminCardCover from "@/app/admin/components/AdminCardCover";
 import { useState } from 'react';
-import { Card, Input, Button, Typography, Space, message, Spin, Descriptions, Image } from 'antd';
+import { App as AntApp, Alert, Card, Input, Button, Typography, Space, Spin, Descriptions, Image } from 'antd';
 import { SearchOutlined, CopyOutlined, PlayCircleOutlined, DownloadOutlined } from '@ant-design/icons';
 
 const { Title, Text } = Typography;
@@ -16,16 +17,30 @@ interface VideoInfo {
 }
 
 export default function DouyinParsePage() {
+    const { message } = AntApp.useApp();
     const [url, setUrl] = useState('');
     const [loading, setLoading] = useState(false);
+    const [parseError, setParseError] = useState('');
     const [videoInfo, setVideoInfo] = useState<VideoInfo | null>(null);
 
     const handleParse = async () => {
-        if (!url.trim()) {
-            message.warning('请输入抖音视频链接');
+        if (loading) return;
+        const link = url.match(/https?:\/\/[^\s<>"，。！、]+/gi)?.find((candidate) => {
+            try {
+                const host = new URL(candidate).hostname.toLowerCase();
+                return host === 'douyin.com' || host.endsWith('.douyin.com')
+                    || host === 'iesdouyin.com' || host.endsWith('.iesdouyin.com')
+                    || host === 'vm.tiktok.com';
+            } catch {
+                return false;
+            }
+        });
+        if (!link) {
+            setParseError('请输入有效的抖音分享链接，可直接粘贴完整分享文案。');
             return;
         }
 
+        setParseError('');
         setLoading(true);
         setVideoInfo(null);
 
@@ -33,7 +48,7 @@ export default function DouyinParsePage() {
             const res = await fetch('/api/douyin/parse', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: url.trim() }),
+                body: JSON.stringify({ url: link }),
             });
 
             const data = await res.json();
@@ -45,20 +60,24 @@ export default function DouyinParsePage() {
             setVideoInfo(data);
             message.success('解析成功');
         } catch (error) {
-            message.error(error instanceof Error ? error.message : '解析失败');
+            setParseError(error instanceof Error ? error.message : '解析失败，请重试。');
         } finally {
             setLoading(false);
         }
     };
 
 
-    const copyToClipboard = (text: string, label: string) => {
-        navigator.clipboard.writeText(text);
-        message.success(`${label}已复制`);
+    const copyToClipboard = async (text: string, label: string) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            message.success(`${label}已复制`);
+        } catch {
+            message.error('复制失败，可从结果中手动复制链接。');
+        }
     };
 
     return (
-        <div className="container mx-auto px-4 py-8 max-w-4xl">
+        <div className="min-w-0">
             <Title level={2}>抖音视频解析</Title>
             <Text type="secondary" className="mb-6 block">
                 输入抖音分享链接，获取无水印视频地址
@@ -69,8 +88,10 @@ export default function DouyinParsePage() {
                     <Input
                         size="large"
                         placeholder="粘贴抖音分享链接，如: https://v.douyin.com/xxxxx/"
+                        aria-label="抖音分享链接"
                         value={url}
-                        onChange={(e) => setUrl(e.target.value)}
+                        disabled={loading}
+                        onChange={(e) => { setUrl(e.target.value); setParseError(''); }}
                         onPressEnter={handleParse}
                         allowClear
                     />
@@ -80,10 +101,12 @@ export default function DouyinParsePage() {
                         icon={<SearchOutlined />}
                         onClick={handleParse}
                         loading={loading}
+                        disabled={!url.trim()}
                     >
                         解析
                     </Button>
                 </Space.Compact>
+                {parseError && <Alert className="mt-3" type="error" showIcon message={parseError} />}
             </Card>
 
             {loading && (
@@ -96,23 +119,12 @@ export default function DouyinParsePage() {
             )}
 
             {videoInfo && !loading && (
-                <Card title="解析结果">
-                    <div className="flex flex-col md:flex-row gap-6">
-                        {/* 封面预览 */}
-                        <div className="flex-shrink-0">
-                            {videoInfo.coverUrl && (
-                                <Image
-                                    src={videoInfo.coverUrl}
-                                    alt="视频封面"
-                                    width={200}
-                                    style={{ borderRadius: 8 }}
-                                    fallback="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/+F9PQAJpAN4pokyXwAAAABJRU5ErkJggg=="
-                                />
-                            )}
-                        </div>
-
-
-                        {/* 视频信息 */}
+                <Card
+                    title="解析结果"
+                    className="overflow-hidden"
+                    cover={videoInfo.coverUrl ? <AdminCardCover src={videoInfo.coverUrl} variant="wide" fit="contain" /> : undefined}
+                >
+                    <div>
                         <div className="flex-1">
                             <Descriptions column={1} size="small">
                                 <Descriptions.Item label="标题">

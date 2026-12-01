@@ -1,78 +1,77 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Article, ArticleStatus, ArticleCountByCategory } from '@/app/model/article';
-import { Input, Button, Select, InputNumber, Space, Tag, Typography, Form, Spin, message } from 'antd';
+import { ArticleStatus, type ArticleEditorMetadata, type ArticleCategoryOption } from '@/app/model/article';
+import { App as AntApp, Input, Button, Select, InputNumber, Space, Tag, Typography, Form, Spin } from 'antd';
 import { PlusOutlined, EditOutlined } from '@ant-design/icons';
 import { articlesService } from '@/app/business/articles';
+import { preloadAdminMarkdownEditor } from '@/app/admin/components/AdminMarkdownEditor';
+import { OpenArticleContentContext } from './article-edit-context';
+import { preloadArticleContent } from './article-content-preload';
 
 const { TextArea } = Input;
 const { Title, Text } = Typography;
 
 const EditArticlePage = ({ params }: { params: { id: string } }) => {
+  const { message } = AntApp.useApp();
   const router = useRouter();
-  const [article, setArticle] = useState<Article>({
+  const openContent = useContext(OpenArticleContentContext);
+  const [article, setArticle] = useState<ArticleEditorMetadata>({
     title: '',
-    content: '',
-    ossPath: '',
+    contentPreview: '',
     status: ArticleStatus.DRAFT,
-    createdAt: new Date().toISOString(),
   });
-  const [categories, setCategories] = useState<ArticleCountByCategory[]>([]);
+  const [categories, setCategories] = useState<ArticleCategoryOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [newTag, setNewTag] = useState('');
 
-  // 获取文章数据
   useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(false);
+    const { signal } = controller;
+    const loadEditor = async () => {
+      if (signal.aborted) return;
       try {
-        const [articleResponse, categoriesResponse] = await Promise.all([
-          articlesService.getArticle(params.id),
-          articlesService.getArticleCountByCategory()
+        const [metadata, categoryOptions] = await Promise.all([
+          articlesService.getEditorMetadata(params.id, signal),
+          articlesService.getCategoryOptions(signal),
         ]);
-
-        setArticle(articleResponse);
-        if (articleResponse.tags) {
-          setTags(articleResponse.tags);
-        }
-
-        if (categoriesResponse) {
-          setCategories(categoriesResponse);
-        }
-      } catch (error) {
-        message.error('获取数据失败');
+        if (signal.aborted) return;
+        setArticle(metadata);
+        setTags(metadata.tags ?? []);
+        setCategories(categoryOptions);
+      } catch {
+        if (!signal.aborted) setLoadError(true);
       } finally {
-        setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     };
-
-    fetchData();
+    queueMicrotask(() => void loadEditor());
+    return () => controller.abort();
   }, [params.id]);
 
   // 保存文章
   const handleSave = async (status?: ArticleStatus) => {
+    if (saving || !article.title.trim()) return;
     try {
       setSaving(true);
-      const updatedArticle = {
-        ...article,
-        tags,
-        status: status || article.status,
-        updatedAt: new Date().toISOString(),
-      };
+      const { title, order, categoryId, summary, coverImage } = article;
+      await articlesService.updateEditorMetadata(params.id, {
+        title, order, categoryId, summary, coverImage, tags,
+        status: status ?? article.status,
+      });
 
-      const response = await articlesService.updateArticle(params.id, updatedArticle);
-
-      if (response) {
-        message.success('保存成功');
-        if (status === ArticleStatus.PUBLISHED) {
-          router.push('/admin/articles');
-        }
+      if (status) {
+        setArticle(current => ({ ...current, status }));
       }
+      message.success('保存成功');
+      if (status === ArticleStatus.PUBLISHED) router.push('/admin/articles');
     } catch (error) {
       message.error('保存失败');
     } finally {
@@ -101,33 +100,46 @@ const EditArticlePage = ({ params }: { params: { id: string } }) => {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-3 p-6">
+        <p role="alert">无法加载这篇文章，请返回列表后重试。</p>
+        <Link href="/admin/articles" className="admin-text-link">返回文章管理</Link>
+      </div>
+    );
+  }
+
   return (
-    <div className="p-6 max-w-6xl mx-auto">
-      <div className="mb-6 flex justify-between items-center">
+    <div className="mx-auto max-w-6xl p-4 sm:p-6">
+      <Link href="/admin/articles" className="mb-4 inline-block text-sm text-muted-foreground hover:text-foreground">返回文章管理</Link>
+      <div className="admin-page-heading">
         <Title level={2} style={{ margin: 0 }}>编辑文章</Title>
-        <Space>
+        <Space wrap>
           <Button
             onClick={() => handleSave()}
             loading={saving}
-            type="primary"
+            disabled={!article.title.trim()}
+            type={article.status === ArticleStatus.PUBLISHED ? "primary" : "default"}
           >
-            保存草稿
+            {article.status === ArticleStatus.PUBLISHED ? "保存修改" : "保存草稿"}
           </Button>
-          <Button
-            onClick={() => handleSave(ArticleStatus.PUBLISHED)}
-            loading={saving}
-            type="primary"
-            className="bg-green-500 hover:bg-green-600"
-          >
-            发布文章
-          </Button>
+          {article.status !== ArticleStatus.PUBLISHED && (
+            <Button
+              onClick={() => handleSave(ArticleStatus.PUBLISHED)}
+              loading={saving}
+              disabled={!article.title.trim()}
+              type="primary"
+            >
+              发布文章
+            </Button>
+          )}
         </Space>
       </div>
 
-      <Form layout="vertical" className="space-y-6">
+      <Form layout="vertical" className="admin-settings-panel space-y-4" disabled={saving}>
         {/* 基本信息 */}
-        <div className="grid grid-cols-3 gap-6">
-          <div className="col-span-2">
+        <div className="grid gap-x-4 sm:grid-cols-3">
+          <div className="min-w-0 sm:col-span-2">
             <Form.Item label="文章标题" required>
               <Input
                 value={article.title}
@@ -146,7 +158,7 @@ const EditArticlePage = ({ params }: { params: { id: string } }) => {
               />
             </Form.Item>
           </div>
-          <div className="col-span-2">
+          <div className="min-w-0 sm:col-span-2">
             <Form.Item label="文章分类">
               <Select
                 value={article.categoryId || undefined}
@@ -161,11 +173,11 @@ const EditArticlePage = ({ params }: { params: { id: string } }) => {
                 {categories && categories.length > 0 ? (
                   categories.map(category => (
                     <Select.Option
-                      key={category.categoryId}
-                      value={category.categoryId}
+                      key={category._id}
+                      value={category._id}
                     >
                       <div className="flex items-center justify-between">
-                        <span>{category.categoryName}</span>
+                        <span>{category.name}</span>
                         {category.isAdminOnly && (
                           <span className="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full">
                             管理员可见
@@ -261,6 +273,15 @@ const EditArticlePage = ({ params }: { params: { id: string } }) => {
               <Link
                 href={`/admin/articles/edit/${params.id}/content`}
                 className="text-blue-500 hover:text-blue-600"
+                onPointerEnter={preloadAdminMarkdownEditor}
+                onFocus={preloadAdminMarkdownEditor}
+                onClick={(event) => {
+                  if (!openContent || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  preloadAdminMarkdownEditor();
+                  preloadArticleContent(params.id);
+                  openContent();
+                }}
               >
                 <Space>
                   <EditOutlined />
@@ -271,10 +292,10 @@ const EditArticlePage = ({ params }: { params: { id: string } }) => {
           }
         >
           <div className="p-4 bg-gray-50 rounded-lg">
-            {article.content ? (
+            {article.contentPreview ? (
               <div className="prose max-w-none">
                 <Text className="line-clamp-3 text-gray-600">
-                  {article.content}
+                  {article.contentPreview}
                 </Text>
               </div>
             ) : (

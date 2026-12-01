@@ -11,6 +11,11 @@ export const getExternalArticleCategoryCounts = unstable_cache(async () => {
     return counts.flatMap(({ _id, count }) => typeof _id === "string" ? [{ _id, count }] : []);
 }, [externalArticleCountsTag], { revalidate: 30, tags: [externalArticleCountsTag] });
 
+export const getExternalArticleTotal = unstable_cache(async () => {
+    const collection = await externalArticleDb.getRawCollection();
+    return collection.countDocuments({}, { hint: '_id_' });
+}, ['external-article-admin-total'], { revalidate: 20, tags: [externalArticleCountsTag] });
+
 export function invalidateExternalArticleCategoryCounts() {
     revalidateTag(externalArticleCountsTag);
 }

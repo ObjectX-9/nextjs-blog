@@ -1,10 +1,7 @@
 import SkillDetails from "@/components/SkillDetails";
-import { allWorkSkills, workSkillsConfig } from "@/config/work-skills";
 
-export function generateStaticParams() {
-  return allWorkSkills.map(({ id }) => ({ id }));
-}
+export const dynamic = "force-dynamic";
 
-export default function WorkSkillDetailsPage({ params }: { params: { id: string } }) {
-  return <SkillDetails id={params.id} collection={workSkillsConfig} />;
+export default function WorkSkillsDetailsPage({ params }: { params: { id: string } }) {
+  return <SkillDetails id={params.id} href="/work-skills" />;
 }

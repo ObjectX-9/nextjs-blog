@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
-import { Form, Input, Select, Upload, Button, Card, message, Space, Alert, Typography } from 'antd';
+import { App as AntApp, Form, Input, Select, Upload, Button, Card, Space, Alert, Typography } from 'antd';
 import { PlusOutlined, LoadingOutlined, DeleteOutlined, LinkOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { DouyinVideoPreview } from '@/components/DouyinVideoPreview';
 import { IInspirationVideo } from '@/app/model/inspiration';
@@ -13,12 +13,16 @@ import { extractBilibiliInfo } from '@/app/utils/bilibili';
 const { TextArea } = Input;
 
 export default function NewInspiration() {
+  const { message } = AntApp.useApp();
   const [form] = Form.useForm();
   const router = useRouter();
   const [images, setImages] = useState<string[]>([]);
   const [videos, setVideos] = useState<IInspirationVideo[]>([]);
   const [links, setLinks] = useState<Array<{ title: string; url: string; icon?: string }>>([]);
   const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
+  const [saveError, setSaveError] = useState("");
   const [bilibiliInfo, setBilibiliInfo] = useState<{ bvid: string; page?: number } | null>(null);
   const [bilibiliError, setBilibiliError] = useState<string>('');
   const [douyinUrl, setDouyinUrl] = useState('');
@@ -41,7 +45,7 @@ export default function NewInspiration() {
       });
       const data = await response.json();
       if (data.url) {
-        setImages([...images, data.url]);
+        setImages(previous => [...previous, data.url]);
         message.success('图片上传成功');
       } else {
         throw new Error('上传失败');
@@ -98,8 +102,12 @@ export default function NewInspiration() {
   };
 
   const handleSubmit = async (values: any) => {
+    if (savePending.current || uploading) return;
+    savePending.current = true;
+    setSaving(true);
+    setSaveError("");
     const newInspiration = {
-      title: values.title,
+      title: values.title?.trim() || values.content.trim().slice(0, 50),
       content: values.content,
       status: values.status,
       tags: values.tags || [],
@@ -118,13 +126,15 @@ export default function NewInspiration() {
         body: JSON.stringify(newInspiration),
       });
 
-      if (response.ok) {
-        message.success('创建成功');
-        router.push('/admin/inspirations');
-      }
+      if (!response.ok) throw new Error("保存请求失败");
+      message.success('创建成功');
+      router.push('/admin/inspirations');
     } catch (error) {
       console.error('Error creating inspiration:', error);
-      message.error('创建失败');
+      setSaveError("创建失败，当前输入已保留，可以重试。");
+    } finally {
+      savePending.current = false;
+      setSaving(false);
     }
   };
 
@@ -140,22 +150,24 @@ export default function NewInspiration() {
   );
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-20">
-      <div className="container mx-auto px-4 py-8">
+    <div className="pb-6">
+      <div className="min-w-0">
         <Card className="max-w-2xl mx-auto">
           <h1 className="text-2xl font-bold mb-6">新建灵感笔记</h1>
 
           <Form
             form={form}
             layout="vertical"
+            disabled={saving}
             onFinish={handleSubmit}
             initialValues={{ status: 'draft' }}
           >
+            {saveError && <Alert className="mb-4" type="error" showIcon message={saveError} />}
             <Form.Item
               label="标题"
               name="title"
             >
-              <Input placeholder="请输入标题（选填）" />
+              <Input placeholder="选填，留空时使用正文开头" />
             </Form.Item>
 
             <Form.Item label="图片">
@@ -206,7 +218,7 @@ export default function NewInspiration() {
             <Form.Item
               label="内容"
               name="content"
-              rules={[{ required: true, message: '请输入内容' }]}
+              rules={[{ required: true, whitespace: true, message: '请输入内容' }]}
             >
               <TextArea rows={4} />
             </Form.Item>
@@ -338,10 +350,10 @@ export default function NewInspiration() {
 
             <Form.Item>
               <Space>
-                <Button type="primary" htmlType="submit">
+                <Button type="primary" htmlType="submit" loading={saving} disabled={uploading}>
                   创建
                 </Button>
-                <Button onClick={() => router.back()}>
+                <Button disabled={saving} onClick={() => router.push("/admin/inspirations")}>
                   取消
                 </Button>
               </Space>

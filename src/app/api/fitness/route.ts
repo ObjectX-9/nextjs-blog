@@ -3,6 +3,7 @@ import { ApiErrors, errorResponse, successResponse, withErrorHandler } from "../
 import { fitnessRecordDb } from "@/utils/db-instances";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 import { verifyAdmin } from "@/utils/auth";
+import { fitnessAdminCount } from "../admin-record-counts";
 
 interface FitnessRecordResponse {
     records: IFitnessRecord[];
@@ -40,7 +41,7 @@ export const GET = withErrorHandler<[Request], FitnessRecordResponse>(async (req
         return successResponse({ records: await items });
     }
 
-    const [records, total] = await Promise.all([items, fitnessRecordDb.countDocuments(filter)]);
+    const [records, total] = await Promise.all([items, isAdmin ? fitnessAdminCount.read() : fitnessRecordDb.countDocuments(filter)]);
 
     const response: FitnessRecordResponse = {
         records,
@@ -83,6 +84,7 @@ export const POST = withErrorHandler<[Request], { record?: IFitnessRecord; inser
         }));
 
         const result = await fitnessRecordDb.insertMany(recordsToInsert);
+        fitnessAdminCount.invalidate();
 
         return successResponse({ insertedCount: result.length });
     } else {
@@ -101,6 +103,7 @@ export const POST = withErrorHandler<[Request], { record?: IFitnessRecord; inser
         };
 
         const result = await fitnessRecordDb.insertOne(record);
+        fitnessAdminCount.invalidate();
 
         return successResponse({ record: result });
     }
@@ -120,15 +123,8 @@ export const PUT = withErrorHandler<[Request], { record: IFitnessRecord }>(async
         updatedAt: new Date().toISOString(),
     };
 
-    const updateResult = await fitnessRecordDb.updateOne({ _id: data._id }, { $set: updateData });
-
-    if (updateResult.matchedCount > 0) {
-        // 获取更新后的文档
-        const updatedRecord = await fitnessRecordDb.findById(data._id!);
-        if (updatedRecord) {
-            return successResponse({ record: updatedRecord });
-        }
-    }
+    const record = await fitnessRecordDb.updateByIdAndRead(data._id!, { $set: updateData });
+    if (record) return successResponse({ record });
 
     return errorResponse(ApiErrors.NOT_FOUND('健身记录未找到'));
 });
@@ -139,16 +135,10 @@ export const DELETE = withErrorHandler<[Request], { record: IFitnessRecord }>(as
 
     RequestValidator.validateRequired({ id }, ['id']);
 
-    // 先获取要删除的文档
-    const recordToDelete = await fitnessRecordDb.findById(id!);
-    if (!recordToDelete) {
-        return errorResponse(ApiErrors.NOT_FOUND('健身记录未找到'));
-    }
-
-    const result = await fitnessRecordDb.deleteOne({ _id: id });
-
-    if (result.deletedCount > 0) {
-        return successResponse({ record: recordToDelete });
+    const record = await fitnessRecordDb.deleteByIdAndRead(id!);
+    if (record) {
+      fitnessAdminCount.invalidate();
+      return successResponse({ record });
     }
 
     return errorResponse(ApiErrors.NOT_FOUND('健身记录未找到'));

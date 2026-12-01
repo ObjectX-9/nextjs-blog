@@ -24,6 +24,8 @@ export interface ITimelineEvent {
   updatedAt?: string;
 }
 
+export type TimelineEditorSettings = Pick<ITimelineEvent, 'title' | 'description'> & { isAdminOnly: boolean };
+
 // 数据库接口（用于 MongoDB）
 export interface ITimelineEventDocument {
   _id?: ObjectId;

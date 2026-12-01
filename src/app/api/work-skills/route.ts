@@ -1,30 +1,38 @@
 import { Binary } from "mongodb";
 import { revalidateTag, unstable_cache } from "next/cache";
 import { NextResponse } from "next/server";
-import { verticalSkillsConfig, workSkillsConfig } from "@/config/work-skills";
 import { MAX_ARCHIVE_BYTES, readSkillArchive } from "@/lib/work-skill-archive";
-import { workSkillAssetUrl, workSkillsCollection } from "@/lib/work-skills";
+import { getSkillCollections, readSkillMetadata, workSkillAssetUrl, workSkillsCollection, workSkillsListTag } from "@/lib/work-skills";
 import { verifyAdmin } from "@/utils/auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const workSkillsListTag = "work-skills-list";
+const getWorkSkillsList = unstable_cache(async (includeExamples: boolean) => {
+  if (includeExamples) await getSkillCollections();
 
-const getWorkSkillsList = unstable_cache(async () => {
   const collection = await workSkillsCollection();
-  const skills = await collection.find({}, {
-    projection: { title: 1, description: 1, categoryId: 1, coverPath: 1 },
-  }).sort({ createdAt: -1 }).toArray();
+  const skills = await collection.find({
+    hidden: { $ne: true },
+    ...(includeExamples ? {} : { bundled: { $ne: true } }),
+  }, {
+    projection: { title: 1, description: 1, categoryId: 1, coverPath: 1, bundled: 1 },
+  }).sort({ bundled: 1, order: 1, createdAt: -1 }).toArray();
 
-  return skills.map(({ _id, title, description, categoryId, coverPath }) => ({
-    id: _id.toHexString(), title, description, categoryId,
-    imageUrl: coverPath ? workSkillAssetUrl(_id.toHexString(), coverPath) : undefined,
-  }));
+  return skills.map(({ _id, title, description, categoryId, coverPath, bundled }) => {
+    const id = _id.toString();
+    return {
+      id, title, description, categoryId,
+      imageUrl: coverPath ? workSkillAssetUrl(id, coverPath) : undefined,
+      downloadUrl: bundled ? `/api/work-skills/${id}/download` : undefined,
+      bundled,
+    };
+  });
 }, [workSkillsListTag], { tags: [workSkillsListTag], revalidate: 30 });
 
-export async function GET() {
-  return NextResponse.json(await getWorkSkillsList());
+export async function GET(request: Request) {
+  const includeExamples = new URL(request.url).searchParams.get("includeExamples") === "true";
+  return NextResponse.json(await getWorkSkillsList(includeExamples));
 }
 
 export async function POST(request: Request) {
@@ -36,13 +44,9 @@ export async function POST(request: Request) {
   }
 
   const form = await request.formData().catch(() => null);
-  const title = form?.get("title")?.toString().trim() ?? "";
-  const description = form?.get("description")?.toString().trim() ?? "";
-  const categoryId = form?.get("categoryId")?.toString() ?? "";
+  const metadata = await readSkillMetadata(form);
   const file = form?.get("file");
-  const categories = [...workSkillsConfig.categories, ...verticalSkillsConfig.categories];
-  if (!title || title.length > 80 || !description || description.length > 300 ||
-      !categories.some(({ id }) => id === categoryId)) {
+  if (!metadata) {
     return NextResponse.json({ error: "请填写名称、简介并选择分类" }, { status: 400 });
   }
   if (!file || typeof file === "string" || !/\.zip$/i.test(file.name) || !file.size) {
@@ -60,12 +64,12 @@ export async function POST(request: Request) {
 
   const collection = await workSkillsCollection();
   const { insertedId } = await collection.insertOne({
-    title, description, categoryId, ...contents,
+    ...metadata, ...contents,
     filename: file.name,
     archive: new Binary(bytes),
     createdAt: new Date(),
   });
   revalidateTag(workSkillsListTag);
 
-  return NextResponse.json({ id: insertedId.toHexString() }, { status: 201 });
+  return NextResponse.json({ id: insertedId.toString() }, { status: 201 });
 }

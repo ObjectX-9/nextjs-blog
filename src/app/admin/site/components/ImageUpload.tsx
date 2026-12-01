@@ -1,7 +1,7 @@
-import { Form, Input, Upload, Button } from "antd";
+import { useRef } from "react";
+import { Button, Form, Input } from "antd";
 import { UploadOutlined } from "@ant-design/icons";
 import Image from "next/image";
-import { useEffect } from "react";
 import { FileState } from "../types";
 
 interface ImageUploadProps {
@@ -10,11 +10,12 @@ interface ImageUploadProps {
   value: string;
   isEditing: boolean;
   fileState: FileState;
-  handleInputChange: (field: string, value: any) => void;
+  handleInputChange: (field: string, value: string) => void;
   handleFileSelect: (field: string, file: File) => void;
+  handleRemoveFile: (field: string) => void;
 }
 
-export const ImageUpload = ({
+export function ImageUpload({
   field,
   label,
   value,
@@ -22,60 +23,69 @@ export const ImageUpload = ({
   fileState,
   handleInputChange,
   handleFileSelect,
-}: ImageUploadProps) => {
-  // 获取预览URL，优先使用临时预览URL，如果没有则使用已保存的URL
+  handleRemoveFile,
+}: ImageUploadProps) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const inputId = `site-image-${field.replace(".", "-")}`;
+  const selectedFile = fileState.selectedFiles[field];
   const previewUrl = fileState.previewUrls[field] || value;
-
-  // 在组件卸载时清理预览URL
-  useEffect(() => {
-    return () => {
-      const url = fileState.previewUrls[field];
-      if (url) {
-        URL.revokeObjectURL(url);
-      }
-    };
-  }, [field, fileState.previewUrls]);
+  const optimizedPreview = previewUrl?.startsWith('/uploads/')
+    || /^https:\/\/next-blog\.oss-cn-beijing\.aliyuncs\.com(?:\/|$)/i.test(previewUrl);
 
   return (
-    <Form.Item label={label} className="mb-4">
-      <Input
-        value={value}
-        onChange={(e) => handleInputChange(field, e.target.value)}
-        disabled={!isEditing}
-        className="mb-2"
-      />
-      {isEditing && (
-        <Upload
-          accept="image/*"
-          beforeUpload={(file) => {
-            console.log('Upload beforeUpload:', file);
-            handleFileSelect(field, file);
-            return false;
-          }}
-          showUploadList={false}
-          maxCount={1}
-        >
-          <Button
-            icon={<UploadOutlined />}
-            disabled={fileState.isUploading[field]}
-          >
-            选择图片
-          </Button>
-        </Upload>
-      )}
-      {previewUrl && (
-        <div className="mt-2">
+    <Form.Item label={label} htmlFor={inputId}>
+      <div className="site-settings-image">
+        {previewUrl && (
           <Image
             src={previewUrl}
             alt={label}
-            width={100}
-            height={100}
-            className="rounded border"
-            priority={false}
-            unoptimized={true}
+            width={56}
+            height={56}
+            className="site-settings-image-preview"
+            unoptimized={!optimizedPreview}
           />
+        )}
+        <div className="min-w-0 flex-1 space-y-2">
+          <Input
+            id={inputId}
+            value={value}
+            onChange={(event) => handleInputChange(field, event.target.value)}
+            readOnly={!isEditing || !!selectedFile}
+            placeholder={isEditing ? "输入图片地址" : "未设置"}
+          />
+          {isEditing && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  if (file) handleFileSelect(field, file);
+                  event.currentTarget.value = "";
+                }}
+              />
+              <Button
+                icon={<UploadOutlined />}
+                size="small"
+                aria-label={`选择${label}图片`}
+                onClick={() => fileInput.current?.click()}
+              >
+                {selectedFile ? "更换图片" : "选择图片"}
+              </Button>
+              {selectedFile && (
+                <Button type="text" size="small" onClick={() => handleRemoveFile(field)} aria-label={`撤销${label}图片选择`}>
+                  撤销选择
+                </Button>
+              )}
+            </div>
+          )}
+          {selectedFile && (
+            <p className="break-all text-xs text-muted-foreground">待保存 · {selectedFile.name}</p>
+          )}
         </div>
-      )}
+      </div>
     </Form.Item>
   );
-};
+}

@@ -3,27 +3,29 @@
 import { Sun, List, BarChart } from "lucide-react";
 
 interface TodoSidebarProps {
+    embedded?: boolean;
     activeTab: string;
     onTabChange: (tab: string) => void;
     stats: any;
 }
 
 export function TodoSidebar({
+    embedded = false,
     activeTab,
     onTabChange,
     stats
 }: TodoSidebarProps) {
     return (
-        <div className="w-64 border-r border-gray-200 h-full flex-shrink-0 overflow-y-auto">
-            <div className="p-4 border-b border-gray-200">
+        <div className={`shrink-0 overflow-y-auto border-gray-200 ${embedded ? "w-full border-b sm:h-full sm:w-64 sm:border-b-0 sm:border-r" : "h-full w-64 border-r"}`}>
+            <div className={`border-b border-gray-200 p-4 ${embedded ? "hidden sm:block" : ""}`}>
                 <h1 className="text-xl font-medium text-gray-800">待办事项</h1>
                 <p className="text-sm text-gray-500 mt-1">管理您的任务和项目</p>
             </div>
 
             {/* 分类列表 - 美化版 */}
             <div className="py-4 px-3">
-                <h3 className="px-2 text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">视图</h3>
-                <div className="space-y-2">
+                <h3 className={`mb-3 px-2 text-xs font-medium uppercase tracking-wider text-gray-500 ${embedded ? "hidden sm:block" : ""}`}>视图</h3>
+                <div className={embedded ? "flex flex-wrap gap-2 sm:block sm:space-y-2" : "space-y-2"}>
                     <div
                         className={`group relative flex items-center gap-3 cursor-pointer p-3 rounded-xl transition-all duration-200 ${activeTab === 'daily'
                             ? 'bg-white shadow-md border border-gray-300 text-gray-800'
@@ -82,7 +84,7 @@ export function TodoSidebar({
 
             {/* 统计信息 - 美化版 */}
             {stats && (
-                <div className="px-4 py-4 mt-2 border-t border-gray-200">
+                <div className={`mt-2 border-t border-gray-200 p-4 ${embedded ? "hidden sm:block" : ""}`}>
                     <h3 className="text-xs font-medium text-gray-500 uppercase tracking-wider mb-3">统计信息</h3>
                     <div className="space-y-3">
                         <div className="flex justify-between items-center">

@@ -9,11 +9,15 @@ export const GET = withErrorHandler<[Request], { workspaceItems: IWorkspaceItem[
   const limit = apiParams.getNumber('limit');
 
   // 如果有分页参数，使用分页查询
-  if (page && limit) {
+  if (page !== undefined && limit !== undefined) {
+    if (!Number.isSafeInteger((page - 1) * limit) || page < 1 || limit < 1 || limit > 100) {
+      throw ApiErrors.BAD_REQUEST('分页参数无效');
+    }
     const result = await workspaceItemDb.paginate({}, {
       page,
       limit,
-      sort: { createdAt: -1 }
+      sort: { createdAt: -1, _id: -1 },
+      projection: { product: 1, specs: 1, buyAddress: 1, buyLink: 1, createdAt: 1, updatedAt: 1 },
     });
 
     return paginatedResponse(result.items, result.pagination, '获取工作空间物品成功');
@@ -50,7 +54,7 @@ export const PUT = withErrorHandler<[Request], { workspaceItem: any }>(async (re
     ...(data.product && { product: data.product }),
     ...(data.specs && { specs: data.specs }),
     ...(data.buyAddress && { buyAddress: data.buyAddress }),
-    ...(data.buyLink && { buyLink: data.buyLink }),
+    ...(typeof data.buyLink === "string" && { buyLink: data.buyLink }),
     updatedAt: new Date().toISOString(),
   };
 

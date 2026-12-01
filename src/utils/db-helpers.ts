@@ -178,6 +178,15 @@ export function createDbHelper<T extends FrontendDocument>(collectionName: strin
       return this.updateOne({ _id: id }, update);
     },
 
+    async updateByIdAndRead(id: string, update: UpdateFilter<any>): Promise<T | null> {
+      const coll = await getCollection();
+      const doc = await coll.findOneAndUpdate({ _id: IdHelper.toObjectId(id) }, update, {
+        returnDocument: 'after',
+        includeResultMetadata: false,
+      });
+      return doc ? IdHelper.convertDocumentIds<T>(doc) : null;
+    },
+
     /**
      * 删除单个文档
      */
@@ -201,6 +210,12 @@ export function createDbHelper<T extends FrontendDocument>(collectionName: strin
      */
     async deleteById(id: string): Promise<DeleteResult> {
       return this.deleteOne({ _id: id });
+    },
+
+    async deleteByIdAndRead(id: string): Promise<T | null> {
+      const coll = await getCollection();
+      const doc = await coll.findOneAndDelete({ _id: IdHelper.toObjectId(id) }, { includeResultMetadata: false });
+      return doc ? IdHelper.convertDocumentIds<T>(doc) : null;
     },
 
     /**

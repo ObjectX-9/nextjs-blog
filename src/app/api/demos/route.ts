@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/mongodb";
-import { ObjectId } from "mongodb";
+import { ObjectId, type Db } from "mongodb";
+import { DEMO_ADMIN_PAGE_SIZE, type DemoAdminPage } from "@/app/model/demo";
 import { IServerDemo } from "@/app/model/server-types";
-import { invalidateDemoCategoryCounts } from "./category-counts";
+import { getDemoCategoryCounts, invalidateDemoCategoryCounts } from "./category-counts";
 
 interface DemoInput {
   name: string;
@@ -16,6 +17,37 @@ interface DemoInput {
 
 interface DemoUpdateInput extends Partial<DemoInput> {
   _id: string;
+}
+
+async function getAdminDemoPage(db: Db, page: number, categoryId: string | null): Promise<DemoAdminPage> {
+  const [records, counts] = await Promise.all([
+    db.collection('demoCategories').find({}, { projection: { name: 1, description: 1 } }).toArray(),
+    getDemoCategoryCounts(),
+  ]);
+  const countsById = new Map(counts.map(({ _id, count }) => [_id, count]));
+  const categories = records.map(({ _id, name, description }) => ({
+    _id: _id.toString(), name, description, count: countsById.get(_id.toString()) ?? 0,
+  }));
+  const visibleCategories = categoryId ? records.filter(({ _id }) => _id.toString() === categoryId) : records;
+  if (!visibleCategories.length) return { categories, demos: [], total: 0 };
+
+  // Older demos can store a string category ID instead of an ObjectId.
+  const ids = visibleCategories.flatMap(({ _id }) => [_id, _id.toString()]);
+  const collection = db.collection<Omit<IServerDemo, 'categoryId'> & { categoryId: ObjectId | string }>('demos');
+  const filter = { categoryId: { $in: ids } };
+  const [items, total] = await Promise.all([
+    collection.find(filter, { projection: { name: 1, description: 1, url: 1, gifUrl: 1, categoryId: 1, tags: 1, completed: 1 } })
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * DEMO_ADMIN_PAGE_SIZE)
+      .limit(DEMO_ADMIN_PAGE_SIZE)
+      .toArray(),
+    collection.countDocuments(filter),
+  ]);
+
+  const demos = items.map(({ _id, name, description, url, gifUrl, categoryId, tags, completed }) => ({
+    _id: _id.toString(), name, description, url, gifUrl, categoryId: categoryId.toString(), tags, completed,
+  }));
+  return { categories, demos, total };
 }
 
 // 创建新的 demo
@@ -70,6 +102,14 @@ export async function GET(request: Request) {
     const tag = searchParams.get("tag");
     
     const db = await getDb();
+    if (searchParams.get('view') === 'admin') {
+      const page = Number(searchParams.get('page') ?? 1);
+      if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger((page - 1) * DEMO_ADMIN_PAGE_SIZE)) {
+        return NextResponse.json({ success: false, error: '分页参数无效' }, { status: 400 });
+      }
+      return NextResponse.json({ success: true, ...await getAdminDemoPage(db, page, categoryId) });
+    }
+
     let query: { categoryId?: ObjectId; tags?: string } = {};
     
     if (categoryId) {

@@ -1,6 +1,6 @@
 import { request } from "@/utils/request";
 import { IInspiration, IInspirationCreate, PaginatedInspirations } from "../model/inspiration";
-import type { InspirationFeedPage } from "../model/inspiration";
+import type { InspirationAdminPage, InspirationFeedPage } from "../model/inspiration";
 
 const INSPIRATION_FEED_PAGE_SIZE = 10;
 const feedPageParams = (page: number) => ({ page, limit: INSPIRATION_FEED_PAGE_SIZE, view: 'feed' });
@@ -21,6 +21,11 @@ class Inspirations {
 
     async getInspirations(page: number = 1, limit: number = 10, signal?: AbortSignal): Promise<PaginatedInspirations> {
         const response = await request.get<PaginatedInspirations>('inspirations', { page, limit }, { signal });
+        return response.data;
+    }
+
+    async getAdminCards(page: number, limit: number, signal: AbortSignal): Promise<InspirationAdminPage> {
+        const response = await request.get<InspirationAdminPage>('inspirations', { view: 'admin-card', page, limit }, { signal });
         return response.data;
     }
 
