@@ -125,7 +125,6 @@ export const adminTheme: ThemeConfig = {
     Skeleton: { gradientFromColor: "#efeff2", gradientToColor: "#f7f7f8", blockRadius: 8 },
     Spin: { dotSize: 18, dotSizeSM: 14, dotSizeLG: 28 },
     Rate: { starColor: "#a16207", starBg: "#e4e4e7", starHoverScale: "scale(1.06)" },
-    ColorPicker: { borderRadiusLG: 14, colorPickerInsetShadow: "inset 0 0 0 1px rgb(24 24 27 / 10%)" },
-    Image: { modalMaskBg: "rgb(24 24 27 / 80%)" },
+    ColorPicker: { borderRadiusLG: 14 },
   },
 };
