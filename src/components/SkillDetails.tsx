@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Download } from "lucide-react";
 import MarkdownRenderer from "@/components/customMdRender/LazyMarkdownRenderer";
 import { Button } from "@/components/ui/button";
+import CopyPromptButton from "@/components/CopyPromptButton";
+import { skillAgentCommand } from "@/lib/skill-agent-command";
 import { getSkillCollection, workSkillAssetUrl, workSkillId, workSkillsCollection } from "@/lib/work-skills";
 
 export default async function SkillDetails({ id, href }: { id: string; href: string }) {
@@ -35,12 +37,15 @@ export default async function SkillDetails({ id, href }: { id: string; href: str
             <h1 className="break-words text-2xl font-bold sm:text-3xl">{skill.title}</h1>
             <p className="mt-2 break-words text-gray-600">{skill.description}</p>
           </div>
-          <Button asChild className="gap-2">
-            <a href={downloadUrl} download>
-              <Download size={16} aria-hidden="true" />
-              下载 ZIP
-            </a>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyPromptButton text={skillAgentCommand(id, skill.title)} label="复制执行指令" />
+            <Button asChild size="sm" className="gap-2">
+              <a href={downloadUrl} download>
+                <Download size={16} aria-hidden="true" />
+                下载 ZIP
+              </a>
+            </Button>
+          </div>
         </header>
         <MarkdownRenderer key={id} content={readme} imageBasePath={imageBasePath} />
       </article>

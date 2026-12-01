@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import ResourceCatalog, { type CatalogCategory } from "@/components/ResourceCatalog";
 import type { SkillCollection } from "@/lib/work-skills";
 import { getCatalogSkills, type CatalogSkill } from "@/app/business/work-skills";
+import { skillAgentCommand } from "@/lib/skill-agent-command";
 
 export default function SkillCatalog({ collection }: { collection: SkillCollection }) {
   const [skills, setSkills] = useState<CatalogSkill[]>([]);
@@ -26,6 +27,8 @@ export default function SkillCatalog({ collection }: { collection: SkillCollecti
         ...skill,
         href: `${collection.href}/${skill.id}`,
         downloadUrl: skill.downloadUrl ?? `/api/work-skills/${skill.id}/download`,
+        promptText: skillAgentCommand(skill.id, skill.title),
+        promptLabel: "复制执行指令",
         optimizeCover: Boolean(skill.imageUrl?.startsWith("/api/work-skills/")),
       };
       const categorySkills = skillsByCategory.get(skill.categoryId);

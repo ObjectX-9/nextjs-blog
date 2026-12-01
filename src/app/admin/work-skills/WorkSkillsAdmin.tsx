@@ -8,9 +8,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { FolderPlus, Upload } from "lucide-react";
 import { Button as AppButton } from "@/components/ui/button";
+import CopyPromptButton from "@/components/CopyPromptButton";
 import { getCatalogSkills, type CatalogSkill } from "@/app/business/work-skills";
 import type { SkillCategory, SkillCollection } from "@/lib/work-skills";
 import { request } from "@/utils/request";
+import { skillAgentCommand } from "@/lib/skill-agent-command";
 import SkillCategoryDialog from "./SkillCategoryDialog";
 
 export default function WorkSkillsAdmin({ skillCollections: initialCollections }: { skillCollections: SkillCollection[] }) {
@@ -180,6 +182,7 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
                   </div>
                   <p className="flex-1 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{skill.description}</p>
                   <div className="flex flex-wrap gap-2">
+                    <CopyPromptButton text={skillAgentCommand(skill.id, skill.title)} label="复制执行指令" />
                     <Button size="small" disabled={busy} onClick={() => openForm(skill)}>编辑</Button>
                     <Button size="small" danger disabled={busy}
                       onClick={() => confirmDelete(skill)}>删除</Button>

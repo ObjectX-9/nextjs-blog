@@ -20,6 +20,7 @@ export interface CatalogCategory {
     imageUrl?: string;
     downloadUrl?: string;
     promptText?: string;
+    promptLabel?: string;
     optimizeCover?: boolean;
   }[];
 }
@@ -100,7 +101,7 @@ export default function ResourceCatalog({ title, description, allLabel, searchPl
 
         {items.length ? (
           <div className="grid gap-4 xl:grid-cols-2 xl:gap-6">
-            {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, optimizeCover }) => (
+            {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, promptLabel, optimizeCover }) => (
               <article key={id} className="flex flex-col overflow-hidden rounded-lg border border-gray-200 transition-shadow hover:shadow-lg">
                 <Link href={href} className="block flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2">
                   <div className="relative grid aspect-video place-items-center border-b border-gray-200 bg-gray-100">
@@ -126,7 +127,7 @@ export default function ResourceCatalog({ title, description, allLabel, searchPl
                 </Link>
                 {(promptText || downloadUrl) && (
                   <div className="flex flex-wrap justify-end gap-2 px-4 pb-4">
-                    {promptText && <CopyPromptButton text={promptText} />}
+                    {promptText && <CopyPromptButton text={promptText} label={promptLabel} />}
                     {downloadUrl && (
                       <Button asChild variant="outline" size="sm" className="gap-2">
                         <a href={downloadUrl} download aria-label={`下载 ${title} ZIP`}>
