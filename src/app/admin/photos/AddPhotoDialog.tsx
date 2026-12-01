@@ -163,9 +163,9 @@ export default function AddPhotoDialog({ open, onClose, onClosed, onAdded }: {
       message.info("正在分析EXIF信息和影调特征...");
       const formData = new FormData();
       formData.append('file', file);
-      const analysisResult = fetch('/api/image-analysis?includeExif=true', {
+      const analysisResult: Promise<{ exif?: IPhoto['exif']; analysis?: IPhoto['imageAnalysis'] }> = fetch('/api/image-analysis?includeExif=true', {
         method: 'POST', body: formData, signal,
-      }).then(async (response): Promise<{ exif?: IPhoto['exif']; analysis?: IPhoto['imageAnalysis'] }> => {
+      }).then(async (response) => {
         const result = await response.json();
         if (!response.ok || !result.success) throw new Error(result.message || "照片分析失败");
         return result.data;
