@@ -13,6 +13,7 @@ type WorkSkillRecord = SkillMetadata & {
   readme: string;
   readmePath: string;
   coverPath?: string;
+  cover?: { version: string; bytes: Binary };
   filename: string;
   archive: Binary;
   createdAt: Date;

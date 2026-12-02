@@ -40,21 +40,48 @@ function readEntry(path: string, entry: string, maxBuffer: number) {
   return unzip("unzip", ["-p", path, entry], { encoding: "buffer", maxBuffer, timeout: 5000 });
 }
 
-export function readSkillArchive(bytes: Buffer, allowSkillMarkdown = false) {
+export function readSkillArchive(bytes: Buffer, allowSkillMarkdown = false, includeSkillMarkdown = false) {
   return withArchive(bytes, async (path) => {
     const { stdout } = await unzip("unzip", ["-Z1", path], { maxBuffer: 256 * 1024, timeout: 5000 });
-    const files = stdout.split(/\r?\n/).filter((entry) => !entry.endsWith("/") && isArchivePath(entry));
+    const files = stdout.split(/\r?\n/).filter((entry) =>
+      !entry.endsWith("/") && !entry.startsWith("__MACOSX/") && isArchivePath(entry));
     const document = (name: RegExp) => files
       .filter((entry) => name.test(posix.basename(entry)))
       .sort((first, second) => first.split("/").length - second.split("/").length)[0];
-    const readmePath = document(/^readme\.md$/i) || (allowSkillMarkdown ? document(/^skill\.md$/i) : undefined);
+    const skillPath = allowSkillMarkdown ? document(/^skill\.md$/i) : undefined;
+    const loadMarkdown = (entry: string) => readEntry(path, entry, 256 * 1024)
+      .then(({ stdout }) => stdout.toString("utf8"))
+      .catch(() => "");
+    let readmePath = document(/^readme\.md$/i) || skillPath;
     if (!readmePath) return null;
-
-    const { stdout: readmeBytes } = await readEntry(path, readmePath, 256 * 1024);
-    const images = files.filter((entry) => getArchiveImageType(entry) && !entry.startsWith("__MACOSX/"));
+    let readme = await loadMarkdown(readmePath);
+    if (!readme.trim() && skillPath && skillPath !== readmePath) {
+      readmePath = skillPath;
+      readme = await loadMarkdown(skillPath);
+    }
+    if (!readme.trim()) return null;
+    const skillMarkdown = includeSkillMarkdown && skillPath
+      ? skillPath === readmePath ? readme : await loadMarkdown(skillPath) || undefined
+      : undefined;
+    const images = files.filter((entry) => getArchiveImageType(entry));
     const coverPath = images.find((entry) => /^cover\./i.test(posix.basename(entry))) ?? images[0];
-    return { readme: readmeBytes.toString("utf8"), readmePath, coverPath };
+    return { readme, readmePath, coverPath, skillMarkdown };
   });
+}
+
+export async function readUploadedSkillArchive(file: FormDataEntryValue | null | undefined, includeSkillMarkdown = false) {
+  if (!file || typeof file === "string" || !/\.zip$/i.test(file.name) || !file.size) {
+    return { error: "请选择 ZIP 文件", status: 400 } as const;
+  }
+  if (file.size > MAX_ARCHIVE_BYTES) {
+    return { error: "ZIP 文件不能超过 8 MB", status: 413 } as const;
+  }
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const contents = await readSkillArchive(bytes, true, includeSkillMarkdown).catch(() => null);
+  if (!contents?.readme.trim()) {
+    return { error: "ZIP 中需要包含可读取的 SKILL.md 或 README.md", status: 400 } as const;
+  }
+  return { file, bytes, contents } as const;
 }
 
 export async function readArchiveImage(bytes: Buffer, entry: string) {

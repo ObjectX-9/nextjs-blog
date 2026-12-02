@@ -35,7 +35,7 @@ export default function SkillCatalog({ collection }: { collection: SkillCollecti
         promptText: skillAgentCommand(skill.id, skill.title),
         promptLabel: "复制执行指令",
         optimizeCover: Boolean(skill.imageUrl?.startsWith("/api/work-skills/")),
-        coverBackground: skill.bundled ? undefined : categoryBackgrounds.get(skill.categoryId),
+        coverBackground: skill.bundled && !skill.customCover ? undefined : categoryBackgrounds.get(skill.categoryId),
       };
       const categorySkills = skillsByCategory.get(skill.categoryId);
       if (categorySkills) categorySkills.push(entry);

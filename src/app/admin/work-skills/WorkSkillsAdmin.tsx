@@ -2,9 +2,9 @@
 
 import AdminCardCover from "@/app/admin/components/AdminCardCover";
 import SkillZipUpload from "@/app/admin/components/SkillZipUpload";
-import { App as AntApp, Button, Input, Modal, Select } from "antd";
+import { App as AntApp, Button, Input, Modal, Select, Upload as CoverUpload } from "antd";
 import type { RcFile } from "antd/es/upload";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { FolderPlus, Upload } from "lucide-react";
 import { Button as AppButton } from "@/components/ui/button";
@@ -30,6 +30,13 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
   const [editing, setEditing] = useState<CatalogSkill | null>();
   const [categoryId, setCategoryId] = useState("");
   const [zipFile, setZipFile] = useState<RcFile>();
+  const [coverFile, setCoverFile] = useState<RcFile>();
+  const [draft, setDraft] = useState({ title: "", description: "" });
+  const editedFields = useRef({ title: false, description: false });
+  const previewRequest = useRef<AbortController>();
+  const [parsingZip, setParsingZip] = useState(false);
+  const [zipError, setZipError] = useState("");
+  const [coverError, setCoverError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [savedHref, setSavedHref] = useState("");
@@ -53,12 +60,64 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
     return () => controller.abort();
   }, [loadRevision]);
 
+  useEffect(() => () => previewRequest.current?.abort(), []);
+
   function openForm(skill: CatalogSkill | null) {
+    previewRequest.current?.abort();
     setCategoryId(skill?.categoryId ?? skillCollections[0]?.categories[0]?.id ?? "");
     setZipFile(undefined);
+    setCoverFile(undefined);
+    setDraft({ title: skill?.title ?? "", description: skill?.description ?? "" });
+    editedFields.current = { title: false, description: false };
+    setParsingZip(false);
+    setZipError("");
+    setCoverError("");
     setEditing(skill);
     setError("");
     setSavedHref("");
+  }
+
+  function closeForm() {
+    previewRequest.current?.abort();
+    setEditing(undefined);
+  }
+
+  async function selectArchive(file?: RcFile) {
+    previewRequest.current?.abort();
+    setZipFile(file);
+    setError("");
+    setZipError("");
+    setParsingZip(Boolean(file));
+    setDraft((current) => ({
+      title: editedFields.current.title ? current.title : "",
+      description: editedFields.current.description ? current.description : "",
+    }));
+    if (!file) return;
+
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    const data = new FormData();
+    data.set("file", file);
+    try {
+      const response = await fetch("/api/work-skills/preview", { method: "POST", body: data, signal: controller.signal });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "无法读取 ZIP，请手动填写名称和简介。");
+      if (!controller.signal.aborted) {
+        setDraft((current) => ({
+          title: editedFields.current.title ? current.title : result.title,
+          description: editedFields.current.description ? current.description : result.description,
+        }));
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) setZipError(error instanceof Error ? error.message : "无法读取 ZIP，请手动填写名称和简介。");
+    } finally {
+      if (!controller.signal.aborted) setParsingZip(false);
+    }
+  }
+
+  function updateDraft(field: "title" | "description", value: string) {
+    editedFields.current[field] = true;
+    setDraft((current) => ({ ...current, [field]: value }));
   }
 
   function handleCategoryCreated(href: string, category: SkillCategory) {
@@ -72,7 +131,7 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || editing === undefined) return;
+    if (busy || parsingZip || editing === undefined) return;
 
     const data = new FormData(event.currentTarget);
     const collection = getCollection(categoryId);
@@ -88,6 +147,7 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
       }
       data.set("file", zipFile);
     }
+    if (coverFile) data.set("cover", coverFile);
 
     setBusy(true);
     setError("");
@@ -103,7 +163,7 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
       setLoadRevision((revision) => revision + 1);
       setSavedHref(`${collection.href}/${result.id}`);
       setZipFile(undefined);
-      setEditing(undefined);
+      closeForm();
     } catch (error) {
       setError(error instanceof Error ? error.message : "保存失败，请重试");
     } finally {
@@ -196,7 +256,7 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
       <Modal
         open={editing !== undefined}
         title={editing ? "编辑 Skill" : "上传 Skill"}
-        onCancel={() => { if (!busy && !addingCategory) setEditing(undefined); }}
+        onCancel={() => { if (!busy && !addingCategory) closeForm(); }}
         closable={!busy && !addingCategory}
         keyboard={!busy && !addingCategory}
         maskClosable={false}
@@ -204,15 +264,29 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
         rootClassName="admin-theme"
       >
         {editing !== undefined && (
-          <form key={editing?.id ?? "new"} onSubmit={save} className="mt-4" aria-busy={busy}>
+          <form key={editing?.id ?? "new"} onSubmit={save} className="mt-4" aria-busy={busy || parsingZip}>
             <fieldset disabled={busy} className="min-w-0 space-y-4">
+              {!editing && (
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">Skill ZIP</p>
+                  <SkillZipUpload
+                    file={zipFile}
+                    disabled={busy}
+                    onChange={(file) => { void selectArchive(file); }}
+                    onInvalid={setZipError}
+                    hint="最大 8 MB。选择后从 SKILL.md 或 README.md 读取名称和简介。"
+                  />
+                  {parsingZip && <p role="status" className="text-sm text-muted-foreground">正在读取 ZIP…</p>}
+                  {zipError && <p role="alert" className="text-sm text-destructive">{zipError}</p>}
+                </div>
+              )}
               <label className="block space-y-1 text-sm font-medium">
                 <span>名称</span>
-                <Input required name="title" defaultValue={editing?.title} maxLength={80} />
+                <Input required name="title" value={draft.title} onChange={(event) => updateDraft("title", event.target.value)} maxLength={80} />
               </label>
               <label className="block space-y-1 text-sm font-medium">
                 <span>简介</span>
-                <Input.TextArea required name="description" defaultValue={editing?.description} rows={3} maxLength={300} />
+                <Input.TextArea required name="description" value={draft.description} onChange={(event) => updateDraft("description", event.target.value)} rows={3} maxLength={300} />
               </label>
               <div className="space-y-1 text-sm font-medium">
                 <div className="flex items-center justify-between gap-2">
@@ -236,21 +310,33 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
                   }))}
                 />
               </div>
-              {!editing && (
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">Skill ZIP</p>
-                  <SkillZipUpload
-                    file={zipFile}
-                    disabled={busy}
-                    onChange={(file) => { setZipFile(file); setError(""); }}
-                    onInvalid={setError}
-                    hint="最大 8 MB，须包含 README.md，可以附带封面和正文图片。"
-                  />
-                </div>
-              )}
+              <div className="space-y-2">
+                <p className="text-sm font-medium">封面（可选）</p>
+                {!coverFile && editing?.imageUrl && <AdminCardCover src={editing.imageUrl} variant="thumbnail" />}
+                <CoverUpload
+                  accept=".png,.jpg,.jpeg,.webp,.gif,.avif"
+                  listType="picture"
+                  maxCount={1}
+                  disabled={busy}
+                  fileList={coverFile ? [{ uid: coverFile.uid, name: coverFile.name, type: coverFile.type, originFileObj: coverFile }] : []}
+                  onRemove={() => { setCoverFile(undefined); setCoverError(""); }}
+                  beforeUpload={(file) => {
+                    if (!file.size || file.size > 4 * 1024 * 1024 || !/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name)) {
+                      setCoverError("请选择不超过 4 MB 的 PNG、JPEG、WebP、GIF 或 AVIF 图片。");
+                      return CoverUpload.LIST_IGNORE;
+                    }
+                    setCoverFile(file);
+                    setCoverError("");
+                    return false;
+                  }}
+                >
+                  <Button icon={<Upload size={16} aria-hidden />}>{coverFile || editing?.imageUrl ? "更换封面" : "选择封面"}</Button>
+                </CoverUpload>
+                {coverError && <p role="alert" className="text-sm text-destructive">{coverError}</p>}
+              </div>
               <div className="flex gap-2">
-                <Button type="primary" htmlType="submit" loading={busy}>{editing ? "保存修改" : "上传 ZIP"}</Button>
-                <Button onClick={() => setEditing(undefined)}>取消</Button>
+                <Button type="primary" htmlType="submit" loading={busy} disabled={parsingZip}>{editing ? "保存修改" : "上传 ZIP"}</Button>
+                <Button onClick={closeForm}>取消</Button>
               </div>
             </fieldset>
             {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}

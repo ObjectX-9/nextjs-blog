@@ -263,6 +263,9 @@ dependencies:
   jose:
     specifier: ^5.9.6
     version: 5.10.0
+  js-yaml:
+    specifier: 4.1.1
+    version: 4.1.1
   lodash-es:
     specifier: ^4.17.21
     version: 4.17.22
@@ -412,6 +415,9 @@ devDependencies:
   '@types/estree':
     specifier: ^1.0.6
     version: 1.0.8
+  '@types/js-yaml':
+    specifier: 4.0.9
+    version: 4.0.9
   '@types/node':
     specifier: ^20
     version: 20.19.27

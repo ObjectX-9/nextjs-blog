@@ -3,13 +3,18 @@ import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { getSkillCollections, readSkillMetadata, workSkillId, workSkillsCollection, workSkillsListTag } from "@/lib/work-skills";
 import { verifyAdmin } from "@/utils/auth";
+import { MAX_SKILL_COVER_BYTES, readUploadedSkillCover } from "@/lib/work-skill-cover";
 
 type SkillContext = { params: { id: string } };
 
 export async function PUT(request: Request, { params: { id } }: SkillContext) {
   if (!(await verifyAdmin())) return NextResponse.json({ error: "需要管理员权限" }, { status: 401 });
 
-  const metadata = await readSkillMetadata(await request.formData().catch(() => null));
+  if (Number(request.headers.get("content-length")) > MAX_SKILL_COVER_BYTES + 64 * 1024) {
+    return NextResponse.json({ error: "封面图片不能超过 4 MB" }, { status: 413 });
+  }
+  const form = await request.formData().catch(() => null);
+  const metadata = await readSkillMetadata(form);
   if (!metadata) return NextResponse.json({ error: "请填写名称、简介并选择分类" }, { status: 400 });
 
   const collection = await workSkillsCollection();
@@ -25,7 +30,9 @@ export async function PUT(request: Request, { params: { id } }: SkillContext) {
     }
   }
 
-  const result = await collection.updateOne(filter, { $set: metadata });
+  const cover = await readUploadedSkillCover(form?.get("cover"));
+  if ("error" in cover) return NextResponse.json({ error: cover.error }, { status: cover.status });
+  const result = await collection.updateOne(filter, { $set: cover.cover ? { ...metadata, cover: cover.cover } : metadata });
   if (!result.matchedCount) return NextResponse.json({ error: "Skill 不存在" }, { status: 404 });
   revalidateTag(workSkillsListTag);
   return NextResponse.json({ id });

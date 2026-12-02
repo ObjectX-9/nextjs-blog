@@ -1,7 +1,8 @@
 import { Binary } from "mongodb";
 import { revalidateTag, unstable_cache } from "next/cache";
 import { NextResponse } from "next/server";
-import { MAX_ARCHIVE_BYTES, readSkillArchive } from "@/lib/work-skill-archive";
+import { MAX_ARCHIVE_BYTES, readUploadedSkillArchive } from "@/lib/work-skill-archive";
+import { MAX_SKILL_COVER_BYTES, readUploadedSkillCover } from "@/lib/work-skill-cover";
 import { getSkillCollections, readSkillMetadata, workSkillAssetUrl, workSkillsCollection, workSkillsListTag } from "@/lib/work-skills";
 import { verifyAdmin } from "@/utils/auth";
 
@@ -16,14 +17,15 @@ const getWorkSkillsList = unstable_cache(async (includeExamples: boolean) => {
     hidden: { $ne: true },
     ...(includeExamples ? {} : { bundled: { $ne: true } }),
   }, {
-    projection: { title: 1, description: 1, categoryId: 1, coverPath: 1, bundled: 1 },
+    projection: { title: 1, description: 1, categoryId: 1, coverPath: 1, "cover.version": 1, bundled: 1 },
   }).sort({ bundled: 1, order: 1, createdAt: -1 }).toArray();
 
-  return skills.map(({ _id, title, description, categoryId, coverPath, bundled }) => {
+  return skills.map(({ _id, title, description, categoryId, coverPath, cover, bundled }) => {
     const id = _id.toString();
     return {
       id, title, description, categoryId,
-      imageUrl: coverPath ? workSkillAssetUrl(id, coverPath) : undefined,
+      imageUrl: cover?.version ? `/api/work-skills/${id}/cover/${cover.version}` : coverPath ? workSkillAssetUrl(id, coverPath) : undefined,
+      customCover: Boolean(cover?.version),
       downloadUrl: bundled ? `/api/work-skills/${id}/download` : undefined,
       bundled,
     };
@@ -39,34 +41,29 @@ export async function POST(request: Request) {
   if (!(await verifyAdmin())) return NextResponse.json({ error: "需要管理员权限" }, { status: 401 });
 
   const length = Number(request.headers.get("content-length"));
-  if (length > MAX_ARCHIVE_BYTES + 64 * 1024) {
-    return NextResponse.json({ error: "ZIP 文件不能超过 8 MB" }, { status: 413 });
+  if (length > MAX_ARCHIVE_BYTES + MAX_SKILL_COVER_BYTES + 64 * 1024) {
+    return NextResponse.json({ error: "ZIP 和封面合计不能超过 12 MB" }, { status: 413 });
   }
 
   const form = await request.formData().catch(() => null);
   const metadata = await readSkillMetadata(form);
-  const file = form?.get("file");
   if (!metadata) {
     return NextResponse.json({ error: "请填写名称、简介并选择分类" }, { status: 400 });
   }
-  if (!file || typeof file === "string" || !/\.zip$/i.test(file.name) || !file.size) {
-    return NextResponse.json({ error: "请选择 ZIP 文件" }, { status: 400 });
-  }
-  if (file.size > MAX_ARCHIVE_BYTES) {
-    return NextResponse.json({ error: "ZIP 文件不能超过 8 MB" }, { status: 413 });
-  }
-
-  const bytes = Buffer.from(await file.arrayBuffer());
-  const contents = await readSkillArchive(bytes).catch(() => null);
-  if (!contents?.readme.trim()) {
-    return NextResponse.json({ error: "ZIP 中需要包含可读取的 README.md" }, { status: 400 });
-  }
+  const [archive, cover] = await Promise.all([
+    readUploadedSkillArchive(form?.get("file")),
+    readUploadedSkillCover(form?.get("cover")),
+  ]);
+  if ("error" in archive) return NextResponse.json({ error: archive.error }, { status: archive.status });
+  if ("error" in cover) return NextResponse.json({ error: cover.error }, { status: cover.status });
+  const { readme, readmePath, coverPath } = archive.contents;
 
   const collection = await workSkillsCollection();
   const { insertedId } = await collection.insertOne({
-    ...metadata, ...contents,
-    filename: file.name,
-    archive: new Binary(bytes),
+    ...metadata, readme, readmePath, coverPath,
+    ...(cover.cover ? { cover: cover.cover } : {}),
+    filename: archive.file.name,
+    archive: new Binary(archive.bytes),
     createdAt: new Date(),
   });
   revalidateTag(workSkillsListTag);
