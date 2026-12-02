@@ -6,6 +6,8 @@ import type { SkillCollection } from "@/lib/work-skills";
 import { getCatalogSkills, type CatalogSkill } from "@/app/business/work-skills";
 import { skillAgentCommand } from "@/lib/skill-agent-command";
 
+const coverBackgrounds = ["#e8eff8", "#eee9f8", "#e5f1ec", "#f8ede5"];
+
 export default function SkillCatalog({ collection }: { collection: SkillCollection }) {
   const [skills, setSkills] = useState<CatalogSkill[]>([]);
   useEffect(() => {
@@ -21,6 +23,9 @@ export default function SkillCatalog({ collection }: { collection: SkillCollecti
   }, []);
 
   const categories = useMemo(() => {
+    const categoryBackgrounds = new Map(collection.categories.map(({ id }, index) =>
+      [id, coverBackgrounds[index % coverBackgrounds.length]] as const,
+    ));
     const skillsByCategory = new Map<string, CatalogCategory["items"]>();
     for (const skill of skills) {
       const entry = {
@@ -30,6 +35,7 @@ export default function SkillCatalog({ collection }: { collection: SkillCollecti
         promptText: skillAgentCommand(skill.id, skill.title),
         promptLabel: "复制执行指令",
         optimizeCover: Boolean(skill.imageUrl?.startsWith("/api/work-skills/")),
+        coverBackground: skill.bundled ? undefined : categoryBackgrounds.get(skill.categoryId),
       };
       const categorySkills = skillsByCategory.get(skill.categoryId);
       if (categorySkills) categorySkills.push(entry);

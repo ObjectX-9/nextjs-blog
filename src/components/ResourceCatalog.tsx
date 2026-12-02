@@ -22,6 +22,7 @@ export interface CatalogCategory {
     promptText?: string;
     promptLabel?: string;
     optimizeCover?: boolean;
+    coverBackground?: string;
   }[];
 }
 
@@ -101,10 +102,13 @@ export default function ResourceCatalog({ title, description, allLabel, searchPl
 
         {items.length ? (
           <div className="grid gap-4 xl:grid-cols-2 xl:gap-6">
-            {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, promptLabel, optimizeCover }) => (
+            {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, promptLabel, optimizeCover, coverBackground }) => (
               <article key={id} className="flex flex-col overflow-hidden rounded-lg border border-gray-200 transition-shadow hover:shadow-lg">
                 <Link href={href} className="block flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2">
-                  <div className="relative grid aspect-video place-items-center border-b border-gray-200 bg-gray-100">
+                  <div
+                    className="relative grid aspect-video place-items-center border-b border-gray-200 bg-gray-100"
+                    style={coverBackground ? { backgroundColor: coverBackground } : undefined}
+                  >
                     {imageUrl ? (
                       <Image
                         src={imageUrl}
@@ -112,7 +116,7 @@ export default function ResourceCatalog({ title, description, allLabel, searchPl
                         fill
                         unoptimized={!optimizeCover}
                         sizes={coverSizes}
-                        className="object-cover"
+                        className={coverBackground ? "object-contain p-[6%]" : "object-cover"}
                       />
                     ) : <FileText size={36} aria-hidden="true" className="text-gray-400" />}
                   </div>
