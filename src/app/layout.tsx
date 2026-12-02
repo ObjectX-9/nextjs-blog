@@ -22,14 +22,15 @@ export async function generateMetadata(): Promise<Metadata> {
     '@context': 'https://schema.org',
     '@type': 'Organization',
     name: 'ObjectX 博客-一个专注前端 & Ai的网站',
-    url: 'https://object-x.net.cn',
-    logo: site?.logo || 'https://object-x.net.cn/logo.png',
+    url: 'https://object-x.com.cn/',
+    logo: site?.logo || 'https://object-x.com.cn/logo.png',
     sameAs: [
       site?.social?.github || 'https://github.com/objectx',
       // 其他社交媒体链接
     ]
   };
   return {
+    metadataBase: new URL('https://object-x.com.cn/'),
     title: site?.title || "ObjectX's blog",
     description:
       site?.seo?.description || "ObjectX's articles about programming and life",

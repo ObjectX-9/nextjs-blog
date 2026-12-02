@@ -1,4 +1,4 @@
-const blogOrigin = "https://blog.fitnesscat.net";
+const blogOrigin = "https://object-x.com.cn";
 
 export function skillAgentCommand(id: string, title: string) {
   const archive = new URL(`/api/work-skills/${encodeURIComponent(id)}/download`, blogOrigin);
