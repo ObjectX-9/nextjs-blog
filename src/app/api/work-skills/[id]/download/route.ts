@@ -5,6 +5,8 @@ import { buyerOwnsSkill, currentSkillBuyerContext } from "@/lib/skill-orders";
 
 export const dynamic = "force-dynamic";
 
+type SkillTestDownload = { _id: string; skillId: string; archiveVersion: string; expiresAt: Date };
+
 export async function GET(request: Request, { params }: { params: { id: string } }) {
   const id = workSkillId(params.id);
   if (typeof id === "string") await getSkillCollections();
@@ -14,7 +16,7 @@ export async function GET(request: Request, { params }: { params: { id: string }
   const privateDownload = metadata.hidden || skillRequiresPurchase(metadata);
   const testToken = new URL(request.url).searchParams.get("testDownload");
   const authorizedTest = privateDownload && !metadata.hidden && metadata.archiveVersion && testToken && /^[a-f0-9]{64}$/.test(testToken) &&
-    await (await getDb()).collection("skillTestDownloads").findOne({
+    await (await getDb()).collection<SkillTestDownload>("skillTestDownloads").findOne({
       _id: createHash("sha256").update(testToken).digest("hex"),
       skillId: id.toString(),
       archiveVersion: metadata.archiveVersion,
