@@ -106,24 +106,43 @@ export function skillLoginEmail(code: string, expiresInMinutes: number) {
   };
 }
 
-export function skillPurchaseEmail({ product, amount, orderId, downloadUrl, recoveryUrl }: {
+const receiptDate = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "medium", hourCycle: "h23",
+});
+
+function receiptTime(value?: Date) {
+  return value instanceof Date && Number.isFinite(value.getTime()) ? `${receiptDate.format(value)}（北京时间）` : "";
+}
+
+export function skillPurchaseEmail({ product, amount, orderId, email, createdAt, paidAt, tradeNo, downloadUrl, recoveryUrl }: {
   product: string;
   amount: string;
   orderId: string;
+  email: string;
+  createdAt: Date;
+  paidAt?: Date;
+  tradeNo?: string;
   downloadUrl: string;
   recoveryUrl?: string;
 }) {
   const subject = "ObjectX 垂类 Skills · 购买成功，可下载 ZIP";
   const instruction = recoveryUrl ? "领取下载权限的链接在 1 小时内有效。" : "已登录即可下载 ZIP。换设备时请先用这个邮箱验证登录。";
   const action = recoveryUrl ? "领取下载权限" : "下载 ZIP";
-  const orderLabel = "订单号";
+  const details = [
+    { label: "支付方式", value: "支付宝网页支付" },
+    { label: "付款确认时间", value: receiptTime(paidAt) },
+    { label: "下单时间", value: receiptTime(createdAt) },
+    { label: "购买邮箱", value: email },
+    { label: "订单号", value: orderId, reference: true },
+    { label: "支付流水号", value: tradeNo ?? "", reference: true },
+  ].filter(({ value }) => value);
   const footer = recoveryUrl
     ? `链接过期后，可在 <a href="${escapeHtml(recoveryUrl)}" style="color:#171717;text-decoration:underline;">我的订单</a> 用订单号和购买邮箱重新发送购买凭证。`
     : "也可以在 ObjectX 的「我的订单」中重新下载。";
 
   return {
     subject,
-    text: `已购买：${product}\n实付：${amount}\n${orderLabel}：${orderId}\n\n${instruction}\n${action}：${downloadUrl}`
+    text: `已购买：${product}\n实付：${amount}\n${details.map(({ label, value }) => `${label}  ${value}`).join("\n")}\n\n${instruction}\n${action}：${downloadUrl}`
       + (recoveryUrl ? `\n\n链接过期后可在 ${recoveryUrl} 重新发送购买凭证。` : ""),
     html: ticket({
       subject,
@@ -143,10 +162,10 @@ export function skillPurchaseEmail({ product, amount, orderId, downloadUrl, reco
             <td valign="middle" style="padding:9px 0;border-top:1px solid #3a3a3a;color:#bdbdbd;font-family:${sans};font-size:12px;">实付金额</td>
             <td align="right" style="padding:9px 0 9px 10px;border-top:1px solid #3a3a3a;color:#ffffff;font-family:${sans};font-size:25px;font-weight:700;">${escapeHtml(amount)}</td>
           </tr>
-          <tr>
-            <td valign="top" style="padding:11px 0;border-top:1px solid #3a3a3a;color:#bdbdbd;font-family:${sans};font-size:12px;white-space:nowrap;">${orderLabel}</td>
-            <td align="right" style="padding:11px 0 11px 10px;border-top:1px solid #3a3a3a;color:#fafafa;font-family:${mono};font-size:11px;line-height:18px;word-break:break-all;">${escapeHtml(orderId)}</td>
-          </tr>
+          ${details.map(({ label, value, reference }) => `<tr>
+            <td valign="top" style="padding:9px 0;border-top:1px solid #3a3a3a;color:#bdbdbd;font-family:${sans};font-size:12px;line-height:20px;white-space:nowrap;">${escapeHtml(label)}</td>
+            <td align="right" style="padding:9px 0 9px 12px;border-top:1px solid #3a3a3a;color:#fafafa;font-family:${reference ? mono : sans};font-size:${reference ? 11 : 13}px;line-height:20px;word-break:${reference ? "break-all" : "break-word"};">${escapeHtml(value)}</td>
+          </tr>`).join("")}
         </table>`,
       footer,
     }),

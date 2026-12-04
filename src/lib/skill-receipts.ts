@@ -39,6 +39,10 @@ export async function sendSkillReceipt(orderId: string, legacyEmail?: string) {
   await sendSkillEmail(order.email, skillPurchaseEmail({
     product: order.title,
     amount: `¥${skillPriceAmount(order.priceFen)}`,
+    email: order.email,
+    createdAt: order.createdAt,
+    paidAt: order.paidAt,
+    tradeNo: order.tradeNo,
     orderId, downloadUrl, recoveryUrl,
   }));
   await orders.updateOne({ _id: orderId, receiptAttemptedAt: now }, { $set: { receiptSentAt: new Date() } });
