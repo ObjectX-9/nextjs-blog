@@ -130,6 +130,11 @@ export function skillPurchaseEmail({ product, amount, orderId, email, createdAt,
   const expiry = receiptTime(downloadExpiresAt);
   const instruction = expiry ? `点击下方按钮直接下载 ZIP。链接有效至 ${expiry}。` : "已登录即可下载 ZIP。换设备时请先用这个邮箱验证登录。";
   const action = "下载 ZIP";
+  const gettingStarted = [
+    "1. 下载并解压 ZIP，阅读包内的 SKILL.md 或 README.md。",
+    "2. 把完整文件夹放进 Codex 可以读取的工作区。",
+    "3. 告诉 Codex 文件夹路径，请它先阅读 Skill 说明，再按你的目标执行任务。",
+  ];
   const details = [
     { label: "支付方式", value: "支付宝网页支付" },
     { label: "付款确认时间", value: receiptTime(paidAt) },
@@ -145,6 +150,7 @@ export function skillPurchaseEmail({ product, amount, orderId, email, createdAt,
   return {
     subject,
     text: `已购买：${product}\n实付：${amount}\n${details.map(({ label, value }) => `${label}  ${value}`).join("\n")}\n\n${instruction}\n${action}：${downloadUrl}`
+      + `\n\n下载后怎么使用\n${gettingStarted.join("\n")}\n生成图片或视频时，请按商品说明配置相应工具和模型，相关服务费用由对应平台收取。`
       + (recoveryUrl ? `\n\n链接过期后可在 ${recoveryUrl} 重新发送购买凭证。` : ""),
     html: ticket({
       subject,
@@ -168,7 +174,12 @@ export function skillPurchaseEmail({ product, amount, orderId, email, createdAt,
             <td valign="top" style="padding:9px 0;border-top:1px solid #3a3a3a;color:#bdbdbd;font-family:${sans};font-size:12px;line-height:20px;white-space:nowrap;">${escapeHtml(label)}</td>
             <td align="right" style="padding:9px 0 9px 12px;border-top:1px solid #3a3a3a;color:#fafafa;font-family:${reference ? mono : sans};font-size:${reference ? 11 : 13}px;line-height:20px;word-break:${reference ? "break-all" : "break-word"};">${escapeHtml(value)}</td>
           </tr>`).join("")}
-        </table>`,
+        </table>
+        <div style="margin-top:18px;padding-top:16px;border-top:1px dashed #636363;">
+          <p style="margin:0 0 10px;color:#fafafa;font-family:${sans};font-size:14px;line-height:22px;font-weight:700;">下载后怎么使用</p>
+          ${gettingStarted.map((step) => `<p style="margin:0 0 8px;color:#d4d4d4;font-family:${sans};font-size:12px;line-height:21px;">${escapeHtml(step)}</p>`).join("")}
+          <p style="margin:12px 0 0;color:#bdbdbd;font-family:${sans};font-size:12px;line-height:21px;">生成图片或视频时，请按商品说明配置相应工具和模型，相关服务费用由对应平台收取。</p>
+        </div>`,
       footer,
     }),
   };

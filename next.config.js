@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  experimental: { instrumentationHook: true },
   onDemandEntries: {
     maxInactiveAge: 180_000,
     pagesBufferLength: 20,

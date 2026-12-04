@@ -18,6 +18,7 @@ export type CatalogSkill = WorkSkill & {
 export const skillCoverBackgrounds = ["#e8eff8", "#eee9f8", "#e5f1ec", "#f8ede5"];
 
 export async function getCatalogSkills(signal?: AbortSignal): Promise<CatalogSkill[]> {
-  const { data } = await request.getCached<CatalogSkill[]>("work-skills", { includeExamples: true }, { baseURL: "", signal });
+  const { data, success } = await request.getCached<CatalogSkill[]>("work-skills", { includeExamples: true }, { baseURL: "", signal });
+  if (!success || !Array.isArray(data)) throw new Error("资源列表加载失败");
   return data;
 }

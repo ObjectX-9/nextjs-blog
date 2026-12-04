@@ -3,7 +3,7 @@ import { currentSkillBuyerContext, findBuyerSkillOrder, skillOrderId } from "@/l
 import SkillBackLink from "@/components/SkillBackLink";
 import SkillEmailLogin from "@/components/SkillEmailLogin";
 import { skillEmailLoginEnabled } from "@/lib/skill-buyer-auth";
-import { sendSkillReceipt } from "@/lib/skill-receipts";
+import { sendSkillReceipt, skillReceiptDelivery } from "@/lib/skill-receipts";
 import { skillPriceAmount } from "@/lib/skill-price";
 import { skillCheckoutUrl, skillZpayConfig } from "@/lib/skill-zpay";
 import OrderPayment from "./OrderPayment";
@@ -47,7 +47,7 @@ export default async function SkillOrderPage({ params }: { params: { id: string 
           </div>
           <div className="space-y-5 border-t border-dashed border-zinc-300 p-5 sm:p-7">
             <OrderPayment orderId={order._id} skillId={order.skillId} title={order.title}
-              initialStatus={order.status} payUrl={payUrl} />
+              initialStatus={order.status} initialReceipt={skillReceiptDelivery(order)} payUrl={payUrl} />
             <dl className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-zinc-100 pt-4 text-sm text-zinc-600">
               <dt>订单号</dt>
               <dd className="break-all font-mono text-xs text-zinc-700">{order._id}</dd>

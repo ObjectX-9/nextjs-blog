@@ -1,8 +1,8 @@
 import { posix } from "node:path";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowUpRight, Download, Film, ImageIcon } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Film, ImageIcon } from "lucide-react";
 import MarkdownRenderer from "@/components/customMdRender/LazyMarkdownRenderer";
-import { Button } from "@/components/ui/button";
+import SkillDownloadButton from "@/components/SkillDownloadButton";
 import CopyPromptButton from "@/components/CopyPromptButton";
 import SkillBackLink from "@/components/SkillBackLink";
 import SkillDemoVideos from "@/components/SkillDemoVideos";
@@ -95,7 +95,7 @@ export default async function SkillDetails({ id, href }: { id: string; href: str
 
   return (
     <main className="custom-scrollbar-thin h-dvh min-w-0 flex-1 overflow-y-auto overscroll-contain bg-white">
-      <article className={`mx-auto px-4 pb-24 pt-8 sm:px-6 sm:pt-16 ${showSidebar ? "max-w-6xl" : "blog-reading-column max-w-4xl"}`}>
+      <article className={`mx-auto px-4 pt-8 sm:px-6 sm:pt-16 ${showPurchase ? "pb-[calc(7rem+env(safe-area-inset-bottom))] xl:pb-24" : "pb-24"} ${showSidebar ? "max-w-6xl" : "blog-reading-column max-w-4xl"}`}>
         <SkillBackLink href={collection.href} label={`返回${collection.title}`} className="mb-5" />
         <header className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b border-gray-200 pb-6">
           <div className="min-w-0 [overflow-wrap:anywhere]">
@@ -107,17 +107,12 @@ export default async function SkillDetails({ id, href }: { id: string; href: str
           {(!requiresPurchase || purchased) && <div className="flex flex-wrap items-center gap-2">
             {purchased && <span className="text-sm font-medium text-green-800">已购买 · 永久</span>}
             <CopyPromptButton text={skillAgentCommand(skillId, skill.title, requiresPurchase)} label="复制执行指令" />
-            <Button asChild size="sm" className="gap-2">
-              <a href={downloadUrl} download>
-                <Download size={16} aria-hidden="true" />
-                下载 ZIP
-              </a>
-            </Button>
+            <SkillDownloadButton href={downloadUrl} size="sm" className="gap-2" />
           </div>}
         </header>
         <div className={showSidebar ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]" : undefined}>
           {showSidebar && (
-            <aside className="min-w-0 space-y-4 self-start xl:sticky xl:top-6 xl:col-start-2 xl:row-start-1">
+            <aside className="order-2 min-w-0 space-y-4 self-start xl:sticky xl:top-6 xl:order-none xl:col-start-2 xl:row-start-1">
               {showPurchase && (
                 <SkillPurchase key={skillId} skillId={skillId} priceFen={priceFen} enabled={Boolean(skillZpayConfig())}
                   emailEnabled={skillEmailLoginEnabled()} email={buyer?.account?.email} />

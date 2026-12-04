@@ -468,7 +468,7 @@ export default function SidePanel() {
 
   return (
     <>
-      <div className="fixed bottom-6 right-6 z-40 lg:hidden">
+      <div className="fixed bottom-6 right-6 z-40 lg:hidden [body:has([data-mobile-skill-purchase])_&]:bottom-[calc(6rem+env(safe-area-inset-bottom))]">
         <button
           ref={navigationButtonRef}
           type="button"

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { checkSkillOrderPayment, currentSkillBuyerContext, findBuyerSkillOrder, skillOrderId } from "@/lib/skill-orders";
-import { sendSkillReceipt } from "@/lib/skill-receipts";
+import { sendSkillReceipt, skillReceiptDelivery } from "@/lib/skill-receipts";
 import { isSkillStorePost } from "@/lib/skill-zpay";
 
 type Context = { params: { id: string } };
@@ -16,7 +16,9 @@ async function orderStatus(request: Request, { params }: Context) {
   try {
     const current = check ? await checkSkillOrderPayment(order) : order;
     if (check && current.status === "paid") void sendSkillReceipt(current._id).catch(() => {});
-    return NextResponse.json({ status: current.status }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ status: current.status, receipt: skillReceiptDelivery(current) }, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch {
     return NextResponse.json({ error: "暂时无法确认付款，订单会保留，请稍后查单" }, { status: 503 });
   }

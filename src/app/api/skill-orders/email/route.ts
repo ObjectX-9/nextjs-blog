@@ -24,7 +24,7 @@ export async function POST(request: Request) {
       const challenge = await requestSkillEmailCode(email, ip);
       if (challenge === "unavailable") return NextResponse.json({ error: "邮箱登录暂未开放" }, { status: 503, headers });
       if (challenge === "limited") return NextResponse.json({ error: "发送过于频繁，请稍后重试" }, { status: 429, headers });
-      return NextResponse.json({ challenge }, { headers });
+      return NextResponse.json({ challenge, resendAfterSeconds: 60 }, { headers });
     }
     if (data.action === "verify") {
       const token = await verifySkillEmailCode(email, data.challenge, data.code);

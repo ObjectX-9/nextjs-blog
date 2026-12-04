@@ -111,15 +111,24 @@ export async function requestSkillEmailCode(email: string, clientIp: string) {
   const code = randomInt(1_000_000).toString().padStart(6, "0");
   const id = randomBytes(32).toString("hex");
   const challenges = db.collection<EmailChallenge>("skillEmailChallenges");
+  let previous: EmailChallenge | null;
   try {
-    await challenges.updateOne({ _id: hash(email), resendAt: { $lte: new Date(now) } }, {
+    previous = await challenges.findOneAndUpdate({ _id: hash(email), resendAt: { $lte: new Date(now) } }, {
       $set: { challengeId: id, digest: digest(secret, email, id, code), tries: 6, resendAt: new Date(now + 60_000), expiresAt: new Date(now + codeMinutes * 60_000) },
-    }, { upsert: true });
+    }, { upsert: true, returnDocument: "before" });
   } catch (error) {
     if ((error as { code?: number }).code === 11000) return "limited";
     throw error;
   }
-  await sendSkillEmail(email, skillLoginEmail(code, codeMinutes));
+  try {
+    await sendSkillEmail(email, skillLoginEmail(code, codeMinutes));
+  } catch (error) {
+    // Preserve the previous code if SMTP fails, without overwriting a newer request.
+    const current = { _id: hash(email), challengeId: id };
+    if (previous) await challenges.replaceOne(current, previous);
+    else await challenges.deleteOne(current);
+    throw error;
+  }
   return id;
 }
 

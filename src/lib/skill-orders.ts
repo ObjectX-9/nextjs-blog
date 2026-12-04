@@ -25,6 +25,9 @@ export interface SkillOrder {
   refundStartedAt?: Date;
   receiptAttemptedAt?: Date;
   receiptSentAt?: Date;
+  receiptPending?: boolean;
+  receiptAttempts?: number;
+  receiptNextAttemptAt?: Date;
   receiptHash?: string;
   receiptExpiresAt?: Date;
 }

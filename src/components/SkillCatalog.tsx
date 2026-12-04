@@ -11,20 +11,26 @@ export default function SkillCatalog({ collection }: { collection: SkillCollecti
   const isProductCatalog = collection.href === "/vertical-skills";
   const [skills, setSkills] = useState<CatalogSkill[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     void getCatalogSkills(controller.signal)
       .then((skills) => {
+        if (!Array.isArray(skills)) throw new Error("资源列表暂不可用");
         if (!controller.signal.aborted) setSkills(skills);
       })
       .catch((error) => {
-        if (!controller.signal.aborted) console.error(error);
+        if (!controller.signal.aborted) {
+          console.error(error);
+          setError("加载失败，请检查网络后重试。");
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [loadAttempt]);
 
   const categories = useMemo(() => {
     const categoryBackgrounds = new Map(collection.categories.map(({ id, name }, index) =>
@@ -70,6 +76,12 @@ export default function SkillCatalog({ collection }: { collection: SkillCollecti
       ordersHref={isProductCatalog ? "/vertical-skills/orders" : undefined}
       categories={categories}
       loading={loading}
+      error={error}
+      onRetry={() => {
+        setError("");
+        setLoading(true);
+        setLoadAttempt((attempt) => attempt + 1);
+      }}
       framedCovers
     />
   );

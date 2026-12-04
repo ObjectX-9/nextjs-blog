@@ -3,7 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, Download, FileText, Search } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, FileText, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import CopyPromptButton from "@/components/CopyPromptButton";
 import SkillProductCover from "@/components/SkillProductCover";
@@ -40,6 +40,8 @@ interface ResourceCatalogProps {
   additionalCategories?: CatalogCategory[];
   framedCovers?: boolean;
   loading?: boolean;
+  error?: string;
+  onRetry?: () => void;
   ordersHref?: string;
   productCatalog?: boolean;
 }
@@ -47,6 +49,7 @@ interface ResourceCatalogProps {
 export default function ResourceCatalog({
   title, description, allLabel, searchPlaceholder, categories: resourceCategories,
   additionalCategories = [], framedCovers = false, loading = false, ordersHref, productCatalog = false,
+  error, onRetry,
 }: ResourceCatalogProps) {
   const [categoryId, setCategoryId] = useState("all");
   const [showMobileList, setShowMobileList] = useState(false);
@@ -80,6 +83,15 @@ export default function ResourceCatalog({
     setShowMobileList(true);
   };
 
+  const loadFailure = (
+    <div role="alert" className="space-y-3 rounded-2xl border border-zinc-200 bg-zinc-50 px-4 py-6 text-center">
+      <p className="text-sm font-medium text-zinc-800">{error}</p>
+      {onRetry && <Button type="button" onClick={onRetry} disabled={loading} className="h-10 gap-2 rounded-full px-5">
+        <RefreshCw size={15} aria-hidden="true" /> 重新加载
+      </Button>}
+    </div>
+  );
+
   return (
     <main className="flex h-dvh min-w-0 flex-1 bg-white">
       {loading && <SkeletonStatus>正在加载资源目录</SkeletonStatus>}
@@ -87,6 +99,7 @@ export default function ResourceCatalog({
         <h1 className="mb-1 text-2xl font-bold lg:text-lg">{title}</h1>
         <p className="mb-6 text-sm text-gray-600">{description}</p>
         {ordersHref && <Link href={ordersHref} className="mb-5 inline-flex min-h-9 items-center text-sm font-medium underline underline-offset-4">我的订单</Link>}
+        {error && <div className="mb-5 lg:hidden">{loadFailure}</div>}
         <nav aria-label="内容分类" className="space-y-2">
           <h2 className="mb-2 text-sm font-medium text-gray-600">{additionalCategories.length ? "类型" : "分类"}</h2>
           {categories.map(({ id, name, items }, index) => (
@@ -101,7 +114,7 @@ export default function ResourceCatalog({
                 }`}
               >
                 <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{name}</span>
-                {loading ? <Skeleton className="h-3 w-8" /> : <span className="shrink-0 text-sm tabular-nums opacity-70">{items.length} 个</span>}
+                {loading ? <Skeleton className="h-3 w-8" /> : <span className="shrink-0 text-sm tabular-nums opacity-70">{error ? "—" : `${items.length} 个`}</span>}
               </button>
             </Fragment>
           ))}
@@ -132,7 +145,7 @@ export default function ResourceCatalog({
           <div className={gridClass}>
             {[0, 1, 2].map((index) => <MediaCardSkeleton key={index} />)}
           </div>
-        ) : items.length ? (
+        ) : error ? loadFailure : items.length ? (
           <div className={gridClass}>
             {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, promptLabel, optimizeCover, coverBackground, product }) => product ? (
               <article key={id} className="flex min-w-0 flex-col rounded-3xl border border-zinc-200 bg-white p-3 shadow-sm transition-shadow hover:shadow-md motion-reduce:transition-none">

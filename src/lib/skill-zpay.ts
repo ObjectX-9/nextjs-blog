@@ -50,7 +50,7 @@ export function skillCheckoutUrl(order: { _id: string; title: string; priceFen: 
     name: order.title.replace(/\s+/g, " ").trim(),
     money: skillPriceAmount(order.priceFen),
     notify_url: new URL("/api/skill-orders/zpay-notify", origin).href,
-    return_url: new URL("/vertical-skills/orders", origin).href,
+    return_url: new URL(`/vertical-skills/orders/${order._id}`, origin).href,
     sign_type: "MD5",
   };
   const url = new URL("/submit.php", gateway);

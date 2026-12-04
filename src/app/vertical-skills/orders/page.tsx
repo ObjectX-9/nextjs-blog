@@ -22,7 +22,12 @@ export default async function SkillOrdersPage({ searchParams }: { searchParams: 
         <SkillBackLink href="/vertical-skills" label="返回垂类 Skills" />
         <h1 className="text-2xl font-bold sm:text-3xl">我的订单</h1>
         <section className="space-y-3 rounded-xl border border-gray-200 p-5">
-          {!buyer.account && <p className="text-sm text-gray-600">使用购买邮箱登录，查看订单并下载已购买的 Skills。</p>}
+          {!buyer.account && (
+            <div className="space-y-1">
+              <h2 className="text-base font-semibold text-zinc-950">验证购买邮箱，找回你的订单</h2>
+              <p className="text-sm leading-relaxed text-zinc-600">请输入付款时使用的邮箱，验证后即可查看购买记录并下载 Skill。换设备后也可以通过同一邮箱找回。</p>
+            </div>
+          )}
           <SkillEmailLogin email={buyer.account?.email} enabled={skillEmailLoginEnabled()} />
         </section>
         {searchParams.claim === "expired" && <p role="alert" className="text-sm text-red-700">购买凭证已过期或无效，请重新发送。</p>}
@@ -42,7 +47,13 @@ export default async function SkillOrdersPage({ searchParams }: { searchParams: 
               </li>
             ))}
           </ul>
-        ) : <p className="rounded-xl border border-gray-200 p-5 text-sm text-gray-600">{buyer.account ? "此邮箱暂无订单。" : "暂无可查看的订单。"}</p>}
+        ) : buyer.account ? (
+          <div className="space-y-2 rounded-xl border border-zinc-200 p-5">
+            <p className="font-medium text-zinc-950">此邮箱暂无订单</p>
+            <p className="text-sm leading-relaxed text-zinc-600">如果已经购买，请确认当前登录的是付款时使用的邮箱，也可以用订单号重新发送购买凭证。</p>
+            <Link href="/vertical-skills" className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-zinc-950 underline underline-offset-4">浏览 Skills <ChevronRight size={14} aria-hidden="true" /></Link>
+          </div>
+        ) : null}
         {skillReceiptEmailEnabled() && (
           <details id="recover-receipt" open={searchParams.claim === "expired" || searchParams.receipt === "recover"}>
             <summary className="cursor-pointer text-sm text-gray-600">重新发送购买凭证</summary>
