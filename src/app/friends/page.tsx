@@ -67,7 +67,7 @@ function sameFriendCards(previous: FriendWithId[], next: FriendWithId[]) {
 // Mobile card view component
 const MobileCard = ({ friend }: { friend: FriendWithId }) => (
   <div className="bg-white rounded-lg shadow-sm hover:shadow-md transition-shadow duration-300 overflow-hidden flex items-center p-3 gap-4">
-    <Link href={friend.link} target="_blank" className="relative h-16 w-16 flex-shrink-0">
+    <Link href={friend.link} target="_blank" className="relative h-16 w-16 flex-shrink-0 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700">
       <Image
         src={friend.avatar}
         alt={friend.name}
@@ -88,7 +88,7 @@ const MobileCard = ({ friend }: { friend: FriendWithId }) => (
       <Link
         href={friend.link}
         target="_blank"
-        className="text-gray-600 hover:text-gray-900 text-xs inline-flex items-center transition-colors"
+        className="text-gray-600 hover:text-gray-900 text-xs inline-flex items-center rounded-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700 motion-reduce:transition-none"
       >
         访问主页 →
       </Link>
@@ -110,8 +110,10 @@ const FriendAvatar = memo(function FriendAvatar({ friend, hovered, onHover }: Fr
       className="relative aspect-square overflow-hidden cursor-pointer"
       onMouseEnter={() => onHover(friend.name)}
       onMouseLeave={() => onHover(null)}
+      onFocus={() => onHover(friend.name)}
+      onBlur={() => onHover(null)}
     >
-      <Link href={friend.link} target="_blank">
+      <Link href={friend.link} target="_blank" className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-700">
         <Image
           src={friend.avatar}
           alt={friend.name}
@@ -132,11 +134,13 @@ const FriendLink = memo(function FriendLink({ friend, hovered, onHover }: Friend
       style={{ "--for": `${anchor}-avatar`, "--bg": `url('${friend.avatar}')` } as CSSProperties}
       onMouseEnter={() => onHover(friend.name)}
       onMouseLeave={() => onHover(null)}
+      onFocus={() => onHover(friend.name)}
+      onBlur={() => onHover(null)}
     >
       <Link
         href={friend.link}
         target="_blank"
-        className={`transition-colors duration-300 ${hovered ? "active" : ""}`}
+        className={`transition-colors duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700 motion-reduce:transition-none ${hovered ? "active" : ""}`}
         style={{ "--is": `${anchor}-name` } as CSSProperties}
       >
         {friend.name}

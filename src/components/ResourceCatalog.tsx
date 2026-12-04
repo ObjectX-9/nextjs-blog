@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, ChevronRight, Download, FileText, Search } from "lucide-react";
@@ -46,18 +46,19 @@ export default function ResourceCatalog({
   const [categoryId, setCategoryId] = useState("all");
   const [showMobileList, setShowMobileList] = useState(false);
   const [query, setQuery] = useState("");
+  const allItems = useMemo(() => resourceCategories.flatMap(({ items }) => items), [resourceCategories]);
   const categories = [
-    { id: "all", name: allLabel, items: resourceCategories.flatMap(({ items }) => items) },
+    { id: "all", name: allLabel, items: allItems },
     ...resourceCategories,
     ...additionalCategories,
   ];
   const category = categories.find(({ id }) => id === categoryId) ?? categories[0];
   const searchTerm = query.trim().toLowerCase();
-  const items = searchTerm
+  const items = useMemo(() => searchTerm
     ? category.items.filter(({ title, description }) =>
         title.toLowerCase().includes(searchTerm) || description.toLowerCase().includes(searchTerm)
       )
-    : category.items;
+    : category.items, [category.items, searchTerm]);
 
   const selectCategory = (id: string) => {
     setCategoryId(id);
@@ -84,7 +85,7 @@ export default function ResourceCatalog({
                   id === categoryId ? "lg:bg-black lg:text-white" : "hover:bg-gray-100"
                 }`}
               >
-                <span className="font-medium">{name}</span>
+                <span className="min-w-0 break-words font-medium [overflow-wrap:anywhere]">{name}</span>
                 {loading ? <Skeleton className="h-3 w-8" /> : <span className="shrink-0 text-sm opacity-70">{items.length} 个</span>}
               </button>
             </Fragment>
@@ -98,8 +99,8 @@ export default function ResourceCatalog({
           返回分类
         </button>
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <h2 id="resource-catalog-heading" className="text-2xl font-bold">{category.name}</h2>
-          <label className="relative block w-full sm:max-w-xs">
+          <h2 id="resource-catalog-heading" className="min-w-0 flex-1 break-words text-2xl font-bold [overflow-wrap:anywhere]">{category.name}</h2>
+          <label className="relative block w-full shrink-0 sm:max-w-xs">
             <span className="sr-only">搜索当前分类</span>
             <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
             <input
@@ -120,7 +121,7 @@ export default function ResourceCatalog({
           <div className="blog-card-grid grid gap-4 xl:grid-cols-2 xl:gap-6">
             {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, promptLabel, optimizeCover, coverBackground }) => (
               <article key={id} className="blog-glass-card flex flex-col overflow-hidden rounded-lg border border-gray-200 transition-shadow hover:shadow-lg">
-                <Link href={href} className="block flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2">
+                <Link href={href} prefetch={false} className="block flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2">
                   <div
                     className="relative grid aspect-video place-items-center border-b border-gray-200 bg-gray-100"
                     style={coverBackground ? { backgroundColor: coverBackground } : undefined}
@@ -145,7 +146,7 @@ export default function ResourceCatalog({
                   <div className="p-4">
                     <div className="mb-2 flex items-start gap-2">
                       <FileText size={16} aria-hidden="true" className="mt-1 shrink-0 text-gray-500" />
-                      <h3 className="flex-1 break-words font-medium">{title}</h3>
+                      <h3 className="min-w-0 flex-1 break-words font-medium [overflow-wrap:anywhere]">{title}</h3>
                       <ChevronRight size={16} aria-hidden="true" className="mt-1 shrink-0 text-gray-500" />
                     </div>
                     <p className="break-words text-sm text-gray-600">{description}</p>

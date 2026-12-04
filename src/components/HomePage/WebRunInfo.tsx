@@ -383,7 +383,7 @@ export const WebRunInfo = () => {
       if (Date.now() - Math.max(lastRefresh, lastStatsRefresh.current) >= REALTIME_INTERVAL) void refreshStats();
     };
     refreshIfDue();
-    const interval = setInterval(refreshStats, REALTIME_INTERVAL);
+    const interval = setInterval(refreshIfDue, REALTIME_INTERVAL);
     document.addEventListener("visibilitychange", refreshIfDue);
     return () => {
       controller.abort();

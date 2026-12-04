@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef } from 'react';
-import { Viewer } from '@toast-ui/react-editor';
+import Viewer from '@toast-ui/editor/dist/toastui-editor-viewer';
 import type { CustomHTMLRenderer } from '@toast-ui/editor-types';
 import '@toast-ui/editor/dist/toastui-editor-viewer.css';
 import 'prismjs/themes/prism.css';
@@ -60,7 +60,8 @@ export const MarkdownRenderer = ({
   imageBasePath,
   enableImagePreview = true
 }: MarkdownRendererProps) => {
-  const viewerRef = useRef<Viewer>(null);
+  const viewerRef = useRef<Viewer | null>(null);
+  const viewerElementRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const renderedContent = useRef(content);
 
@@ -76,11 +77,27 @@ export const MarkdownRenderer = ({
     return `markdown-theme-${theme}`;
   };
 
+  useEffect(() => {
+    if (!viewerElementRef.current) return;
+
+    const viewer = new Viewer({
+      el: viewerElementRef.current,
+      initialValue: renderedContent.current,
+      customHTMLRenderer: getHtmlRenderers(imageBasePath),
+      plugins: [[codeSyntaxHighlight, { highlighter: Prism }]],
+    });
+    viewerRef.current = viewer;
+
+    return () => {
+      viewer.destroy();
+      viewerRef.current = null;
+    };
+  }, [imageBasePath]);
+
   // 当内容变化时更新viewer
   useEffect(() => {
     if (viewerRef.current && renderedContent.current !== content) {
-      const viewer = viewerRef.current.getInstance();
-      viewer.setMarkdown(content);
+      viewerRef.current.setMarkdown(content);
       renderedContent.current = content;
     }
   }, [content]);
@@ -96,14 +113,7 @@ export const MarkdownRenderer = ({
           ${className}
         `}
       >
-        <Viewer
-          ref={viewerRef}
-          initialValue={content}
-          customHTMLRenderer={getHtmlRenderers(imageBasePath)}
-          plugins={[
-            [codeSyntaxHighlight, { highlighter: Prism }]
-          ]}
-        />
+        <div ref={viewerElementRef} />
       </div>
 
       {/* 图片预览弹窗 */}

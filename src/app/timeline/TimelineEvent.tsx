@@ -71,14 +71,14 @@ export function TimelineEvent({ event }: { event: ITimelineEvent }) {
     >
       {/* Month circle and connecting line */}
       <div className="flex-none relative flex flex-col items-center">
-        <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black text-white flex items-center justify-center text-[10px] sm:text-xs font-medium">
+        <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black text-white flex items-center justify-center text-[10px] sm:text-xs font-medium tabular-nums">
           {monthNames[event.month - 1]}
         </div>
         <div className="absolute top-8 sm:top-10 bottom-0 w-[1px] bg-gray-200 group-last:hidden" />
       </div>
 
       {/* Content */}
-      <div className="flex-1 flex flex-col justify-center min-w-0">
+      <div className="flex-1 flex flex-col justify-center min-w-0 [overflow-wrap:anywhere]">
         {/* 标题和标签行 */}
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <h2 className="text-xl sm:text-2xl font-medium text-gray-900">
@@ -142,7 +142,7 @@ export function TimelineEvent({ event }: { event: ITimelineEvent }) {
                 alt={event.title}
                 fill
                 className="object-cover"
-                sizes="(max-width: 639px) calc(100vw - 32px), (max-width: 799px) calc(75vw - 24px), 576px"
+                sizes="(max-width: 639px) calc(100vw - 72px), (max-width: 799px) calc(75vw - 72px), 528px"
               />
               {/* 透明覆盖层，确保点击事件被正确捕获 */}
               <div

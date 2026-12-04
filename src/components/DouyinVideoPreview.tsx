@@ -101,7 +101,7 @@ export function DouyinVideoPreview({ url, className = '', autoPlay }: DouyinVide
         return (
             <div ref={ref} className={`w-full h-full bg-gray-100 rounded-lg flex items-center justify-center ${className}`}>
                 <div className="text-center">
-                    {nearViewport && <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-pink-500 mx-auto mb-2" />}
+                    {nearViewport && <div className="motion-safe:animate-spin rounded-full h-6 w-6 border-b-2 border-pink-500 mx-auto mb-2" />}
                     <p className="text-xs text-gray-500">{nearViewport ? "解析中…" : "抖音视频"}</p>
                 </div>
             </div>
@@ -143,7 +143,7 @@ export function DouyinVideoPlayer({ url, title, thumbnail }: { url: string; titl
         return (
             <div ref={ref} className="relative aspect-video overflow-hidden rounded-lg bg-gray-100 shadow-sm flex items-center justify-center">
                 <div className="text-center">
-                    {nearViewport && <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto mb-2" />}
+                    {nearViewport && <div className="motion-safe:animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900 mx-auto mb-2" />}
                     <p className="text-gray-500 text-sm">{nearViewport ? "正在解析抖音视频…" : title || "抖音视频"}</p>
                 </div>
             </div>
@@ -196,12 +196,12 @@ export function DouyinVideoPlayer({ url, title, thumbnail }: { url: string; titl
                 crossOrigin="anonymous"
             />
             {(title || videoInfo.title) && (
-                <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-3">
+                <div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent p-3">
                     <p className="text-white text-sm font-medium truncate">
                         {title || videoInfo.title}
                     </p>
                     {videoInfo.author && (
-                        <p className="text-white/70 text-xs">@{videoInfo.author}</p>
+                        <p className="truncate text-white/70 text-xs">@{videoInfo.author}</p>
                     )}
                 </div>
             )}

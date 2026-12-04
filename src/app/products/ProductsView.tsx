@@ -57,6 +57,7 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
   const [failedImage, setFailedImage] = useState<string>();
   const [trainingPosterReady, setTrainingPosterReady] = useState(false);
   const [motionAllowed, setMotionAllowed] = useState(false);
+  const [stageVisible, setStageVisible] = useState(false);
   const [paused, setPaused] = useState(false);
   const [coverSelected, setCoverSelected] = useState(false);
   const [centerSlot, setCenterSlot] = useState(0);
@@ -91,6 +92,28 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
     return () => motion.removeEventListener("change", updateMotion);
   }, []);
 
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setStageVisible(true);
+      return;
+    }
+
+    let intersecting = false;
+    const updateVisibility = () => setStageVisible(intersecting && !document.hidden);
+    const observer = new IntersectionObserver(([entry]) => {
+      intersecting = entry.isIntersecting;
+      updateVisibility();
+    });
+    observer.observe(stage);
+    document.addEventListener("visibilitychange", updateVisibility);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", updateVisibility);
+    };
+  }, [lineup.length, showingCover]);
+
   useLayoutEffect(() => {
     const stage = stageRef.current;
     const count = lineup.length;
@@ -124,7 +147,7 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
       setTargetSlot(undefined);
     }
     paint();
-    if (!motionAllowed || (!playing && targetSlot === undefined)) return cleanup;
+    if (!stageVisible || !motionAllowed || (!playing && targetSlot === undefined)) return cleanup;
 
     const start = position.current;
     const distance = targetSlot === undefined ? 0 : carouselOffset(targetSlot, start, count);
@@ -152,7 +175,7 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
     };
     frame = window.requestAnimationFrame(advance);
     return cleanup;
-  }, [lineup.length, motionAllowed, playing, showingCover, targetSlot]);
+  }, [lineup.length, motionAllowed, playing, showingCover, stageVisible, targetSlot]);
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (!canDrag || !event.isPrimary || event.button !== 0 || drag.current) return;
@@ -244,7 +267,7 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
             ) : (
               lineup.map((screen, slot) => {
                 const isFront = slot === centerSlot;
-                const gif = isFront ? screen.gif : undefined;
+                const gif = isFront && stageVisible ? screen.gif : undefined;
                 return (
                   <button
                     key={slot}

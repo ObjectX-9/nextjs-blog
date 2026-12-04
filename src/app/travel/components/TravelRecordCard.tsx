@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { ITravelRecord } from "@/app/model/travel";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { DouyinVideoPlayer } from "@/components/DouyinVideoPreview";
 import DeferredVideo from "@/components/DeferredVideo";
 
@@ -10,6 +10,15 @@ interface TravelRecordCardProps {
 
 export function TravelRecordCard({ record }: TravelRecordCardProps) {
     const [expandedImages, setExpandedImages] = useState<number | null>(null);
+    const imageModalRef = useRef<HTMLDialogElement>(null);
+    const imageModalOpen = expandedImages !== null && Boolean(record.images?.[expandedImages]);
+
+    useLayoutEffect(() => {
+        const modal = imageModalRef.current;
+        if (!imageModalOpen || !modal) return;
+        modal.showModal();
+        return () => modal.close();
+    }, [imageModalOpen]);
 
     const formatDate = (dateString: string) => {
         const date = new Date(dateString);
@@ -48,16 +57,16 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
             </div>
 
             {/* Card content */}
-            <div className="ml-16 bg-white rounded-lg shadow-sm border border-gray-100 p-4 hover:shadow-md transition-shadow">
+            <div className="ml-16 min-w-0 bg-white rounded-lg shadow-sm border border-gray-100 p-4 hover:shadow-md transition-shadow [overflow-wrap:anywhere] motion-reduce:transition-none">
                 {/* Header */}
-                <div className="flex items-center justify-between mb-3">
-                    <div className="flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-3 flex-wrap">
                             <h3 className="text-lg font-semibold text-gray-900 mb-1">
                                 {record.title}
                             </h3>
                             {record.destination && (
-                                <div className="flex items-center bg-blue-100 text-blue-700 px-2 py-1 rounded-full text-xs whitespace-nowrap">
+                                <div className="flex max-w-full items-center bg-blue-100 text-blue-700 px-2 py-1 rounded-full text-xs">
                                     📍 {record.destination}
                                 </div>
                             )}
@@ -118,8 +127,10 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                     <div className="mb-4">
                         {record.images.length === 1 ? (
                             // Single image - adaptive size display
-                            <div
-                                className="relative w-full max-w-2xl mx-auto overflow-hidden rounded-lg bg-gray-50 cursor-pointer"
+                            <button
+                                type="button"
+                                aria-label="查看旅行图片"
+                                className="relative w-full max-w-2xl mx-auto overflow-hidden rounded-lg bg-gray-50 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                                 onClick={() => setExpandedImages(0)}
                             >
                                 <Image
@@ -127,55 +138,59 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                                     alt={record.images[0].caption || record.title}
                                     width={800}
                                     height={600}
-                                    className="w-full h-auto object-contain hover:scale-105 transition-transform duration-300 max-h-[60vh]"
+                                    className="w-full h-auto object-contain motion-safe:hover:scale-105 motion-safe:transition-transform motion-safe:duration-300 max-h-[60vh]"
                                     sizes="(max-width: 801px) calc(100vw - 130px), 672px"
                                     style={{ objectFit: 'contain' }}
                                 />
-                            </div>
+                            </button>
                         ) : record.images.length === 2 ? (
                             // Two images - side by side with better aspect ratio
                             <div className="grid grid-cols-2 gap-3">
                                 {record.images.map((image, index) => (
-                                    <div
+                                    <button
                                         key={index}
-                                        className="relative aspect-[4/3] overflow-hidden rounded-lg bg-gray-50 cursor-pointer"
+                                        type="button"
+                                        aria-label={`查看第 ${index + 1} 张旅行图片`}
+                                        className="relative aspect-[4/3] overflow-hidden rounded-lg bg-gray-50 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                                         onClick={() => setExpandedImages(index)}
                                     >
                                         <Image
                                             src={image.url}
                                             alt={image.caption || record.title}
                                             fill
-                                            className="object-cover hover:scale-105 transition-transform duration-300"
+                                            className="object-cover motion-safe:hover:scale-105 motion-safe:transition-transform motion-safe:duration-300"
                                             sizes="(max-width: 927px) calc(50vw - 71px), (min-width: 1024px) and (max-width: 1167px) calc(50vw - 191px), 393px"
                                         />
-                                    </div>
+                                    </button>
                                 ))}
                             </div>
                         ) : (
                             // Three or more images - responsive grid
                             <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
                                 {record.images.slice(0, 6).map((image, index) => (
-                                    <div
+                                    <button
                                         key={index}
-                                        className="relative aspect-square overflow-hidden rounded-lg bg-gray-50 cursor-pointer"
+                                        type="button"
+                                        aria-label={`查看第 ${index + 1} 张旅行图片`}
+                                        className="relative aspect-square overflow-hidden rounded-lg bg-gray-50 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                                         onClick={() => setExpandedImages(index)}
                                     >
                                         <Image
                                             src={image.url}
                                             alt={image.caption || record.title}
                                             fill
-                                            className="object-cover hover:scale-105 transition-transform duration-300"
+                                            className="object-cover motion-safe:hover:scale-105 motion-safe:transition-transform motion-safe:duration-300"
                                             sizes="(max-width: 767px) calc(50vw - 69px), (max-width: 927px) calc(33.33vw - 49px), (min-width: 1024px) and (max-width: 1167px) calc(33.33vw - 129px), 261px"
                                         />
                                         {/* Show +N overlay for excess images */}
                                         {index === 5 && record.images && record.images.length > 6 && (
-                                            <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
+                                            <span className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center">
                                                 <span className="text-white text-lg font-semibold">
                                                     +{record.images.length - 6}
                                                 </span>
-                                            </div>
+                                            </span>
                                         )}
-                                    </div>
+                                    </button>
                                 ))}
                             </div>
                         )}
@@ -203,7 +218,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                                             您的浏览器不支持视频播放
                                         </DeferredVideo>
                                         {video.title && (
-                                            <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/50 to-transparent p-2">
+                                            <div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/50 to-transparent p-2">
                                                 <p className="text-white text-sm font-medium">{video.title}</p>
                                             </div>
                                         )}
@@ -220,7 +235,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                         {record.tags.map((tag, index) => (
                             <span
                                 key={index}
-                                className="inline-block bg-gray-100 text-gray-600 px-2 py-1 rounded-full text-xs"
+                                className="inline-block max-w-full bg-gray-100 text-gray-600 px-2 py-1 rounded-full text-xs"
                             >
                                 #{tag}
                             </span>
@@ -231,13 +246,20 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
 
             {/* Image Modal */}
             {expandedImages !== null && record.images && record.images[expandedImages] && (
-                <div
-                    className="fixed inset-0 bg-black bg-opacity-90 flex items-center justify-center z-50 p-4"
+                <dialog
+                    ref={imageModalRef}
+                    aria-label="旅行图片预览"
+                    className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 bg-black bg-opacity-90 flex items-center justify-center z-50 p-4 backdrop:bg-transparent"
+                    onCancel={(event) => {
+                        event.preventDefault();
+                        closeImageModal();
+                    }}
                     onClick={closeImageModal}
                 >
                     <div className="relative max-w-4xl max-h-full">
                         <button
                             onClick={closeImageModal}
+                            aria-label="关闭图片预览"
                             className="absolute -top-12 right-0 text-white text-xl font-bold hover:text-gray-300 z-10"
                         >
                             ✕
@@ -260,6 +282,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                         {record.images.length > 1 && (
                             <>
                                 <button
+                                    aria-label="上一张图片"
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         setExpandedImages(expandedImages > 0 ? expandedImages - 1 : (record.images?.length || 1) - 1);
@@ -269,6 +292,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                                     ‹
                                 </button>
                                 <button
+                                    aria-label="下一张图片"
                                     onClick={(e) => {
                                         e.stopPropagation();
                                         setExpandedImages((expandedImages + 1) % (record.images?.length || 1));
@@ -281,6 +305,8 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                                     {record.images.map((_, index) => (
                                         <button
                                             key={index}
+                                            aria-label={`查看第 ${index + 1} 张图片`}
+                                            aria-pressed={index === expandedImages}
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 setExpandedImages(index);
@@ -293,7 +319,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                             </>
                         )}
                     </div>
-                </div>
+                </dialog>
             )}
         </div>
     );

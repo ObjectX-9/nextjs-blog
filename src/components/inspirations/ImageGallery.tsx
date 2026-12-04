@@ -14,10 +14,13 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
   isMobile = false
 }) => {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
+  const [failedImages, setFailedImages] = useState(() => new Set<string>());
+  const [previewFailed, setPreviewFailed] = useState(false);
 
   if (!images || images.length === 0) return null;
 
   const handleImageClick = (img: string) => {
+    setPreviewFailed(false);
     setPreviewImage(img);
   };
 
@@ -36,8 +39,10 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
           } mx-auto`}
       >
         {images.slice(0, 4).map((img, index) => (
-          <div
+          <button
             key={index}
+            type="button"
+            aria-label={`查看第 ${index + 1} 张图片`}
             className={`relative w-full ${images.length === 1
                 ? isMobile
                   ? "min-h-[200px] max-h-[300px]"
@@ -45,30 +50,33 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
                 : isMobile
                   ? "min-h-[140px] max-h-[200px]"
                   : "min-h-[160px] sm:min-h-[200px] max-h-[280px]"
-              } cursor-pointer`}
+              } cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500`}
             onClick={() => handleImageClick(img)}
           >
-            <Image
-              src={img}
-              alt={`Image ${index + 1}`}
-              fill
-              loading="lazy"
-              className="rounded-lg object-contain"
-              sizes={
-                images.length === 1
-                  ? isMobile
-                    ? "(max-width: 640px) 85vw, 500px"
-                    : "(max-width: 640px) 90vw, (max-width: 1024px) 70vw, 800px"
-                  : isMobile
-                    ? "(max-width: 640px) 42vw, 250px"
-                    : "(max-width: 640px) 45vw, (max-width: 1024px) 30vw, 400px"
-              }
-              onError={(e) => {
-                const target = e.target as HTMLImageElement;
-                target.src = "/placeholder-image.jpg"; // 添加一个占位图
-              }}
-            />
-          </div>
+            {failedImages.has(img) ? (
+              <span className="absolute inset-0 grid place-items-center rounded-lg bg-gray-100 px-3 text-center text-xs text-gray-600">
+                缩略图暂不可用，点击查看图片
+              </span>
+            ) : (
+              <Image
+                src={img}
+                alt={`Image ${index + 1}`}
+                fill
+                loading="lazy"
+                className="rounded-lg object-contain"
+                sizes={
+                  images.length === 1
+                    ? isMobile
+                      ? "(max-width: 640px) 85vw, 500px"
+                      : "(max-width: 640px) 90vw, (max-width: 1024px) 70vw, 800px"
+                    : isMobile
+                      ? "(max-width: 640px) 42vw, 250px"
+                      : "(max-width: 640px) 45vw, (max-width: 1024px) 30vw, 400px"
+                }
+                onError={() => setFailedImages((previous) => new Set(previous).add(img))}
+              />
+            )}
+          </button>
         ))}
       </div>
 
@@ -80,7 +88,8 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
         >
           <div className="relative w-full h-full max-w-4xl max-h-[90vh] flex items-center justify-center p-4">
             <button
-              className="absolute top-4 right-4 text-white bg-black bg-opacity-50 rounded-full p-2 z-10"
+              aria-label="关闭图片预览"
+              className="absolute top-4 right-4 grid size-11 place-items-center text-white bg-black bg-opacity-50 rounded-full z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               onClick={closePreview}
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -89,17 +98,22 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
               </svg>
             </button>
             <div className="relative w-full h-full">
-              <Image
-                src={previewImage}
-                alt="预览图片"
-                fill
-                className="object-contain"
-                onClick={(e) => e.stopPropagation()}
-                onError={(e) => {
-                  const target = e.target as HTMLImageElement;
-                  target.src = "/placeholder-image.jpg";
-                }}
-              />
+              {previewFailed ? (
+                <p role="status" className="grid h-full place-items-center px-4 text-center text-sm text-white/80">
+                  图片暂时无法加载
+                </p>
+              ) : (
+                <Image
+                  src={previewImage}
+                  alt="预览图片"
+                  fill
+                  priority
+                  sizes="(min-width: 896px) 864px, calc(100vw - 32px)"
+                  className="object-contain"
+                  onClick={(e) => e.stopPropagation()}
+                  onError={() => setPreviewFailed(true)}
+                />
+              )}
             </div>
           </div>
         </div>

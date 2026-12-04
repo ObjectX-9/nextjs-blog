@@ -50,7 +50,7 @@ export const DesktopView = (props: DesktopViewProps) => {
   return (
     <div className="flex w-full">
       <div className="blog-article-index shrink-0 border-r bg-white">
-        <div className="sticky top-0 h-screen overflow-y-auto custom-scrollbar-thin">
+        <div className="sticky top-0 h-dvh overflow-y-auto overscroll-contain custom-scrollbar-thin">
           <nav className="p-4">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-lg font-bold">{title ?? '技术文档'}</h2>
@@ -66,16 +66,17 @@ export const DesktopView = (props: DesktopViewProps) => {
             {categories.map((category) => (
               <button
                 key={category.categoryId}
+                aria-pressed={selectedCategory === category.categoryId}
                 onClick={() => handleCategorySelect(category.categoryId)}
-                className={`w-full text-left pl-2 pr-2 pt-[2px] pb-[2px] mt-2 rounded-lg relative group ${selectedCategory === category.categoryId
+                className={`w-full text-left pl-2 pr-2 pt-[2px] pb-[2px] mt-2 rounded-lg relative group focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500 ${selectedCategory === category.categoryId
                   ? "bg-black text-white"
                   : "hover:bg-gray-50"
                   }`}
               >
-                <div className="flex items-center justify-between min-h-[40px]">
-                  <div className="flex items-center gap-2">
-                    <span className="text-base truncate">{category.categoryName}</span>
-                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                <div className="flex items-center justify-between gap-2 min-h-[40px]">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="max-w-full truncate text-base" title={category.categoryName}>{category.categoryName}</span>
+                    <div className="flex shrink-0 gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200 motion-reduce:transition-none">
                       {category.isTop && (
                         <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs ${selectedCategory === category.categoryId
                           ? 'border-white/20 text-white/80'
@@ -93,10 +94,10 @@ export const DesktopView = (props: DesktopViewProps) => {
                     </div>
                   </div>
 
-                  <div className="flex items-center">
+                  <div className="flex shrink-0 items-center whitespace-nowrap tabular-nums">
                     <span className={`text-sm ${selectedCategory === category.categoryId
                       ? 'text-white/60'
-                      : 'text-gray-400'
+                      : 'text-gray-500'
                       }`}>
                       {category.count} 篇
                     </span>
@@ -120,10 +121,10 @@ export const DesktopView = (props: DesktopViewProps) => {
       </div>
 
       <div className="min-w-0 flex-1 border-r bg-white">
-        <div className="sticky top-0 h-screen overflow-y-auto custom-scrollbar-thin">
+        <div className="sticky top-0 h-dvh overflow-y-auto overscroll-contain custom-scrollbar-thin">
           <nav className="blog-content-gutter p-4 md:px-8">
             <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-bold">
+              <h2 className="min-w-0 flex-1 text-lg font-bold [overflow-wrap:anywhere]">
                 {activeCategory?.categoryName || '所有文章'}
               </h2>
               {activeCategory?.sourceId && (
@@ -146,22 +147,22 @@ export const DesktopView = (props: DesktopViewProps) => {
                 )}
                 <button
                   onClick={() => handleArticleClick(article)}
-                  className="w-full text-left p-2 rounded-lg mb-2 hover:bg-gray-100"
+                  className="w-full text-left p-2 rounded-lg mb-2 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
                 >
                   <div className="flex flex-col">
-                    <span className="font-medium truncate">{article.title}</span>
+                    <span className="font-medium truncate" title={article.title}>{article.title}</span>
                     {'href' in article ? (
                       <span className="mt-1 truncate text-sm opacity-60">{article.summary}</span>
                     ) : (
-                      <div className="flex items-center justify-between mt-1">
-                        <span className="text-sm opacity-60">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+                        <span className="text-sm tabular-nums opacity-60">
                           {new Date(article.createdAt).toLocaleDateString()}
                         </span>
-                        <div className="flex items-center text-gray-500 text-xs gap-4">
-                          <div className="flex items-center justify-center w-8">
+                        <div className="flex shrink-0 items-center text-gray-500 text-xs tabular-nums gap-4">
+                          <div className="flex min-w-8 items-center justify-center">
                             <LikeButton articleId={article._id?.toString() || ""} initialLikes={article.likes || 0} />
                           </div>
-                          <div className="flex items-center justify-center w-8">
+                          <div className="flex min-w-8 items-center justify-center">
                             <ViewCounter initialViews={article.views || 0} />
                           </div>
                         </div>

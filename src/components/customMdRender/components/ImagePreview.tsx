@@ -20,6 +20,8 @@ export const ImagePreview = ({
     alt,
     onClose
 }: ImagePreviewProps) => {
+    const [failedSrc, setFailedSrc] = useState<string>();
+
     // 支持键盘ESC关闭
     useEffect(() => {
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -30,11 +32,12 @@ export const ImagePreview = ({
 
         document.addEventListener('keydown', handleKeyDown);
         // 防止背景滚动
+        const previousOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
 
         return () => {
             document.removeEventListener('keydown', handleKeyDown);
-            document.body.style.overflow = 'unset';
+            document.body.style.overflow = previousOverflow;
         };
     }, [onClose]);
 
@@ -46,7 +49,7 @@ export const ImagePreview = ({
             <div className="relative w-full h-full max-w-4xl max-h-[90vh] flex items-center justify-center p-4">
                 {/* 关闭按钮 */}
                 <button
-                    className="absolute top-4 right-4 text-white bg-black bg-opacity-50 rounded-full p-2 z-10 hover:bg-opacity-70 transition-all"
+                    className="absolute top-4 right-4 text-white bg-black bg-opacity-50 rounded-full p-2 z-10 hover:bg-opacity-70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black motion-reduce:transition-none"
                     onClick={onClose}
                     aria-label="关闭图片预览"
                 >
@@ -68,18 +71,21 @@ export const ImagePreview = ({
 
                 {/* 图片容器 */}
                 <div className="relative w-full h-full">
-                    <Image
+                    {failedSrc === src ? (
+                        <p role="status" className="grid h-full place-items-center px-4 text-center text-sm text-white/80">
+                            图片暂时无法加载
+                        </p>
+                    ) : <Image
                         src={src}
                         alt={alt}
                         fill
+                        sizes="(min-width: 896px) 864px, calc(100vw - 32px)"
                         className="object-contain"
                         onClick={(e) => e.stopPropagation()}
-                        onError={(e) => {
-                            const target = e.target as HTMLImageElement;
-                            target.src = "/placeholder-image.jpg";
-                        }}
+                        onLoad={() => setFailedSrc(undefined)}
+                        onError={() => setFailedSrc(src)}
                         priority
-                    />
+                    />}
                 </div>
 
                 {/* 图片信息 */}
@@ -129,22 +135,16 @@ export const useImagePreview = ({
             const target = event.target as HTMLElement;
             if (target.tagName === 'IMG') {
                 const img = target as HTMLImageElement;
+                if (img.dataset.previewHoverReady === 'true') return;
                 if (img.width > 50 && img.height > 50) {
-                    img.style.cursor = 'pointer';
-                    img.style.transition = 'transform 0.2s ease, opacity 0.2s ease';
-                    img.style.transform = 'scale(1.02)';
-                    img.style.opacity = '0.9';
-                }
-            }
-        };
-
-        const handleMouseOut = (event: Event) => {
-            const target = event.target as HTMLElement;
-            if (target.tagName === 'IMG') {
-                const img = target as HTMLImageElement;
-                if (img.width > 50 && img.height > 50) {
-                    img.style.transform = 'scale(1)';
-                    img.style.opacity = '1';
+                    img.classList.add(
+                        'cursor-pointer',
+                        'motion-safe:transition-[transform,opacity]',
+                        'motion-safe:duration-200',
+                        'motion-safe:hover:scale-[1.02]',
+                        'hover:opacity-90',
+                    );
+                    img.dataset.previewHoverReady = 'true';
                 }
             }
         };
@@ -152,12 +152,10 @@ export const useImagePreview = ({
         const container = containerRef.current;
         container.addEventListener('click', handleImageClick);
         container.addEventListener('mouseover', handleMouseOver);
-        container.addEventListener('mouseout', handleMouseOut);
 
         return () => {
             container.removeEventListener('click', handleImageClick);
             container.removeEventListener('mouseover', handleMouseOver);
-            container.removeEventListener('mouseout', handleMouseOut);
         };
     }, [enableImagePreview, containerRef]);
 

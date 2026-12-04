@@ -47,13 +47,11 @@ export const InspirationItem = memo<InspirationItemProps>(({
         ? "flex items-start space-x-2"
         : "flex items-start space-x-3";
 
-    const contentWrapperClassName = isMobile
-        ? "flex-1 min-w-0"
-        : "flex-1";
+    const contentWrapperClassName = "flex-1 min-w-0";
 
     const textClassName = isMobile
-        ? "text-sm leading-relaxed mb-2 whitespace-pre-wrap break-words"
-        : "text-gray-800 text-sm leading-relaxed mb-3 whitespace-pre-wrap break-words";
+        ? "text-sm leading-relaxed mb-2 whitespace-pre-wrap [overflow-wrap:anywhere]"
+        : "text-gray-800 text-sm leading-relaxed mb-3 whitespace-pre-wrap [overflow-wrap:anywhere]";
 
     return (
         <div

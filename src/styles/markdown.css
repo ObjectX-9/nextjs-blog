@@ -6,8 +6,9 @@
   font-size: 16px;
   text-align: left;
   padding: 0;
+  min-width: 0;
   word-wrap: break-word;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* 标题样式 */
@@ -88,12 +89,39 @@
   text-decoration: none;
   font-weight: 500;
   border-bottom: 1px solid transparent;
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, border-bottom-color 0.2s ease;
 }
 
 .markdown-content a:hover {
   color: #0056b3;
   border-bottom: 1px solid #0056b3;
+}
+
+.markdown-content a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* 代码块保持原有缩进，长行在块内横向滚动 */
+.markdown-content .toastui-editor-contents pre {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #9ca3af transparent;
+}
+
+.markdown-content .toastui-editor-contents pre code {
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-content a {
+    transition: none;
+  }
 }
 
 /* 引用块样式 */

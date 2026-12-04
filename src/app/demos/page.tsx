@@ -78,12 +78,24 @@ const EMPTY_DEMOS: IDemo[] = [];
 
 function DemoPreview({ src, title }: { src?: string; title: string }) {
   const { ref, nearViewport } = useNearViewport<HTMLDivElement>(Boolean(src));
+  const [failedSrc, setFailedSrc] = useState<string>();
 
   return (
     <div ref={ref} className="aspect-video bg-gray-100 p-4">
-      {src && nearViewport && (
-        <Image src={src} alt={title} width={400} height={225} className="w-full h-full object-contain rounded-lg" />
-      )}
+      {src && nearViewport && (failedSrc === src ? (
+        <p role="status" className="flex h-full items-center justify-center text-center text-sm text-gray-600">
+          预览图暂时无法加载
+        </p>
+      ) : (
+        <Image
+          src={src}
+          alt={title}
+          width={400}
+          height={225}
+          className="w-full h-full object-contain rounded-lg"
+          onError={() => setFailedSrc(src)}
+        />
+      ))}
     </div>
   );
 }
@@ -95,7 +107,9 @@ export default function Demos() {
   const [demoList, setDemoList] = useState<DemoList | null>(null);
   const [showMobileList, setShowMobileList] = useState(false);
   const [likedDemos, setLikedDemos] = useState(() => new Set<string>());
+  const pendingLikes = useRef(new Set<string>());
   const viewedDemos = useRef(new Set<string>());
+  const pendingViews = useRef(new Set<string>());
   const [overviewPending, setOverviewPending] = useState(true);
   const overviewDemos = useRef<{ categoryId: string; items: IDemo[] } | null>(null);
   const showDemos = !isMobile || showMobileList;
@@ -193,7 +207,8 @@ export default function Demos() {
 
   // 处理点赞
   const handleLike = async (demoId: string) => {
-    if (likedDemos.has(demoId)) return;
+    if (likedDemos.has(demoId) || pendingLikes.current.has(demoId)) return;
+    pendingLikes.current.add(demoId);
     
     try {
       const response = await fetch(`/api/demos/${demoId}`, {
@@ -212,12 +227,15 @@ export default function Demos() {
       }
     } catch (error) {
       console.error('Error liking demo:', error);
+    } finally {
+      pendingLikes.current.delete(demoId);
     }
   };
 
   // 处理浏览
   const handleView = async (demoId: string) => {
-    if (viewedDemos.current.has(demoId)) return;
+    if (viewedDemos.current.has(demoId) || pendingViews.current.has(demoId)) return;
+    pendingViews.current.add(demoId);
     
     try {
       const response = await fetch(`/api/demos/${demoId}`, {
@@ -236,6 +254,8 @@ export default function Demos() {
       }
     } catch (error) {
       console.error('Error updating view count:', error);
+    } finally {
+      pendingViews.current.delete(demoId);
     }
   };
 
@@ -316,7 +336,7 @@ export default function Demos() {
   const renderWebLayout = () => (
     <div className="flex min-h-screen">
       {/* Sidebar */}
-      <aside className="blog-section-sidebar w-64 shrink-0 border-r bg-white">
+      <aside className="blog-section-sidebar h-dvh w-64 shrink-0 overflow-y-auto overscroll-contain border-r bg-white">
         <nav className="p-4">
           {renderCategoryPlaceholders()}
           {categories.map((category) => (
@@ -341,7 +361,7 @@ export default function Demos() {
         </nav>
       </aside>
       {/* Main Content */}
-      <main className="blog-content-gutter min-w-0 flex-1 p-8 h-[100vh] overflow-y-auto">
+      <main className="blog-content-gutter min-w-0 flex-1 p-8 h-dvh overflow-y-auto overscroll-contain">
         {overviewPending && !selectedCategory ? (
           <Skeleton className="mb-6 h-7 w-28" />
         ) : (
@@ -368,7 +388,7 @@ export default function Demos() {
               }}
             >
               <DemoPreview src={demo.gifUrl} title={demo.name} />
-              <div className="p-4">
+              <div className="p-4 [overflow-wrap:anywhere]">
                 <h3 className="font-medium mb-2">{demo.name}</h3>
                 <p className="text-sm text-gray-600 mb-2">
                   {demo.description}
@@ -427,7 +447,7 @@ export default function Demos() {
   const renderMobileLayout = () => (
     <>
       {showMobileList ? (
-        <div className="flex flex-col min-h-screen bg-white h-[100vh]">
+        <div className="flex h-dvh flex-col bg-white">
           <div className="sticky top-0 bg-white border-b">
             <div className="px-4 py-3">
               <button
@@ -443,7 +463,7 @@ export default function Demos() {
               </h2>
             </div>
           </div>
-          <div className="p-4 space-y-4 overflow-y-auto">
+          <div className="min-h-0 flex-1 p-4 pb-24 space-y-4 overflow-y-auto overscroll-contain">
             {loadingDemos && (
               <>
                 <SkeletonStatus>正在加载演示</SkeletonStatus>
@@ -462,7 +482,7 @@ export default function Demos() {
                 }}
               >
                 <DemoPreview src={demo.gifUrl} title={demo.name} />
-                <div className="p-4">
+                <div className="p-4 [overflow-wrap:anywhere]">
                   <h3 className="font-medium mb-2">{demo.name}</h3>
                   <p className="text-sm text-gray-600 mb-2">
                     {demo.description}
@@ -515,7 +535,7 @@ export default function Demos() {
           </div>
         </div>
       ) : (
-        <div className="p-4">
+        <div className="h-dvh overflow-y-auto overscroll-contain p-4 pb-24">
           <h1 className="text-2xl font-bold mb-6">Demos</h1>
           <div className="space-y-2">
             {renderCategoryPlaceholders()}

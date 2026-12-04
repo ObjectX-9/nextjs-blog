@@ -193,6 +193,7 @@ const SidebarContent = memo(function SidebarContent({ navigationActive, socialLi
   const siteReady = useSiteStore((state) => Boolean(state.site || state.error));
   const authorName = useSiteStore((state) => state.site?.author?.name);
   const authorBio = useSiteStore((state) => state.site?.author?.bio);
+  const [failedIcons, setFailedIcons] = useState(() => new Set<string>());
   const preloadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const canWarmPublicData = !/^\/admin(?:\/|$)/.test(currentPathname);
 
@@ -223,7 +224,7 @@ const SidebarContent = memo(function SidebarContent({ navigationActive, socialLi
   }));
 
   const renderIcon = (icon: string, title: string) => {
-    if (!icon) {
+    if (!icon || failedIcons.has(icon)) {
       return iconMap[title as keyof typeof iconMap] || <Globe size={16} />;
     }
 
@@ -231,15 +232,12 @@ const SidebarContent = memo(function SidebarContent({ navigationActive, socialLi
       <div className="relative w-4 h-4 rounded overflow-hidden bg-gray-100 flex items-center justify-center">
         <Image
           src={icon}
-          alt={title}
+          alt=""
           width={16}
           height={16}
           className="object-contain"
           onError={() => {
-            console.error(`Failed to load icon for ${title}`);
-            return (
-              iconMap[title as keyof typeof iconMap] || <Globe size={16} />
-            );
+            setFailedIcons((previous) => new Set(previous).add(icon));
           }}
         />
       </div>
@@ -249,7 +247,7 @@ const SidebarContent = memo(function SidebarContent({ navigationActive, socialLi
   const renderNavItem = (navItem: NavItem, compact = false) => {
     const isSelected = currentPathname === navItem.href || currentPathname.startsWith(`${navItem.href}/`);
     const commonClasses =
-      `blog-nav-item group flex items-center justify-between rounded-lg ${compact ? "min-h-9 px-2 py-1.5 text-sm" : "p-2"}`;
+      `blog-nav-item group flex items-center justify-between rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 ${compact ? "min-h-9 px-2 py-1.5 text-sm" : "p-2"}`;
     const selectedClasses = isSelected
       ? compact ? "bg-zinc-900 text-white" : "bg-black text-white"
       : compact ? "hover:bg-gray-100" : "hover:bg-gray-200";
@@ -298,11 +296,11 @@ const SidebarContent = memo(function SidebarContent({ navigationActive, socialLi
       <div className="mb-4 p-2 flex flex-row flex-nowrap gap-2">
         <Avatar>
           {navigationActive && siteReady && (
-            <AvatarImage src={!avatar || avatar === "/avatar.png" ? defaultAvatar.src : avatar} alt="vespser" />
+            <AvatarImage src={!avatar || avatar === "/avatar.png" ? defaultAvatar.src : avatar} alt={authorName || "ObjectX"} />
           )}
           <AvatarFallback>ObjectX</AvatarFallback>
         </Avatar>
-        <div>
+        <div className="min-w-0 [overflow-wrap:anywhere]">
           <h1 className="font-semibold tracking-tight">
             {authorName ?? "ObjectX-不知名程序员"}
           </h1>
@@ -356,7 +354,7 @@ const SidebarContent = memo(function SidebarContent({ navigationActive, socialLi
               key={`social-${index}`}
               href={socialItem.href}
               target="_blank"
-              className="group flex items-center justify-between rounded-lg p-2 hover:bg-gray-200"
+              className="group flex items-center justify-between rounded-lg p-2 hover:bg-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
             >
               <span className="flex items-center">
                 {renderIcon(socialItem.icon, socialItem.title)}
@@ -379,6 +377,7 @@ export default function SidePanel() {
   const [error, setError] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
+  const navigationButtonRef = useRef<HTMLButtonElement>(null);
   const drawerContentRef = useRef<HTMLDivElement>(null);
   const startY = useRef<number | null>(null);
 
@@ -453,10 +452,25 @@ export default function SidePanel() {
 
   const handleClose = useCallback(() => setIsOpen(false), []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || window.matchMedia(DESKTOP_NAVIGATION).matches) return;
+      event.preventDefault();
+      handleClose();
+      navigationButtonRef.current?.focus({ preventScroll: true });
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, handleClose]);
+
   return (
     <>
       <div className="fixed bottom-6 right-6 z-40 lg:hidden">
         <button
+          ref={navigationButtonRef}
           type="button"
           aria-label="打开网站导航"
           aria-controls="site-navigation"
@@ -465,7 +479,7 @@ export default function SidePanel() {
             setNavigationActive(true);
             setIsOpen(true);
           }}
-          className="flex h-12 w-12 items-center justify-center rounded-full bg-black text-white shadow-lg transition-colors hover:bg-gray-800"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-black text-white shadow-lg transition-colors hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700 motion-reduce:transition-none"
         >
           <Menu className="h-6 w-6" aria-hidden="true" />
         </button>

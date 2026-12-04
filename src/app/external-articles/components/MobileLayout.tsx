@@ -29,7 +29,7 @@ export default function MobileLayout({
     return (
         <>
             {showMobileList ? (
-                <div className="flex flex-col min-h-screen bg-white h-[100vh]">
+                <div className="flex h-dvh flex-col bg-white">
                     <div className="sticky top-0 bg-white border-b">
                         <div className="px-4 py-3">
                             <button
@@ -40,28 +40,26 @@ export default function MobileLayout({
                             </button>
                         </div>
                         <div className="px-4 pb-3">
-                            <h2 className="text-xl font-bold">
+                            <h2 className="text-xl font-bold [overflow-wrap:anywhere]">
                                 {categories.find((cat) => cat.categoryId === selectedCategory)?.categoryName}
                             </h2>
                         </div>
                     </div>
-                    <div className="p-4 space-y-4 overflow-y-auto">
+                    <div className="min-h-0 flex-1 p-4 pb-24 space-y-4 overflow-y-auto overscroll-contain">
                         {loading && <ExternalArticleSkeleton mobile />}
                         {articles.map((article) => (
-                            <div
+                            <a
                                 key={article._id}
-                                className="block border border-gray-200 rounded-lg p-3 cursor-pointer"
-                                onClick={() => {
-                                    if (article.url) {
-                                        window.open(article.url, '_blank');
-                                    }
-                                }}
+                                href={article.url || undefined}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block border border-gray-200 rounded-lg p-3 cursor-pointer [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                             >
                                 <h3 className="font-medium flex items-center gap-2">
-                                    <Link2 size={14} aria-hidden="true" />
+                                    <Link2 size={14} aria-hidden="true" className="shrink-0" />
                                     {article.title}
                                 </h3>
-                                <div className="flex items-center gap-4 text-sm text-gray-500 mt-2">
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-500 mt-2">
                                     <span className="bg-gray-100 px-2 py-1 rounded text-xs">
                                         {getCategoryName(article.categoryId)}
                                     </span>
@@ -69,12 +67,12 @@ export default function MobileLayout({
                                         收录于 {new Date(article.createdAt!).toLocaleDateString()}
                                     </span>
                                 </div>
-                            </div>
+                            </a>
                         ))}
                     </div>
                 </div>
             ) : (
-                <div className="p-4">
+                <div className="h-dvh overflow-y-auto overscroll-contain p-4 pb-24">
                     <h1 className="text-2xl font-bold mb-6">外部文章</h1>
                     <div className="space-y-2">
                         {loading && categories.length === 0 && (

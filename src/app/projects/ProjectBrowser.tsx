@@ -57,8 +57,9 @@ const ProjectStarButton = memo(function ProjectStarButton({ url, stats, onLoad, 
       type="button"
       onClick={handleClick}
       disabled={pending}
-      className="flex items-center gap-1 rounded-full bg-gray-100 px-2 py-1 text-sm hover:bg-gray-200 disabled:opacity-60 sm:px-3"
+      className="flex min-h-11 items-center gap-1 rounded-full bg-gray-100 px-2 py-1 text-sm tabular-nums hover:bg-gray-200 disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 sm:px-3"
       aria-pressed={stats?.isStarred ?? false}
+      aria-label={stats?.isStarred ? '取消 GitHub Star' : 'GitHub Star'}
     >
       <Star size={14} className={`sm:h-4 sm:w-4 ${stats?.isStarred ? "fill-current" : ""}`} />
       {stats?.stars ?? 0}
@@ -244,7 +245,7 @@ export default function ProjectBrowser() {
   const filteredProjects = projectsByCategory.get(selectedCategory) ?? EMPTY_PROJECTS;
 
   return (
-    <main className="flex flex-col sm:flex-row h-screen w-full box-border">
+    <main className="flex flex-col sm:flex-row h-dvh w-full box-border">
       <div className="blog-section-sidebar sm:w-64 flex-none sm:p-8 border-b sm:border-b-0 sm:border-r border-gray-200 overflow-y-auto">
         <div className="p-4 sm:p-0 sm:mb-8">
           <h1 className="text-2xl font-bold mb-2">项目</h1>
@@ -252,7 +253,7 @@ export default function ProjectBrowser() {
         </div>
 
         <nav
-          className="flex sm:block relative overflow-x-auto sm:overflow-visible whitespace-nowrap sm:whitespace-normal px-4 sm:px-0 pb-4 sm:pb-0 no-scrollbar scroll-smooth"
+          className="flex sm:block relative overflow-x-auto sm:overflow-visible whitespace-nowrap sm:whitespace-normal px-4 sm:px-0 pb-4 sm:pb-0 no-scrollbar scroll-smooth motion-reduce:scroll-auto"
           ref={scrollRef}
         >
           {overviewLoading && [0, 1, 2].map((index) => (
@@ -264,6 +265,7 @@ export default function ProjectBrowser() {
           {categories.map((category, index) => (
             <button
               key={category._id}
+              aria-pressed={selectedCategory === category._id}
               onClick={() => {
                 setSelectedCategory(category._id);
                 // Scroll to center the selected tab on mobile
@@ -278,12 +280,12 @@ export default function ProjectBrowser() {
                     button.offsetWidth / 2;
                   container.scrollTo({
                     left: scrollLeft,
-                    behavior: "smooth",
+                    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
                   });
                 }
               }}
-              className={`flex-1 sm:w-full text-left py-2 px-4 rounded-lg sm:mb-2 relative transition-all duration-300 ease-in-out
-                flex items-center h-10 justify-center
+              className={`flex-1 sm:w-full text-left py-2 px-4 rounded-lg sm:mb-2 relative transition-[background-color,color,transform] duration-200 ease-in-out focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none
+                flex items-center min-h-11 justify-center
                 sm:block sm:h-auto sm:justify-start ${
                   selectedCategory === category._id
                     ? "bg-black text-white scale-[0.98] sm:scale-100"
@@ -333,7 +335,7 @@ export default function ProjectBrowser() {
                 >
                   <div className="flex justify-between items-start gap-2 mb-4">
                     <div className="min-w-0">
-                      <h3 className="break-words text-xl sm:text-2xl font-semibold mb-2">
+                      <h3 className="break-words text-xl sm:text-2xl font-semibold mb-2 [overflow-wrap:anywhere]">
                         {project.title}
                       </h3>
                       <span
@@ -349,7 +351,8 @@ export default function ProjectBrowser() {
                         <>
                           <Link
                             href={project.github}
-                            className="p-2 hover:bg-gray-100 rounded-full inline-flex items-center justify-center"
+                            aria-label={`查看 ${project.title} 的 GitHub 仓库`}
+                            className="min-h-11 min-w-11 p-2 hover:bg-gray-100 rounded-full inline-flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                             target="_blank"
                           >
                             <Github size={18} className="sm:w-5 sm:h-5" />
@@ -365,7 +368,7 @@ export default function ProjectBrowser() {
                       {project.url && (
                         <Link
                           href={project.url}
-                          className="p-2 hover:bg-gray-100 rounded-full inline-flex items-center justify-center"
+                          className="min-h-11 min-w-11 p-2 hover:bg-gray-100 rounded-full inline-flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                           target="_blank"
                         >
                           <span className="sr-only">Visit project</span>
@@ -399,7 +402,7 @@ export default function ProjectBrowser() {
                     )}
                   </div>
 
-                  <p className="text-gray-700 mb-4 text-sm sm:text-base">
+                  <p className="text-gray-700 mb-4 text-sm sm:text-base [overflow-wrap:anywhere]">
                     {project.description}
                   </p>
 
@@ -407,7 +410,7 @@ export default function ProjectBrowser() {
                     {project.tags.map((tag, tagIndex) => (
                       <span
                         key={tagIndex}
-                        className="px-2 sm:px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-xs sm:text-sm"
+                        className="max-w-full px-2 sm:px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-xs sm:text-sm [overflow-wrap:anywhere]"
                       >
                         {tag}
                       </span>

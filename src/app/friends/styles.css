@@ -86,7 +86,7 @@
 }
 
 .avatars img {
-  transition: transform 0.3s ease-out, brightness 0.3s ease-out;
+  transition: transform 0.3s ease-out, filter 0.3s ease-out;
 }
 
 .links {
@@ -132,4 +132,16 @@
   color: white;
   background-color: black;
   mix-blend-mode: difference;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speakers .avatars img,
+  .speakers .links a,
+  .speakers .links a::before {
+    transition: none;
+  }
+
+  .speakers [style*="--for:"]::after {
+    animation: none;
+  }
 }

@@ -63,7 +63,7 @@ export function MobileBookmarksView({
     return (
         <>
             {showMobileList ? (
-                <div className="flex flex-col bg-white h-screen">
+                <div className="flex h-dvh flex-col bg-white">
                     <div className="sticky top-0 bg-white border-b">
                         <div className="px-4 py-3">
                             <button
@@ -135,7 +135,7 @@ export function MobileBookmarksView({
                             )}
                         </div>
                     </div>
-                    <div ref={mobileContentRef} className="flex-1 p-4 space-y-4 overflow-y-auto custom-scrollbar-thin">
+                    <div ref={mobileContentRef} className="min-h-0 flex-1 p-4 pb-24 space-y-4 overflow-y-auto custom-scrollbar-thin">
                         {loading && (
                             <>
                                 <SkeletonStatus>正在加载书签</SkeletonStatus>
@@ -170,7 +170,7 @@ export function MobileBookmarksView({
                                             </SiteScreenshot>
                                         )}
                                     </div>
-                                    <div className="p-4">
+                                    <div className="break-words p-4 [overflow-wrap:anywhere]">
                                         <h3 className="font-medium mb-2">{bookmark.title}</h3>
                                         <p className="text-sm text-gray-600 mb-2">
                                             {bookmark.description}
@@ -184,7 +184,7 @@ export function MobileBookmarksView({
                     </div>
                 </div>
             ) : (
-                <div className="p-4">
+                <div className="custom-scrollbar-thin h-dvh overflow-y-auto p-4 pb-24">
                     <div className="flex justify-between items-center mb-6">
                         <h1 className="text-2xl font-bold">书签</h1>
                         <div className="flex items-center space-x-2">

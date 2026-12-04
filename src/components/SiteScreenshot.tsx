@@ -77,7 +77,7 @@ export default function SiteScreenshot({ url, title, sizes, className, unoptimiz
 }) {
     const elementRef = useRef<HTMLDivElement>(null);
     const [image, setImage] = useState<{ url: string; src: string }>();
-    const { getFromCache, setCache } = useLocalCache();
+    const { getFromCache, setCache, clearCache } = useLocalCache();
 
     useEffect(() => {
         const element = elementRef.current;
@@ -110,7 +110,18 @@ export default function SiteScreenshot({ url, title, sizes, className, unoptimiz
     return (
         <div ref={elementRef} className={className}>
             {image?.url === url ? (
-                <Image src={image.src} alt={title} fill sizes={sizes} unoptimized={unoptimized} className="rounded-lg object-contain" />
+                <Image
+                    src={image.src}
+                    alt={title}
+                    fill
+                    sizes={sizes}
+                    unoptimized={unoptimized}
+                    className="rounded-lg object-contain"
+                    onError={() => {
+                        clearCache(`project_screenshots_${url}`);
+                        setImage(undefined);
+                    }}
+                />
             ) : children}
         </div>
     );

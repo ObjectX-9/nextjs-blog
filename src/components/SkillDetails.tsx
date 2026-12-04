@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import CopyPromptButton from "@/components/CopyPromptButton";
 import { skillAgentCommand } from "@/lib/skill-agent-command";
 import { getSkillCollection, workSkillAssetUrl, workSkillId, workSkillsCollection } from "@/lib/work-skills";
+import "@/styles/markdown.css";
 
 export default async function SkillDetails({ id, href }: { id: string; href: string }) {
   const collection = await getSkillCollection(href);
@@ -26,16 +27,16 @@ export default async function SkillDetails({ id, href }: { id: string; href: str
   const downloadUrl = `/api/work-skills/${id}/download`;
 
   return (
-    <main className="custom-scrollbar-thin h-screen min-w-0 flex-1 overflow-y-auto bg-white">
+    <main className="custom-scrollbar-thin h-dvh min-w-0 flex-1 overflow-y-auto overscroll-contain bg-white">
       <article className="blog-reading-column mx-auto max-w-4xl px-4 pb-24 pt-8 sm:px-6 sm:pt-16">
-        <Link href={collection.href} className="mb-6 inline-flex items-center gap-2 text-sm text-gray-600 hover:text-black">
+        <Link href={collection.href} className="mb-6 inline-flex items-center gap-2 rounded-sm text-sm text-gray-600 hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500">
           <ArrowLeft size={16} aria-hidden="true" />
           返回{collection.title}
         </Link>
         <header className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b border-gray-200 pb-6">
-          <div className="min-w-0">
-            <h1 className="break-words text-2xl font-bold sm:text-3xl">{skill.title}</h1>
-            <p className="mt-2 break-words text-gray-600">{skill.description}</p>
+          <div className="min-w-0 [overflow-wrap:anywhere]">
+            <h1 className="text-2xl font-bold sm:text-3xl">{skill.title}</h1>
+            <p className="mt-2 text-gray-600">{skill.description}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <CopyPromptButton text={skillAgentCommand(id, skill.title)} label="复制执行指令" />

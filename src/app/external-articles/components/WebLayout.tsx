@@ -25,7 +25,7 @@ export default function WebLayout({
     return (
         <div className="flex min-h-screen">
             {/* Sidebar */}
-            <aside className="blog-section-sidebar w-64 shrink-0 border-r bg-white">
+            <aside className="blog-section-sidebar h-dvh w-64 shrink-0 overflow-y-auto overscroll-contain border-r bg-white">
                 <nav className="p-4">
                     {loading ? (
                         <div className="space-y-2">
@@ -50,9 +50,9 @@ export default function WebLayout({
                                     : "hover:bg-gray-100"
                                     }`}
                             >
-                                <div className="flex justify-between items-center">
-                                    <span>{category.categoryName}</span>
-                                    <span className="text-sm opacity-60">
+                                <div className="flex justify-between items-center gap-2">
+                                    <span className="min-w-0 [overflow-wrap:anywhere]">{category.categoryName}</span>
+                                    <span className="shrink-0 text-sm tabular-nums opacity-60">
                                         {category.count || 0} 篇文章
                                     </span>
                                 </div>
@@ -62,7 +62,7 @@ export default function WebLayout({
                 </nav>
             </aside>
             {/* Main Content */}
-            <main className="flex-1 p-8 h-[100vh] overflow-y-auto">
+            <main className="min-w-0 flex-1 p-8 h-dvh overflow-y-auto overscroll-contain">
                 <h2 className="text-2xl font-bold mb-6">
                     {categories.find((cat) => cat.categoryId === selectedCategory)?.categoryName || '外部文章'}
                 </h2>
@@ -74,18 +74,16 @@ export default function WebLayout({
                         </div>
                     ) : (
                         articles.map((article) => (
-                            <div
+                            <a
                                 key={article._id}
-                                className="block rounded-lg p-2 hover:bg-gray-100 transition-shadow cursor-pointer"
-                                onClick={() => {
-                                    if (article.url) {
-                                        window.open(article.url, '_blank');
-                                    }
-                                }}
+                                href={article.url || undefined}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block rounded-lg p-2 hover:bg-gray-100 transition-colors cursor-pointer [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                             >
-                                <div className="flex items-center justify-between">
-                                    <h3 className="font-medium flex items-center gap-2 flex-1">
-                                        <Link2 size={14} aria-hidden="true" />
+                                <div className="flex flex-wrap items-center justify-between gap-y-2">
+                                    <h3 className="min-w-0 font-medium flex items-center gap-2 flex-1">
+                                        <Link2 size={14} aria-hidden="true" className="shrink-0" />
                                         {article.title}
                                     </h3>
                                     <div className="flex items-center justify-between text-sm text-gray-500 ml-4 min-w-0">
@@ -97,7 +95,7 @@ export default function WebLayout({
                                         </span>
                                     </div>
                                 </div>
-                            </div>
+                            </a>
                         ))
                     )}
                 </div>

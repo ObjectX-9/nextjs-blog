@@ -75,18 +75,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
   useEffect(() => {
     const desktop = window.matchMedia("(min-width: 768px)");
     const checkMobileView = () => {
-      const isMobile = !desktop.matches;
-      setIsMobileView(isMobile);
-      if (isMobile) {
-        // 添加 viewport meta 标签
-        const viewport = document.querySelector('meta[name="viewport"]');
-        if (viewport) {
-          viewport.setAttribute(
-            "content",
-            "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0"
-          );
-        }
-      }
+      setIsMobileView(!desktop.matches);
     };
     checkMobileView();
     desktop.addEventListener("change", checkMobileView);
@@ -359,7 +348,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
         >
           <div className="p-4 border-b">
             <div className="flex items-center justify-between mb-4 px-12">
-              <h1 className="text-xl font-bold text-center truncate flex-1">
+              <h1 className="min-w-0 flex-1 truncate text-center text-xl font-bold" title={article.title}>
                 {article.title}
               </h1>
               <ShareButton title={article.title} description={shareDescription} />
@@ -368,7 +357,9 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
             {/* 目录切换按钮 */}
             <button
               onClick={() => setShowToc(!showToc)}
-              className="flex items-center text-gray-600 hover:text-black mb-2"
+              aria-expanded={showToc}
+              aria-controls="article-mobile-toc"
+              className="flex items-center rounded-sm text-gray-600 hover:text-black mb-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
             >
               <svg
                 className={`w-4 h-4 mr-2 transition-transform ${showToc ? "rotate-0" : "-rotate-90"
@@ -389,16 +380,19 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
 
             {/* 文章目录 */}
             <div
-              className={`bg-gray-50 rounded-lg overflow-hidden transition-all duration-300 ${showToc ? "max-h-64" : "max-h-0"
+              id="article-mobile-toc"
+              aria-hidden={!showToc}
+              className={`bg-gray-50 rounded-lg overflow-hidden transition-[max-height,visibility] duration-300 motion-reduce:transition-none ${showToc ? "visible max-h-64" : "invisible max-h-0"
                 }`}
             >
               <div className="p-4">
                 <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar-thin">
                   {headings.map(({ level, text }, index) => {
                       return (
-                        <div
+                        <button
                           key={index}
-                          className={`text-gray-700 hover:text-black cursor-pointer`}
+                          type="button"
+                          className="block min-h-9 w-full rounded-sm text-left text-gray-700 hover:text-black [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
                           style={{ paddingLeft: `${(level - 1) * 1}rem` }}
                           onClick={() => {
                             scrollToHeading(text);
@@ -406,7 +400,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
                           }}
                         >
                           {text}
-                        </div>
+                        </button>
                       );
                     })}
                 </div>
@@ -454,7 +448,9 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
       <div className="relative min-h-screen w-full">
         {/* 右侧固定目录 */}
         <div
-          className={`blog-glass-float fixed top-0 right-0 w-[var(--blog-toc-width)] h-screen bg-white shadow-lg transition-transform duration-300 ${showSidebar ? "translate-x-0" : "translate-x-full"
+          id="article-desktop-toc"
+          aria-hidden={!showSidebar}
+          className={`blog-glass-float fixed top-0 right-0 w-[var(--blog-toc-width)] h-dvh bg-white shadow-lg transition-[transform,visibility] duration-300 motion-reduce:transition-none ${showSidebar ? "visible translate-x-0" : "invisible translate-x-full"
             }`}
         >
           <div className="sticky top-0 h-screen overflow-y-auto custom-scrollbar-thin">
@@ -462,6 +458,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
               <h2 className="text-lg font-medium text-gray-900">目录</h2>
               <button
                 onClick={() => setShowSidebar(false)}
+                aria-label="关闭文章目录"
                 className="text-gray-500 hover:text-gray-700"
               >
                 <svg
@@ -503,12 +500,13 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
             <nav className="p-6 space-y-1.5">
               {headings.map(({ level, text }, index) => {
                   return (
-                    <div
+                    <button
                       key={index}
-                      className={`group flex items-center py-1.5 ${level === 1
+                      type="button"
+                      className={`group flex min-h-9 w-full items-center rounded-sm py-1.5 text-left ${level === 1
                         ? "text-gray-900 font-medium"
                         : "text-gray-600"
-                        } hover:text-blue-600 cursor-pointer text-sm transition-colors duration-150 ease-in-out`}
+                        } hover:text-blue-600 cursor-pointer text-sm transition-colors duration-150 ease-in-out focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none`}
                       style={{ paddingLeft: `${(level - 1) * 1}rem` }}
                       onClick={() => {
                         scrollToHeading(text);
@@ -516,7 +514,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
                       title={text}
                     >
                       <span className="truncate">{text}</span>
-                    </div>
+                    </button>
                   );
                 })}
             </nav>
@@ -532,6 +530,9 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
             {!showSidebar && (
               <button
                 onClick={() => setShowSidebar(true)}
+                aria-label="打开文章目录"
+                aria-controls="article-desktop-toc"
+                aria-expanded={showSidebar}
                 className="blog-glass-float fixed right-4 top-4 bg-white p-2 rounded-full shadow-lg text-gray-500 hover:text-gray-700 transition-colors duration-150"
               >
                 <svg
@@ -550,7 +551,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
               </button>
             )}
             <div className="flex items-start justify-between gap-4 mb-8">
-              <h1 className="text-4xl font-bold">{article.title}</h1>
+              <h1 className="min-w-0 flex-1 break-words text-4xl font-bold leading-tight">{article.title}</h1>
               <ShareButton title={article.title} description={shareDescription} />
             </div>
             {renderArticleContent()}

@@ -57,7 +57,7 @@ export default function Stack() {
   }, []);
 
   return (
-    <main className="flex h-screen w-full box-border flex-col overflow-y-auto custom-scrollbar-thin py-8 px-8">
+    <main className="flex h-dvh min-w-0 w-full box-border flex-col overflow-y-auto overscroll-contain custom-scrollbar-thin py-8 px-4 sm:px-8">
       <PageHeader
         title="技术栈"
         description="这里是我的常用栈，我使用这些工具来构建和维护我的项目。"
@@ -75,28 +75,32 @@ export default function Stack() {
           // 显示实际数据
           stackList.map((stackItem) => (
             <li key={stackItem._id as any} className="flex">
-              <Card className="min-w-0 flex-1 cursor-pointer" onClick={() => {
-                window.open(stackItem.link, '_blank');
-              }}>
-                <div className="flex items-center h-full space-x-4 rounded-md p-4">
+              <Card className="min-w-0 flex-1">
+                <a
+                  href={stackItem.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center h-full space-x-4 rounded-md p-4 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
+                >
                   <Image
                     src={stackItem.iconSrc}
                     width={24}
                     height={24}
-                    alt={stackItem.title}
+                    alt=""
+                    className="shrink-0"
                   ></Image>
-                  <div className="flex-1 space-y-1">
+                  <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
                     <div
-                      className="text-sm font-medium leading-none flex items-center"
+                      className="text-sm font-medium leading-snug flex items-center"
                     >
                       {stackItem.title}
-                      <Link className="ml-1" size={14} />
+                      <Link className="ml-1 shrink-0" size={14} aria-hidden="true" />
                     </div>
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-sm text-muted-foreground" title={stackItem.description}>
                       {truncateText(stackItem.description)}
                     </p>
                   </div>
-                </div>
+                </a>
               </Card>
             </li>
           ))

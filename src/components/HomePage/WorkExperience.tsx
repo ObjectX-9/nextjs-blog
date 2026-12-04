@@ -32,26 +32,26 @@ export const WorkExperience = memo(function WorkExperience({ experiences, calcul
         return (
           <div key={experience._id} className="mb-6 bg-white rounded-lg hover:bg-gray-50 transition-colors duration-200">
             <div className="flex flex-wrap items-center justify-between mb-3">
-              <div className="flex items-center justify-between w-full">
+              <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <a
                   href={ensureHttps(experience.companyUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-gray-800 font-semibold hover:text-gray-600 transition-colors duration-200 mr-2"
+                  className="min-w-0 text-gray-800 font-semibold hover:text-gray-600 transition-colors duration-200 [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                 >
                   {experience.company}
                 </a>
-                <span className="px-2 py-0.5 rounded text-gray-700 text-sm">
+                <span className="max-w-full px-2 py-0.5 rounded text-gray-700 text-sm [overflow-wrap:anywhere]">
                   {experience.position}
                 </span>
               </div>
             </div>
-            <div className="text-gray-600 mb-3 leading-relaxed">
+            <div className="text-gray-600 mb-3 leading-relaxed [overflow-wrap:anywhere]">
               {experience.description}
             </div>
-            <div className="text-gray-500 text-sm flex items-center">
+            <div className="text-gray-500 text-sm tabular-nums flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>工作时长：<span className="font-medium">{years}年{months}个月</span></span>
-              <span className="ml-2">工作时期：<span className="font-medium">{experience.startDate} - {experience.endDate || '至今'}</span></span>
+              <span>工作时期：<span className="font-medium">{experience.startDate} - {experience.endDate || '至今'}</span></span>
             </div>
           </div>
         );

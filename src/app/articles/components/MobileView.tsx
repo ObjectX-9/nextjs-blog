@@ -41,7 +41,8 @@ export const MobileView = (props: MobileViewProps) => {
   return (
     <div className="w-full">
       <div
-        className={`fixed inset-0 bg-white transition-transform duration-300 z-30 ${currentView === 'categories' ? 'translate-x-0' : '-translate-x-full'}`}
+        aria-hidden={currentView !== 'categories'}
+        className={`fixed inset-0 bg-white transition-[transform,visibility] duration-300 motion-reduce:transition-none z-30 ${currentView === 'categories' ? 'visible translate-x-0' : 'invisible -translate-x-full'}`}
       >
         <div className="flex flex-col h-full">
           <div className="p-4 border-b bg-white sticky top-0 z-10">
@@ -57,7 +58,7 @@ export const MobileView = (props: MobileViewProps) => {
               </Link>}
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto custom-scrollbar-thin">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-24 custom-scrollbar-thin">
             <div className="pt-2">
               {categories.map((category, index) => (
                 <div
@@ -100,7 +101,7 @@ export const MobileView = (props: MobileViewProps) => {
 
                       handleCategorySelect(category.categoryId!);
                     }}
-                    className="w-full text-left p-4 pr-16 block touch-manipulation relative z-10"
+                    className="w-full text-left p-4 pr-16 block touch-manipulation relative z-10 [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
                     style={{
                       WebkitTapHighlightColor: 'transparent',
                       minHeight: '80px'
@@ -157,12 +158,14 @@ export const MobileView = (props: MobileViewProps) => {
       </div>
 
       <div
-        className={`fixed inset-0 bg-white transition-transform duration-300 z-40 ${currentView === 'articles' ? 'translate-x-0' : 'translate-x-full'}`}
+        aria-hidden={currentView !== 'articles'}
+        className={`fixed inset-0 bg-white transition-[transform,visibility] duration-300 motion-reduce:transition-none z-40 ${currentView === 'articles' ? 'visible translate-x-0' : 'invisible translate-x-full'}`}
       >
         <div className="flex flex-col h-full">
           <button
             onClick={handleBack}
-            className="absolute top-4 left-4 z-50 p-3 bg-white rounded-xl shadow-lg border border-gray-200 touch-manipulation hover:bg-gray-50 active:bg-gray-100 transition-colors"
+            aria-label="返回分类"
+            className="absolute top-4 left-4 z-50 p-3 bg-white rounded-xl shadow-lg border border-gray-200 touch-manipulation hover:bg-gray-50 active:bg-gray-100 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
             style={{ WebkitTapHighlightColor: 'transparent' }}
           >
             <svg
@@ -182,7 +185,7 @@ export const MobileView = (props: MobileViewProps) => {
 
           <div className="p-4 pt-16 border-b bg-white">
             <div className="flex justify-between items-center">
-              <h2 className="text-lg font-bold text-gray-900">
+              <h2 className="min-w-0 flex-1 text-lg font-bold text-gray-900 [overflow-wrap:anywhere]">
                 {activeCategory?.categoryName || '所有文章'}
               </h2>
               {activeCategory?.sourceId && (
@@ -199,7 +202,7 @@ export const MobileView = (props: MobileViewProps) => {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto custom-scrollbar-thin">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-24 custom-scrollbar-thin">
             <div className="divide-y divide-gray-100">
               {loading && (
                 <div className="p-4">

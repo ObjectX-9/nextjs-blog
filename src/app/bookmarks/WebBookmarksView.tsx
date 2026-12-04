@@ -10,6 +10,9 @@ import SiteScreenshot from "@/components/SiteScreenshot";
 import MediaCardSkeleton from "@/components/MediaCardSkeleton";
 import { SkeletonStatus } from "@/components/ui/skeleton";
 
+// 超宽屏自动分栏时，卡片内图片的展示宽度上限约为 484px。
+const coverSizes = "(min-width: 1536px) 484px, (min-width: 1280px) calc(50vw - 348px), calc(50vw - 324px)";
+
 interface WebBookmarksViewProps {
     categories: IBookmarkCategory[];
     selectedCategory: string | null;
@@ -46,7 +49,7 @@ export function WebBookmarksView({
     return (
         <div className="flex min-h-screen">
             {/* Sidebar */}
-            <aside className="blog-section-sidebar w-64 shrink-0 border-r bg-white">
+            <aside className="blog-section-sidebar custom-scrollbar-thin h-screen w-64 shrink-0 overflow-y-auto border-r bg-white">
                 <nav className="p-4">
                     <div className="flex justify-between items-center mb-4">
                         <h3 className="font-medium">分类</h3>
@@ -174,7 +177,7 @@ export function WebBookmarksView({
                                 key={bookmark._id?.toString()}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="blog-glass-card block border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition-shadow w-full"
+                                className="blog-glass-card block min-w-0 border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition-shadow w-full"
                             >
                                 <div className="aspect-video bg-gray-100 p-4">
                                     {bookmark.imageUrl ? (
@@ -183,19 +186,19 @@ export function WebBookmarksView({
                                                 src={bookmark.imageUrl}
                                                 alt={bookmark.title}
                                                 fill
-                                                sizes="(max-width: 1279px) 30vw, 38vw"
+                                                sizes={coverSizes}
                                                 className="rounded-lg object-contain"
                                             />
                                         </div>
                                     ) : (
-                                        <SiteScreenshot unoptimized url={bookmark.url} title={bookmark.title} sizes="(max-width: 1279px) 30vw, 38vw" className="relative h-full w-full">
+                                        <SiteScreenshot unoptimized url={bookmark.url} title={bookmark.title} sizes={coverSizes} className="relative h-full w-full">
                                             <div className="flex h-full items-center justify-center text-sm text-gray-400">
                                                 {bookmark.title}
                                             </div>
                                         </SiteScreenshot>
                                     )}
                                 </div>
-                                <div className="p-4">
+                                <div className="break-words p-4 [overflow-wrap:anywhere]">
                                     <h3 className="font-medium mb-2">{bookmark.title}</h3>
                                     <p className="text-sm text-gray-600 mb-2">
                                         {bookmark.description}

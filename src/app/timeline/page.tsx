@@ -47,7 +47,7 @@ export default function Timeline() {
 
   if (loading) {
     return (
-      <main className="h-screen min-w-0 flex-1 overflow-y-auto px-4 py-8 sm:py-16">
+      <main className="h-dvh min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-8 sm:py-16">
         <div className="mx-auto w-full max-w-3xl">
           <h1 className="mb-4 text-2xl font-bold sm:mb-6 sm:text-3xl">时间笔记</h1>
           <p className="mb-4 text-sm sm:mb-6 sm:text-base">记录了生活中的重要时刻</p>
@@ -73,8 +73,8 @@ export default function Timeline() {
 
   if (error) {
     return (
-      <main className="flex-1 h-screen overflow-hidden">
-        <div className="h-full overflow-y-auto custom-scrollbar-thin px-4 sm:px-4 py-8 sm:py-16">
+      <main className="min-w-0 flex-1 h-dvh overflow-hidden">
+        <div className="h-full overflow-y-auto overscroll-contain custom-scrollbar-thin px-4 sm:px-4 py-8 sm:py-16">
           <div className="w-full max-w-3xl mx-auto">
             <div className="text-red-500">Error: {error}</div>
           </div>
@@ -84,8 +84,8 @@ export default function Timeline() {
   }
 
   return (
-    <main className="flex-1 h-screen overflow-hidden">
-      <div className="h-full overflow-y-auto custom-scrollbar-thin px-4 sm:px-4 py-8 sm:py-16">
+    <main className="min-w-0 flex-1 h-dvh overflow-hidden">
+      <div className="h-full overflow-y-auto overscroll-contain custom-scrollbar-thin px-4 sm:px-4 py-8 sm:py-16">
         <div className="w-full max-w-3xl mx-auto">
           <h1 className="text-2xl sm:text-3xl font-bold mb-4 sm:mb-6">
             时间笔记
@@ -95,7 +95,7 @@ export default function Timeline() {
           </div>
           {years.map((year) => (
             <div key={year} className="relative">
-              <div className="text-xl sm:text-2xl font-medium mb-6 sm:mb-8">
+              <div className="text-xl sm:text-2xl font-medium tabular-nums mb-6 sm:mb-8">
                 {year}
               </div>
               <div className="relative">
