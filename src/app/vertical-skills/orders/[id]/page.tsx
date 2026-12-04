@@ -36,7 +36,7 @@ export default async function SkillOrderPage({ params }: { params: { id: string 
           <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4 p-5 sm:p-7">
             <div className="min-w-0 flex-1 basis-64">
               <h1 className="text-2xl font-semibold tracking-tight text-zinc-950 [overflow-wrap:anywhere] sm:text-3xl">{order.title}</h1>
-              <p className="mt-1 text-sm text-zinc-600">垂类 Skills · 单件买断</p>
+              <p className="mt-1 text-sm text-zinc-600">垂类 Skills · 永久</p>
             </div>
             <dl className="shrink-0">
               <dt className="text-sm text-zinc-600">订单金额</dt>

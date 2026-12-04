@@ -154,7 +154,7 @@ export default function ResourceCatalog({
                     <span className="text-lg font-semibold leading-none tracking-tight text-zinc-950 tabular-nums">
                       {product.purchasePending ? "暂未开放" : product.price ?? "免费"}
                     </span>
-                    {!product.purchasePending && product.price && <span className="text-xs text-zinc-600">单件买断</span>}
+                    {!product.purchasePending && product.price && <span className="text-xs text-zinc-600">永久</span>}
                   </div>
                   <div className={promptText || downloadUrl ? "flex gap-1.5 [&>*]:grow" : undefined}>
                     <Button asChild size="sm" className={productActionClass}>

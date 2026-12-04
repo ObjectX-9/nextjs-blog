@@ -77,7 +77,7 @@ export default function SkillPurchase({ skillId, priceFen, enabled, emailEnabled
       className="overflow-hidden rounded-3xl border border-zinc-200 bg-white shadow-sm">
       <div className="border-b border-zinc-200 bg-zinc-50 px-5 py-5 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-zinc-900">单件买断</h2>
+          <h2 className="text-sm font-semibold text-zinc-900">永久</h2>
           <Button asChild variant="ghost" size="sm" className="gap-1.5 rounded-lg text-zinc-600">
             <Link href="/vertical-skills/orders"><FileText size={14} aria-hidden="true" /> 我的订单</Link>
           </Button>

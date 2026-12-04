@@ -105,7 +105,7 @@ export default async function SkillDetails({ id, href }: { id: string; href: str
           </div>
           {skill.purchasePending && !purchased && <span className="rounded-full border border-zinc-200 px-3 py-1.5 text-sm text-zinc-600">暂未开放购买</span>}
           {(!requiresPurchase || purchased) && <div className="flex flex-wrap items-center gap-2">
-            {purchased && <span className="text-sm font-medium text-green-800">已买断</span>}
+            {purchased && <span className="text-sm font-medium text-green-800">已购买 · 永久</span>}
             <CopyPromptButton text={skillAgentCommand(skillId, skill.title, requiresPurchase)} label="复制执行指令" />
             <Button asChild size="sm" className="gap-2">
               <a href={downloadUrl} download>

@@ -161,7 +161,7 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
     const eligibleForSale = isVerticalSkill && !editing?.bundled;
     const paid = sale === "paid";
     if (!eligibleForSale && (paid || (editing?.purchasePending && sale === "pending"))) {
-      setError("单件买断和暂未开放仅用于垂类 Skills。移动到当前集合前，请明确选择免费下载。");
+      setError("「永久」和「暂未开放」仅用于垂类 Skills。移动到当前集合前，请明确选择免费下载。");
       return;
     }
     if (paid && !parseSkillPrice(price)) {
@@ -399,7 +399,7 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
                     <div className="space-y-1 text-sm font-medium">
                       <label htmlFor="skill-sale-mode">销售方式</label>
                       <Select<SkillSaleMode> id="skill-sale-mode" className="w-full" value={sale} onChange={setSale}
-                        options={[{ value: "pending", label: "暂未开放" }, { value: "free", label: "免费下载" }, { value: "paid", label: "单件买断" }]} />
+                        options={[{ value: "pending", label: "暂未开放" }, { value: "free", label: "免费下载" }, { value: "paid", label: "永久" }]} />
                     </div>
                     {sale === "paid" && (
                       <label className="block space-y-1 text-sm font-medium">
