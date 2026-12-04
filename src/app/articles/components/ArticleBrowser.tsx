@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { ARTICLE_CATEGORY_LIMIT } from '@/app/model/article';
 import type { ArticleCountByCategory, ArticleListItem } from '@/app/model/article';
-import { ArticleSkeleton, ArticleSkeletonDesktop, CategorySkeleton } from './Skeletons';
+import { ArticleBrowserSkeleton } from './Skeletons';
 import { MobileView } from './MobileView';
 import { DesktopView } from './DesktopView';
 import { getCollectionCategoryName } from './collection-category-name';
@@ -17,13 +17,17 @@ const MOBILE_QUERY = `(max-width: ${MOBILE_BREAKPOINT - 0.02}px)`;
 export type BrowserCategory = Pick<ArticleCountByCategory, 'categoryId' | 'categoryName' | 'description' | 'count' | 'isTop'> & {
   status?: string;
   sourceId?: string;
-  supplement?: ReactNode;
+  notes?: BrowserNote[];
 };
+
+type BrowserNote = Pick<ArticleListItem, 'title' | 'summary'> & { _id: string; href: string };
+export type BrowserArticle = ArticleListItem | BrowserNote;
 
 interface ArticleCollection {
   title: string;
   categoryPrefix: string;
-  topics: { id: string; name: string; sourceName?: string; description: string; count: number; content: ReactNode }[];
+  notesTitle?: string;
+  topics?: { id: string; name: string; sourceName?: string; description: string; notes: BrowserNote[] }[];
 }
 
 function getCollectionCategories(categories: BrowserCategory[], collection: ArticleCollection): BrowserCategory[] {
@@ -31,16 +35,16 @@ function getCollectionCategories(categories: BrowserCategory[], collection: Arti
     const categoryName = getCollectionCategoryName(category.categoryName, collection.categoryPrefix);
     return categoryName ? [{ ...category, categoryName }] : [];
   });
-  const topics = collection.topics.map((topic) => {
+  const topics = (collection.topics ?? []).map((topic) => {
     const matching = remote.find(({ categoryName }) => categoryName === (topic.sourceName ?? topic.name));
     return {
       ...matching,
       categoryId: topic.id,
       categoryName: topic.name,
       description: matching?.description || topic.description,
-      count: topic.count + (matching?.count ?? 0),
+      count: topic.notes.length + (matching?.count ?? 0),
       isTop: matching?.isTop ?? false,
-      supplement: topic.content,
+      notes: topic.notes,
     };
   });
   const mergedSources = new Set(topics.map(({ sourceId }) => sourceId));
@@ -132,8 +136,8 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
     window.history.replaceState(window.history.state, '', url.toString());
   };
 
-  const handleArticleClick = (article: ArticleListItem) => {
-    router.push(`/articles/${article._id}`);
+  const handleArticleClick = (article: BrowserArticle) => {
+    router.push('href' in article ? article.href : `/articles/${article._id}`);
   };
 
   const handleBack = () => {
@@ -146,35 +150,10 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
   };
 
   if (categoriesLoading) {
-    return (
-      <div className="w-full">
-        <div className="md:hidden w-full">
-          <div
-            className={`fixed inset-0 bg-white transition-transform duration-300 ${currentView === 'categories' ? 'translate-x-0' : '-translate-x-full'}`}
-          >
-            <CategorySkeleton />
-          </div>
-          <div className="fixed inset-0 bg-white">
-            <div className="p-4">
-              <ArticleSkeleton />
-            </div>
-          </div>
-        </div>
-
-        <div className="hidden md:flex w-full">
-          <div className="w-[20vw] min-h-screen border-r bg-white">
-            <CategorySkeleton />
-          </div>
-          <div className="flex-1 pl-8 bg-white">
-            <div className="p-4">
-              <div className="h-7 bg-gray-200 rounded w-1/4 mb-6"></div>
-              <ArticleSkeletonDesktop />
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+    return <ArticleBrowserSkeleton showArticlesOnMobile={currentView === 'articles'} />;
   }
+
+  const filteredArticles = [...(curSelectArticles ?? []), ...(activeCategory?.notes ?? [])];
 
   const renderMobileView = () => (
     <MobileView
@@ -182,11 +161,11 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
       categories={categories}
       selectedCategory={selectedCategory}
       loading={loading}
-      filteredArticles={curSelectArticles ?? []}
+      filteredArticles={filteredArticles}
       handleCategorySelect={handleCategorySelect}
       handleBack={handleBack}
       handleArticleClick={handleArticleClick}
-      supplement={activeCategory?.supplement}
+      notesTitle={collection?.notesTitle}
       title={collection?.title}
     />
   );
@@ -196,10 +175,10 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
       categories={categories}
       selectedCategory={selectedCategory}
       loading={loading}
-      filteredArticles={curSelectArticles ?? []}
+      filteredArticles={filteredArticles}
       handleCategorySelect={handleCategorySelect}
       handleArticleClick={handleArticleClick}
-      supplement={activeCategory?.supplement}
+      notesTitle={collection?.notesTitle}
       title={collection?.title}
     />
   );

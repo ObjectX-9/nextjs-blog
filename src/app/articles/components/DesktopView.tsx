@@ -1,6 +1,5 @@
-import type { ArticleListItem } from '@/app/model/article';
-import type { ReactNode } from 'react';
-import type { BrowserCategory } from './ArticleBrowser';
+import { Fragment } from 'react';
+import type { BrowserArticle, BrowserCategory } from './ArticleBrowser';
 import { ArticleSkeletonDesktop } from './Skeletons';
 import Link from 'next/link';
 import { RssIcon } from '@/components/icons/RssIcon';
@@ -8,7 +7,7 @@ import LikeButton from '@/components/HomePage/LikeButton';
 import ViewCounter from '@/components/HomePage/ViewCounter';
 
 interface DesktopViewProps {
-  supplement?: ReactNode;
+  notesTitle?: string;
   title?: string;
   /**
    * 分类列表
@@ -25,7 +24,7 @@ interface DesktopViewProps {
   /**
    * 当前选中的分类的文章列表
    */
-  filteredArticles: ArticleListItem[];
+  filteredArticles: BrowserArticle[];
   /**
    * 处理分类选择
    */
@@ -33,7 +32,7 @@ interface DesktopViewProps {
   /**
    * 处理文章点击
    */
-  handleArticleClick: (article: ArticleListItem) => void;
+  handleArticleClick: (article: BrowserArticle) => void;
 }
 
 export const DesktopView = (props: DesktopViewProps) => {
@@ -44,13 +43,13 @@ export const DesktopView = (props: DesktopViewProps) => {
     filteredArticles,
     handleCategorySelect,
     handleArticleClick,
-    supplement,
+    notesTitle,
     title,
   } = props;
   const activeCategory = categories.find(({ categoryId }) => categoryId === selectedCategory);
   return (
     <div className="flex w-full">
-      <div className="w-[22vw] border-r bg-white">
+      <div className="blog-article-index shrink-0 border-r bg-white">
         <div className="sticky top-0 h-screen overflow-y-auto custom-scrollbar-thin">
           <nav className="p-4">
             <div className="flex justify-between items-center mb-4">
@@ -120,9 +119,9 @@ export const DesktopView = (props: DesktopViewProps) => {
         </div>
       </div>
 
-      <div className="flex-1 border-r pl-8 bg-white">
+      <div className="min-w-0 flex-1 border-r bg-white">
         <div className="sticky top-0 h-screen overflow-y-auto custom-scrollbar-thin">
-          <nav className="p-4">
+          <nav className="blog-content-gutter p-4 md:px-8">
             <div className="flex justify-between items-center mb-4">
               <h2 className="text-lg font-bold">
                 {activeCategory?.categoryName || '所有文章'}
@@ -139,39 +138,44 @@ export const DesktopView = (props: DesktopViewProps) => {
               )}
             </div>
 
-            {loading ? (
-              <ArticleSkeletonDesktop />
-            ) : filteredArticles.length > 0 ? (
-              filteredArticles.map((article) => (
+            {loading && <ArticleSkeletonDesktop />}
+            {filteredArticles.map((article) => (
+              <Fragment key={article._id}>
+                {notesTitle && 'href' in article && article._id === activeCategory?.notes?.[0]?._id && (
+                  <h3 className="mb-2 px-2 text-sm font-medium text-gray-600">{notesTitle}</h3>
+                )}
                 <button
-                  key={article._id?.toString()}
                   onClick={() => handleArticleClick(article)}
                   className="w-full text-left p-2 rounded-lg mb-2 hover:bg-gray-100"
                 >
                   <div className="flex flex-col">
                     <span className="font-medium truncate">{article.title}</span>
-                    <div className="flex items-center justify-between mt-1">
-                      <span className="text-sm opacity-60">
-                        {new Date(article.createdAt).toLocaleDateString()}
-                      </span>
-                      <div className="flex items-center text-gray-500 text-xs gap-4">
-                        <div className="flex items-center justify-center w-8">
-                          <LikeButton articleId={article._id?.toString() || ""} initialLikes={article.likes || 0} />
-                        </div>
-                        <div className="flex items-center justify-center w-8">
-                          <ViewCounter initialViews={article.views || 0} />
+                    {'href' in article ? (
+                      <span className="mt-1 truncate text-sm opacity-60">{article.summary}</span>
+                    ) : (
+                      <div className="flex items-center justify-between mt-1">
+                        <span className="text-sm opacity-60">
+                          {new Date(article.createdAt).toLocaleDateString()}
+                        </span>
+                        <div className="flex items-center text-gray-500 text-xs gap-4">
+                          <div className="flex items-center justify-center w-8">
+                            <LikeButton articleId={article._id?.toString() || ""} initialLikes={article.likes || 0} />
+                          </div>
+                          <div className="flex items-center justify-center w-8">
+                            <ViewCounter initialViews={article.views || 0} />
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 </button>
-              ))
-            ) : !supplement && (
+              </Fragment>
+            ))}
+            {!loading && !filteredArticles.length && (
               <div className="flex items-center justify-center h-32 text-gray-500">
                 暂无文章
               </div>
             )}
-            {supplement}
           </nav>
         </div>
       </div>

@@ -19,7 +19,7 @@ export const ListSection = memo(function ListSection({ title, titleLink, items, 
   const isMobile = useDeviceDetection();
   if (!items) return null;
   return (
-    <div ref={containerRef} className="w-full max-w-3xl my-0 mx-auto mt-10">
+    <div ref={containerRef} className="blog-home-column w-full max-w-3xl my-0 mx-auto mt-10">
       <Link
         className="mb-4 mt-8 font-semibold cursor-pointer text-lg hover:underline text-gray-900 underline-offset-4"
         href={titleLink}

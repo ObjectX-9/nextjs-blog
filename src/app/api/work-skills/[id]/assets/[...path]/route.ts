@@ -7,13 +7,16 @@ const pendingArchives = new Map<string, Promise<Buffer | null>>();
 const MAX_CACHED_IMAGES = 32;
 const MAX_CACHED_IMAGE_BYTES = 256 * 1024;
 
-function loadArchive(id: ReturnType<typeof workSkillId>) {
-  const key = id.toString();
+function loadArchive(id: ReturnType<typeof workSkillId>, archiveVersion?: string) {
+  const key = `${id}/${archiveVersion ?? ""}`;
   const pending = pendingArchives.get(key);
   if (pending) return pending;
 
   const request = workSkillsCollection().then(async (collection) => {
-    const skill = await collection.findOne({ _id: id, hidden: { $ne: true } }, { projection: { archive: 1 } });
+    const skill = await collection.findOne(
+      { _id: id, hidden: { $ne: true }, archiveVersion: archiveVersion ?? { $exists: false } },
+      { projection: { archive: 1 } },
+    );
     const bytes = skill?.archive.value();
     return bytes ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null;
   }).finally(() => pendingArchives.delete(key));
@@ -21,11 +24,11 @@ function loadArchive(id: ReturnType<typeof workSkillId>) {
   return request;
 }
 
-function loadImage(id: ReturnType<typeof workSkillId>, path: string, key: string) {
+function loadImage(id: ReturnType<typeof workSkillId>, path: string, key: string, archiveVersion?: string) {
   const pending = pendingImages.get(key);
   if (pending) return pending;
 
-  const request = loadArchive(id).then(async (archive) => {
+  const request = loadArchive(id, archiveVersion).then(async (archive) => {
     if (!archive) return null;
 
     const bytes = await readArchiveImage(archive, path).catch(() => null);
@@ -39,28 +42,23 @@ function loadImage(id: ReturnType<typeof workSkillId>, path: string, key: string
 }
 
 export async function GET(_request: Request, { params }: { params: { id: string; path: string[] } }) {
-  const path = params.path.join("/");
+  const requestedVersion = params.path[0]?.match(/^~([a-f0-9]{24})$/)?.[1];
+  const path = params.path.slice(requestedVersion ? 1 : 0).join("/");
   const contentType = getArchiveImageType(path);
   if (!contentType) return new Response(null, { status: 404 });
 
   const id = workSkillId(params.id);
   if (typeof id === "string") await getSkillCollections();
-  const key = `${id.toString()}/${path}`;
-  const cached = imageCache.get(key);
-  if (cached) {
-    const skill = await (await workSkillsCollection()).findOne(
-      { _id: id, hidden: { $ne: true } },
-      { projection: { _id: 1 } },
-    );
-    if (!skill) {
-      imageCache.delete(key);
-      return new Response(null, { status: 404 });
-    }
-  }
-  const image = cached ?? await loadImage(id, path, key);
+  const skill = await (await workSkillsCollection()).findOne(
+    { _id: id, hidden: { $ne: true }, ...(requestedVersion ? { archiveVersion: requestedVersion } : {}) },
+    { projection: { archiveVersion: 1 } },
+  );
+  if (!skill) return new Response(null, { status: 404 });
+
+  const key = `${id}/${skill.archiveVersion ?? ""}/${path}`;
+  const image = imageCache.get(key) ?? await loadImage(id, path, key, skill.archiveVersion);
   if (!image) return new Response(null, { status: 404 });
 
-  // 上传创建新的 ID，已有 ZIP 的图片路径保持不变。
   if (image.byteLength <= MAX_CACHED_IMAGE_BYTES) {
     imageCache.delete(key);
     imageCache.set(key, image);
@@ -73,7 +71,7 @@ export async function GET(_request: Request, { params }: { params: { id: string;
   return new Response(image, {
     headers: {
       "Content-Type": contentType,
-      "Cache-Control": "public, max-age=86400",
+      "Cache-Control": skill.archiveVersion && !requestedVersion ? "public, no-cache" : "public, max-age=86400",
       "X-Content-Type-Options": "nosniff",
     },
   });

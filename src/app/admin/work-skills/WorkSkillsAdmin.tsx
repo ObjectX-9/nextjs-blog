@@ -1,19 +1,19 @@
 "use client";
 
 import AdminCardCover from "@/app/admin/components/AdminCardCover";
-import SkillZipUpload from "@/app/admin/components/SkillZipUpload";
-import { App as AntApp, Button, Input, Modal, Select, Upload as CoverUpload } from "antd";
+import SkillZipUpload, { SkillCoverUpload } from "@/app/admin/components/SkillZipUpload";
+import { App as AntApp, Button, Input, Modal, Select } from "antd";
 import type { RcFile } from "antd/es/upload";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { FolderPlus, Upload } from "lucide-react";
 import { Button as AppButton } from "@/components/ui/button";
 import CopyPromptButton from "@/components/CopyPromptButton";
-import { getCatalogSkills, type CatalogSkill } from "@/app/business/work-skills";
+import { getCatalogSkills, skillCoverBackgrounds, type CatalogSkill } from "@/app/business/work-skills";
 import type { SkillCategory, SkillCollection } from "@/lib/work-skills";
 import { request } from "@/utils/request";
 import { skillAgentCommand } from "@/lib/skill-agent-command";
-import SkillCategoryDialog from "./SkillCategoryDialog";
+import CreateCategoryDialog from "@/app/admin/components/CreateCategoryDialog";
 
 export default function WorkSkillsAdmin({ skillCollections: initialCollections }: { skillCollections: SkillCollection[] }) {
   const [skillCollections, setSkillCollections] = useState(initialCollections);
@@ -88,10 +88,12 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
     setError("");
     setZipError("");
     setParsingZip(Boolean(file));
-    setDraft((current) => ({
-      title: editedFields.current.title ? current.title : "",
-      description: editedFields.current.description ? current.description : "",
-    }));
+    if (!editing) {
+      setDraft((current) => ({
+        title: editedFields.current.title ? current.title : "",
+        description: editedFields.current.description ? current.description : "",
+      }));
+    }
     if (!file) return;
 
     const controller = new AbortController();
@@ -101,15 +103,15 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
     try {
       const response = await fetch("/api/work-skills/preview", { method: "POST", body: data, signal: controller.signal });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "无法读取 ZIP，请手动填写名称和简介。");
-      if (!controller.signal.aborted) {
+      if (!response.ok) throw new Error(result.error || "无法读取 ZIP，请重试。");
+      if (!controller.signal.aborted && !editing) {
         setDraft((current) => ({
           title: editedFields.current.title ? current.title : result.title,
           description: editedFields.current.description ? current.description : result.description,
         }));
       }
     } catch (error) {
-      if (!controller.signal.aborted) setZipError(error instanceof Error ? error.message : "无法读取 ZIP，请手动填写名称和简介。");
+      if (!controller.signal.aborted) setZipError(error instanceof Error ? error.message : "无法读取 ZIP，请重试。");
     } finally {
       if (!controller.signal.aborted) setParsingZip(false);
     }
@@ -140,13 +142,11 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
       return;
     }
     data.set("categoryId", categoryId);
-    if (!editing) {
-      if (!zipFile) {
-        setError("请先选择 ZIP 文件。");
-        return;
-      }
-      data.set("file", zipFile);
+    if (!editing && !zipFile) {
+      setError("请先选择 ZIP 文件。");
+      return;
     }
+    if (zipFile) data.set("file", zipFile);
     if (coverFile) data.set("cover", coverFile);
 
     setBusy(true);
@@ -228,24 +228,29 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
           </div>
         )}
         {!loading && !loadError && !skills.length && <p className="admin-settings-panel text-muted-foreground">暂无 Skills</p>}
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+        <ul className="admin-card-grid grid grid-cols-1 gap-4 sm:grid-cols-2">
           {skills.map((skill) => {
             const collection = getCollection(skill.categoryId);
-            const category = collection?.categories.find(({ id }) => id === skill.categoryId);
+            const categoryIndex = collection?.categories.findIndex(({ id }) => id === skill.categoryId) ?? -1;
+            const category = collection?.categories[categoryIndex];
+            const coverBackground = skill.bundled && !skill.customCover
+              ? undefined
+              : skillCoverBackgrounds[Math.max(categoryIndex, 0) % skillCoverBackgrounds.length];
             return (
               <li key={skill.id} className="admin-settings-panel flex flex-col overflow-hidden !p-0">
-                <AdminCardCover src={skill.imageUrl} />
+                <AdminCardCover src={skill.imageUrl} framed backgroundColor={coverBackground} />
                 <div className="flex flex-1 flex-col gap-4 p-4 sm:p-5">
                   <div className="min-w-0 space-y-1 break-words">
                     <Link href={`${collection?.href ?? "/work-skills"}/${skill.id}`} className="font-semibold hover:underline">{skill.title}</Link>
                     <p className="text-sm text-muted-foreground">{collection?.title} · {category?.name ?? skill.categoryId}</p>
                   </div>
                   <p className="flex-1 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{skill.description}</p>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="grid grid-cols-3 gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:gap-1.5 [&>button]:whitespace-normal [&>button]:px-2 [&>button]:py-1 [&_svg]:shrink-0">
                     <CopyPromptButton text={skillAgentCommand(skill.id, skill.title)} label="复制执行指令" />
-                    <Button size="small" disabled={busy} onClick={() => openForm(skill)}>编辑</Button>
-                    <Button size="small" danger disabled={busy}
-                      onClick={() => confirmDelete(skill)}>删除</Button>
+                    <AppButton type="button" variant="outline" size="sm" disabled={busy} onClick={() => openForm(skill)}>编辑</AppButton>
+                    <AppButton type="button" variant="outline" size="sm" disabled={busy}
+                      className="border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
+                      onClick={() => confirmDelete(skill)}>删除</AppButton>
                   </div>
                 </div>
               </li>
@@ -256,6 +261,7 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
       <Modal
         open={editing !== undefined}
         title={editing ? "编辑 Skill" : "上传 Skill"}
+        width={680}
         onCancel={() => { if (!busy && !addingCategory) closeForm(); }}
         closable={!busy && !addingCategory}
         keyboard={!busy && !addingCategory}
@@ -266,87 +272,82 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
         {editing !== undefined && (
           <form key={editing?.id ?? "new"} onSubmit={save} className="mt-4" aria-busy={busy || parsingZip}>
             <fieldset disabled={busy} className="min-w-0 space-y-4">
-              {!editing && (
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">Skill ZIP</p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="min-w-0 space-y-1.5">
+                  <p className="text-sm font-medium">Skill ZIP{editing && <span className="ml-2 text-xs font-normal text-muted-foreground">可选</span>}</p>
                   <SkillZipUpload
+                    compact
                     file={zipFile}
                     disabled={busy}
                     onChange={(file) => { void selectArchive(file); }}
                     onInvalid={setZipError}
-                    hint="最大 8 MB。选择后从 SKILL.md 或 README.md 读取名称和简介。"
+                    hint="最大 8 MB，须包含 SKILL.md 或 README.md。"
                   />
                   {parsingZip && <p role="status" className="text-sm text-muted-foreground">正在读取 ZIP…</p>}
                   {zipError && <p role="alert" className="text-sm text-destructive">{zipError}</p>}
                 </div>
-              )}
-              <label className="block space-y-1 text-sm font-medium">
-                <span>名称</span>
-                <Input required name="title" value={draft.title} onChange={(event) => updateDraft("title", event.target.value)} maxLength={80} />
-              </label>
+                <div className="min-w-0 space-y-1.5">
+                  <p className="text-sm font-medium">封面<span className="ml-2 text-xs font-normal text-muted-foreground">可选</span></p>
+                  <SkillCoverUpload
+                    compact
+                    preview={!coverFile && editing?.imageUrl ? (
+                      <AdminCardCover src={editing.imageUrl} variant="thumbnail" fit="contain" />
+                    ) : undefined}
+                    file={coverFile}
+                    disabled={busy}
+                    onChange={(file) => { setCoverFile(file); setCoverError(""); }}
+                    onInvalid={setCoverError}
+                    hint="支持 PNG、JPEG、WebP、GIF、AVIF，最大 4 MB。"
+                  />
+                  {coverError && <p role="alert" className="text-sm text-destructive">{coverError}</p>}
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block min-w-0 space-y-1 text-sm font-medium">
+                  <span className="flex h-8 items-center">名称</span>
+                  <Input required name="title" value={draft.title} onChange={(event) => updateDraft("title", event.target.value)} maxLength={80} />
+                </label>
+                <div className="min-w-0 space-y-1 text-sm font-medium">
+                  <div className="flex h-8 items-center justify-between gap-2">
+                    <label htmlFor="skill-category">分类</label>
+                    <AppButton type="button" variant="ghost" size="sm" className="admin-action gap-1.5" disabled={busy || !collections.length}
+                      onClick={() => { setCategoryNotice(""); setAddingCategory(true); }}>
+                      <FolderPlus size={15} aria-hidden /> 新增分类
+                    </AppButton>
+                  </div>
+                  <Select<string>
+                    id="skill-category"
+                    className="w-full"
+                    value={categoryId || undefined}
+                    onChange={setCategoryId}
+                    disabled={busy}
+                    aria-required="true"
+                    placeholder="选择分类"
+                    options={collections.map(({ title, categories }) => ({
+                      label: title,
+                      options: categories.map(({ id, name }) => ({ value: id, label: name })),
+                    }))}
+                  />
+                </div>
+              </div>
               <label className="block space-y-1 text-sm font-medium">
                 <span>简介</span>
                 <Input.TextArea required name="description" value={draft.description} onChange={(event) => updateDraft("description", event.target.value)} rows={3} maxLength={300} />
               </label>
-              <div className="space-y-1 text-sm font-medium">
-                <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="skill-category">分类</label>
-                  <AppButton type="button" variant="ghost" size="sm" className="admin-action gap-1.5" disabled={busy || !collections.length}
-                    onClick={() => { setCategoryNotice(""); setAddingCategory(true); }}>
-                    <FolderPlus size={15} aria-hidden /> 新增分类
-                  </AppButton>
-                </div>
-                <Select<string>
-                  id="skill-category"
-                  className="w-full"
-                  value={categoryId || undefined}
-                  onChange={setCategoryId}
-                  disabled={busy}
-                  aria-required="true"
-                  placeholder="选择分类"
-                  options={collections.map(({ title, categories }) => ({
-                    label: title,
-                    options: categories.map(({ id, name }) => ({ value: id, label: name })),
-                  }))}
-                />
-              </div>
-              <div className="space-y-2">
-                <p className="text-sm font-medium">封面（可选）</p>
-                {!coverFile && editing?.imageUrl && <AdminCardCover src={editing.imageUrl} variant="thumbnail" />}
-                <CoverUpload
-                  accept=".png,.jpg,.jpeg,.webp,.gif,.avif"
-                  listType="picture"
-                  maxCount={1}
-                  disabled={busy}
-                  fileList={coverFile ? [{ uid: coverFile.uid, name: coverFile.name, type: coverFile.type, originFileObj: coverFile }] : []}
-                  onRemove={() => { setCoverFile(undefined); setCoverError(""); }}
-                  beforeUpload={(file) => {
-                    if (!file.size || file.size > 4 * 1024 * 1024 || !/\.(png|jpe?g|webp|gif|avif)$/i.test(file.name)) {
-                      setCoverError("请选择不超过 4 MB 的 PNG、JPEG、WebP、GIF 或 AVIF 图片。");
-                      return CoverUpload.LIST_IGNORE;
-                    }
-                    setCoverFile(file);
-                    setCoverError("");
-                    return false;
-                  }}
-                >
-                  <Button icon={<Upload size={16} aria-hidden />}>{coverFile || editing?.imageUrl ? "更换封面" : "选择封面"}</Button>
-                </CoverUpload>
-                {coverError && <p role="alert" className="text-sm text-destructive">{coverError}</p>}
-              </div>
-              <div className="flex gap-2">
-                <Button type="primary" htmlType="submit" loading={busy} disabled={parsingZip}>{editing ? "保存修改" : "上传 ZIP"}</Button>
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+              <div className="flex justify-end gap-2 border-t border-border pt-4">
                 <Button onClick={closeForm}>取消</Button>
+                <Button type="primary" htmlType="submit" loading={busy} disabled={parsingZip}>{editing ? "保存修改" : "上传 ZIP"}</Button>
               </div>
             </fieldset>
-            {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
           </form>
         )}
       </Modal>
       {addingCategory && (
-        <SkillCategoryDialog
+        <CreateCategoryDialog
           collections={collections}
           initialHref={(editing !== undefined && getCollection(categoryId)?.href) || collections[0]?.href || ""}
+          endpoint="/api/work-skills/categories"
           onClose={() => setAddingCategory(false)}
           onCreated={handleCategoryCreated}
         />

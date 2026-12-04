@@ -7,6 +7,8 @@ type CoverProps = {
   alt?: string;
   variant?: "card" | "wide" | "thumbnail";
   fit?: "cover" | "contain";
+  backgroundColor?: string;
+  framed?: boolean;
 };
 
 const sizes = {
@@ -15,17 +17,20 @@ const sizes = {
   thumbnail: "5rem",
 };
 
-export default function AdminCardCover({ src, children, alt = "", variant = "card", fit = "cover" }: CoverProps) {
+export default function AdminCardCover({ src, children, alt = "", variant = "card", fit = "cover", backgroundColor, framed }: CoverProps) {
   const url = src?.trim() ?? "";
   if (!children && !/^(?:https?:\/\/|\/(?![\/\\]))/i.test(url)) return null;
 
   const thumbnail = variant === "thumbnail";
   return (
-    <div className={thumbnail ? "w-20 shrink-0 overflow-hidden rounded-lg border border-border bg-muted" : "overflow-hidden border-b border-border bg-muted"}>
+    <div
+      className={thumbnail ? "w-20 shrink-0 overflow-hidden rounded-lg border border-border bg-muted" : "overflow-hidden border-b border-border bg-muted"}
+      style={{ backgroundColor }}
+    >
       <div className={variant === "wide" ? "relative mx-auto aspect-video w-full max-w-xl" : "relative aspect-video"}>
         {children ?? (
-          <AdminPreviewImage src={url} alt={alt} sizes={sizes[variant]}
-            className={fit === "contain" ? "object-contain" : "object-cover"} />
+          <AdminPreviewImage src={url} alt={alt} sizes={sizes[variant]} framed={framed}
+            className={fit === "contain" ? (backgroundColor ? "object-contain p-[6%]" : "object-contain") : "object-cover"} />
         )}
       </div>
     </div>

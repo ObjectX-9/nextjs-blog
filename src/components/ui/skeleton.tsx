@@ -7,7 +7,12 @@ interface SkeletonProps {
 export function Skeleton({ className }: SkeletonProps) {
   return (
     <div
-      className={cn("animate-pulse rounded-md bg-gray-200", className)}
+      aria-hidden="true"
+      className={cn("rounded-md bg-[#e8ebf0] motion-safe:animate-pulse", className)}
     />
   );
+}
+
+export function SkeletonStatus({ children }: { children: string }) {
+  return <span className="sr-only" role="status">{children}</span>;
 }

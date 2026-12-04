@@ -1,5 +1,7 @@
 "use client";
 
+import MediaCardSkeleton from "@/components/MediaCardSkeleton";
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -298,12 +300,25 @@ export default function Demos() {
     };
   }, [selectedCategory, overviewPending, showDemos]);
 
+  const renderCategoryPlaceholders = () => overviewPending && categories.length === 0 && (
+    <>
+      <SkeletonStatus>正在加载演示分类</SkeletonStatus>
+      {[0, 1, 2, 3].map((index) => (
+        <div key={index} className="mb-2 flex h-10 items-center gap-3 rounded-lg border border-zinc-100 px-3">
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="ml-auto h-3 w-10" />
+        </div>
+      ))}
+    </>
+  );
+
   // Web layout
   const renderWebLayout = () => (
     <div className="flex min-h-screen">
       {/* Sidebar */}
-      <aside className="w-64 border-r bg-white">
+      <aside className="blog-section-sidebar w-64 shrink-0 border-r bg-white">
         <nav className="p-4">
+          {renderCategoryPlaceholders()}
           {categories.map((category) => (
             <button
               key={category._id?.toString()}
@@ -326,15 +341,25 @@ export default function Demos() {
         </nav>
       </aside>
       {/* Main Content */}
-      <main className="flex-1 p-8 h-[100vh] overflow-y-auto">
-        <h2 className="text-2xl font-bold mb-6">
-          {categories.find((cat) => cat._id?.toString() === selectedCategory)?.name}
-        </h2>
-        <div className="grid grid-cols-2 gap-6 w-full overflow-auto-y">
+      <main className="blog-content-gutter min-w-0 flex-1 p-8 h-[100vh] overflow-y-auto">
+        {overviewPending && !selectedCategory ? (
+          <Skeleton className="mb-6 h-7 w-28" />
+        ) : (
+          <h2 className="text-2xl font-bold mb-6">
+            {categories.find((cat) => cat._id?.toString() === selectedCategory)?.name}
+          </h2>
+        )}
+        <div className="blog-card-grid grid grid-cols-2 gap-6 w-full overflow-auto-y">
+          {(overviewPending || loadingDemos) && !demos.length && (
+            <>
+              <SkeletonStatus>正在加载演示</SkeletonStatus>
+              {[0, 1, 2, 3].map((index) => <MediaCardSkeleton key={index} />)}
+            </>
+          )}
           {demos.map((demo) => (
             <div
               key={demo._id?.toString()}
-              className="block border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition-shadow w-full cursor-pointer"
+              className="blog-glass-card block border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition-shadow w-full cursor-pointer"
               onClick={(e) => {
                 if (demo._id) handleView(demo._id.toString());
                 if (demo.url) {
@@ -419,11 +444,16 @@ export default function Demos() {
             </div>
           </div>
           <div className="p-4 space-y-4 overflow-y-auto">
-            {loadingDemos && <p role="status" className="text-sm text-gray-500">正在加载演示…</p>}
+            {loadingDemos && (
+              <>
+                <SkeletonStatus>正在加载演示</SkeletonStatus>
+                {[0, 1, 2, 3].map((index) => <MediaCardSkeleton key={index} />)}
+              </>
+            )}
             {demos.map((demo) => (
               <div
                 key={demo._id?.toString()}
-                className="block border border-gray-200 rounded-lg overflow-hidden cursor-pointer"
+                className="blog-glass-card block border border-gray-200 rounded-lg overflow-hidden cursor-pointer"
                 onClick={(e) => {
                   if (demo._id) handleView(demo._id.toString());
                   if (demo.url) {
@@ -488,6 +518,7 @@ export default function Demos() {
         <div className="p-4">
           <h1 className="text-2xl font-bold mb-6">Demos</h1>
           <div className="space-y-2">
+            {renderCategoryPlaceholders()}
             {categories.map((category) => (
               <button
                 key={category._id?.toString()}

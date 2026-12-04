@@ -7,6 +7,8 @@ import { IBookmark, IBookmarkCategory } from "../model/bookmark";
 import { RssIcon } from "@/components/icons/RssIcon";
 import { getHostname } from "@/utils/url";
 import SiteScreenshot from "@/components/SiteScreenshot";
+import MediaCardSkeleton from "@/components/MediaCardSkeleton";
+import { SkeletonStatus } from "@/components/ui/skeleton";
 
 interface WebBookmarksViewProps {
     categories: IBookmarkCategory[];
@@ -19,6 +21,7 @@ interface WebBookmarksViewProps {
     isSearchMode: boolean;
     showSearchBox: boolean;
     toggleSearchBox: () => void;
+    loading: boolean;
 }
 
 export function WebBookmarksView({
@@ -32,6 +35,7 @@ export function WebBookmarksView({
     isSearchMode,
     showSearchBox,
     toggleSearchBox,
+    loading,
 }: WebBookmarksViewProps) {
     const mainContentRef = useRef<HTMLDivElement>(null);
 
@@ -42,7 +46,7 @@ export function WebBookmarksView({
     return (
         <div className="flex min-h-screen">
             {/* Sidebar */}
-            <aside className="w-64 border-r bg-white">
+            <aside className="blog-section-sidebar w-64 shrink-0 border-r bg-white">
                 <nav className="p-4">
                     <div className="flex justify-between items-center mb-4">
                         <h3 className="font-medium">分类</h3>
@@ -96,7 +100,7 @@ export function WebBookmarksView({
             {/* Main Content */}
             <main
                 ref={mainContentRef}
-                className="flex-1 p-8 overflow-y-auto custom-scrollbar-thin"
+                className="blog-content-gutter min-w-0 flex-1 p-8 overflow-y-auto custom-scrollbar-thin"
                 style={{ height: 'calc(100vh - 0px)' }}
             >
                 <div className="flex flex-col space-y-4 mb-6">
@@ -156,7 +160,13 @@ export function WebBookmarksView({
                         </div>
                     )}
                 </div>
-                <div className="grid grid-cols-2 gap-6 w-full">
+                <div className="blog-card-grid grid grid-cols-2 gap-6 w-full">
+                    {loading && (
+                        <>
+                            <SkeletonStatus>正在加载书签</SkeletonStatus>
+                            {[0, 1, 2, 3].map((index) => <MediaCardSkeleton key={index} />)}
+                        </>
+                    )}
                     {Array.isArray(bookmarks) &&
                         bookmarks.map((bookmark) => (
                             <Link
@@ -164,7 +174,7 @@ export function WebBookmarksView({
                                 key={bookmark._id?.toString()}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="block border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition-shadow w-full"
+                                className="blog-glass-card block border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition-shadow w-full"
                             >
                                 <div className="aspect-video bg-gray-100 p-4">
                                     {bookmark.imageUrl ? (

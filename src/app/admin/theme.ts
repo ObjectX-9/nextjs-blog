@@ -12,9 +12,10 @@ const fieldFocus = {
   activeShadow: "0 0 0 3px rgb(24 24 27 / 11%)",
 };
 
-export const adminTheme: ThemeConfig = {
+const createAdminTheme = (fontIncrease: number): ThemeConfig => ({
   token: {
     fontFamily: "inherit",
+    fontSize: 14 + fontIncrease,
     colorPrimary: ink,
     colorPrimaryBg: muted,
     colorPrimaryHover: "#303036",
@@ -53,7 +54,7 @@ export const adminTheme: ThemeConfig = {
     colorWarningBg: "#fffbeb",
     colorWarningBorder: "#fde68a",
     boxShadowSecondary: popupShadow,
-    controlHeight: 36,
+    controlHeight: 36 + 2 * fontIncrease,
     controlOutline: "rgb(24 24 27 / 11%)",
     controlOutlineWidth: 3,
     borderRadius: 12,
@@ -73,7 +74,7 @@ export const adminTheme: ThemeConfig = {
       textHoverBg: hover,
       fontWeight: 500,
     },
-    Card: { headerFontSize: 15, headerHeight: 52, bodyPadding: 20, headerPadding: 20, bodyPaddingSM: 14, headerPaddingSM: 14 },
+    Card: { headerFontSize: 15 + fontIncrease, headerHeight: 52, bodyPadding: 20, headerPadding: 20, bodyPaddingSM: 14, headerPaddingSM: 14 },
     Form: { labelColor: "#394256", itemMarginBottom: 18 },
     Input: fieldFocus,
     InputNumber: { ...fieldFocus, handleActiveBg: muted },
@@ -100,17 +101,17 @@ export const adminTheme: ThemeConfig = {
       cellPaddingBlock: 12,
       cellPaddingInline: 16,
     },
-    Pagination: { itemActiveBg: muted, itemBg: "transparent", itemLinkBg: "transparent", itemSize: 34 },
+    Pagination: { itemActiveBg: muted, itemBg: "transparent", itemLinkBg: "transparent", itemSize: 34 + 2 * fontIncrease },
     Tabs: {
       itemColor: secondary,
       itemSelectedColor: ink,
       inkBarColor: ink,
       horizontalItemGutter: 24,
-      titleFontSize: 14,
+      titleFontSize: 14 + fontIncrease,
     },
     Tag: { defaultBg: muted, defaultColor: "#4c586d", borderRadiusSM: 6 },
-    Statistic: { titleFontSize: 13, contentFontSize: 24, colorTextDescription: secondary },
-    Modal: { titleFontSize: 20, titleColor: ink, borderRadiusLG: 20, boxShadow: "0 20px 64px rgb(24 24 27 / 16%)" },
+    Statistic: { titleFontSize: 13 + fontIncrease, contentFontSize: 24 + fontIncrease, colorTextDescription: secondary },
+    Modal: { titleFontSize: 20 + fontIncrease, titleColor: ink, borderRadiusLG: 20, boxShadow: "0 20px 64px rgb(24 24 27 / 16%)" },
     Drawer: { footerPaddingBlock: 12, footerPaddingInline: 20 },
     Popover: { borderRadiusLG: 14 },
     Tooltip: { colorBgSpotlight: "#27272a", borderRadius: 8 },
@@ -127,4 +128,7 @@ export const adminTheme: ThemeConfig = {
     Rate: { starColor: "#a16207", starBg: "#e4e4e7", starHoverScale: "scale(1.06)" },
     ColorPicker: { borderRadiusLG: 14 },
   },
-};
+});
+
+export const adminTheme = createAdminTheme(0);
+export const adminWideTheme = createAdminTheme(2);

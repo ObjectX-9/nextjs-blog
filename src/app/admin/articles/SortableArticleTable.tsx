@@ -92,7 +92,7 @@ export default function SortableArticleTable({ tableProps, moveRow }: {
     <DndProvider backend={HTML5Backend}>
       <ArticleTable
         {...tableProps}
-        renderRow={(key, index, cells) => (
+        renderRow={(key, index, cells) => tableProps.articles[index]?.editHref ? <tr key={key}>{cells}</tr> : (
           <DraggableRow key={key} rowKey={key} index={index} moveRow={moveRow}>{cells}</DraggableRow>
         )}
       />

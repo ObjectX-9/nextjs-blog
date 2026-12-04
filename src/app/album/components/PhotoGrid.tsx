@@ -14,7 +14,8 @@ function PhotoGrid({ photos, gridRef, onPhotoClick, onPreviewIntent }: PhotoGrid
     const below768 = useDeviceDetection(768);
     const below1200 = useDeviceDetection(1200);
     const below1600 = useDeviceDetection(1600);
-    const columnCount = below768 ? 2 : below1200 ? 3 : below1600 ? 4 : 5;
+    const below2048 = useDeviceDetection(2048);
+    const columnCount = below768 ? 2 : below1200 ? 3 : below1600 ? 4 : below2048 ? 5 : 6;
     const columns = Array.from({ length: columnCount }, (): ReactNode[] => []);
 
     photos.forEach((photo, index) => {

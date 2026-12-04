@@ -1,4 +1,5 @@
 import { request } from "@/utils/request";
+import type { NoteCollectionId } from "@/app/articles/note-collections";
 import type { ArticleOverview, ArticleEditorMetadata, ArticleEditorSettings, ArticleCategoryOption } from "../model/article";
 import { Article, ArticleCountByCategory, ArticleStatus, ArticleTableItem, ArticleTitle, PaginatedArticleList, PaginatedArticles, ArticleCategory } from "../model/article";
 
@@ -85,7 +86,7 @@ class ArticlesBusiness {
     return response.data.items;
   }
 
-  async getArticleTable(params: GetArticlesParams, signal: AbortSignal): Promise<PaginatedArticles<ArticleTableItem>> {
+  async getArticleTable(params: GetArticlesParams & { collection?: NoteCollectionId }, signal: AbortSignal): Promise<PaginatedArticles<ArticleTableItem>> {
     const response = await request.get<PaginatedArticles<ArticleTableItem>>('articles', {
       ...params,
       view: 'table',

@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 import { Card } from "@/components/ui/card";
 import { Link } from "lucide-react";
 import Image from "next/image";
@@ -10,23 +11,19 @@ import { stacksBusiness } from "../business/stacks";
 import { showMessage } from "@/components/showMessage";
 import PageHeader from "@/components/PageHeader";
 
-// 骨架屏组件
-const StackSkeleton = () => {
+function StackSkeleton() {
   return (
     <Card className="min-w-0 flex-1">
-      <div className="flex items-center h-full space-x-4 rounded-md p-4">
-        {/* 图标骨架 */}
-        <div className="h-6 w-6 rounded-md bg-gray-200 animate-pulse"></div>
-        <div className="flex-1 space-y-2">
-          {/* 标题骨架 */}
-          <div className="h-4 w-24 bg-gray-200 rounded animate-pulse"></div>
-          {/* 描述骨架 */}
-          <div className="h-3 w-full bg-gray-200 rounded animate-pulse"></div>
+      <div className="flex items-center gap-4 p-4">
+        <Skeleton className="size-6 shrink-0" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <Skeleton className="h-4 w-24 max-w-full" />
+          <Skeleton className="h-3 w-4/5" />
         </div>
       </div>
     </Card>
   );
-};
+}
 
 export default function Stack() {
   const [stackList, setStackList] = useState<IStack[]>([]);
@@ -65,6 +62,7 @@ export default function Stack() {
         title="技术栈"
         description="这里是我的常用栈，我使用这些工具来构建和维护我的项目。"
       />
+      {loading && <SkeletonStatus>正在加载技术栈</SkeletonStatus>}
       <ul className="mt-4 grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {loading ? (
           // 显示骨架屏

@@ -1,17 +1,18 @@
-import { ObjectId } from "mongodb";
+import { Binary, ObjectId } from "mongodb";
 import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
 import { getSkillCollections, readSkillMetadata, workSkillId, workSkillsCollection, workSkillsListTag } from "@/lib/work-skills";
 import { verifyAdmin } from "@/utils/auth";
 import { MAX_SKILL_COVER_BYTES, readUploadedSkillCover } from "@/lib/work-skill-cover";
+import { MAX_ARCHIVE_BYTES, readUploadedSkillArchive } from "@/lib/work-skill-archive";
 
 type SkillContext = { params: { id: string } };
 
 export async function PUT(request: Request, { params: { id } }: SkillContext) {
   if (!(await verifyAdmin())) return NextResponse.json({ error: "需要管理员权限" }, { status: 401 });
 
-  if (Number(request.headers.get("content-length")) > MAX_SKILL_COVER_BYTES + 64 * 1024) {
-    return NextResponse.json({ error: "封面图片不能超过 4 MB" }, { status: 413 });
+  if (Number(request.headers.get("content-length")) > MAX_ARCHIVE_BYTES + MAX_SKILL_COVER_BYTES + 64 * 1024) {
+    return NextResponse.json({ error: "ZIP 和封面合计不能超过 12 MB" }, { status: 413 });
   }
   const form = await request.formData().catch(() => null);
   const metadata = await readSkillMetadata(form);
@@ -19,7 +20,7 @@ export async function PUT(request: Request, { params: { id } }: SkillContext) {
 
   const collection = await workSkillsCollection();
   const filter = { _id: workSkillId(id), hidden: { $ne: true } };
-  const existing = await collection.findOne(filter, { projection: { categoryId: 1, bundled: 1 } });
+  const existing = await collection.findOne(filter, { projection: { categoryId: 1, bundled: 1, archiveVersion: 1 } });
   if (!existing) return NextResponse.json({ error: "Skill 不存在" }, { status: 404 });
 
   if (existing.bundled) {
@@ -30,10 +31,34 @@ export async function PUT(request: Request, { params: { id } }: SkillContext) {
     }
   }
 
-  const cover = await readUploadedSkillCover(form?.get("cover"));
+  const file = form?.get("file");
+  const [archive, cover] = await Promise.all([
+    file == null ? undefined : readUploadedSkillArchive(file),
+    readUploadedSkillCover(form?.get("cover")),
+  ]);
+  if (archive && "error" in archive) return NextResponse.json({ error: archive.error }, { status: archive.status });
   if ("error" in cover) return NextResponse.json({ error: cover.error }, { status: cover.status });
-  const result = await collection.updateOne(filter, { $set: cover.cover ? { ...metadata, cover: cover.cover } : metadata });
-  if (!result.matchedCount) return NextResponse.json({ error: "Skill 不存在" }, { status: 404 });
+
+  const replacement = archive && {
+    filename: archive.file.name,
+    archive: new Binary(archive.bytes),
+    archiveVersion: new ObjectId().toHexString(),
+    readme: archive.contents.readme,
+    readmePath: archive.contents.readmePath,
+    ...(archive.contents.coverPath ? { coverPath: archive.contents.coverPath } : {}),
+  };
+  const result = await collection.updateOne(
+    replacement ? { ...filter, archiveVersion: existing.archiveVersion ?? { $exists: false } } : filter,
+    {
+      $set: { ...metadata, ...replacement, ...(cover.cover ? { cover: cover.cover } : {}) },
+      ...(replacement && !replacement.coverPath ? { $unset: { coverPath: "" as const } } : {}),
+    },
+  );
+  if (!result.matchedCount) {
+    return replacement
+      ? NextResponse.json({ error: "Skill 的 ZIP 已变更，请刷新后重试" }, { status: 409 })
+      : NextResponse.json({ error: "Skill 不存在" }, { status: 404 });
+  }
   revalidateTag(workSkillsListTag);
   return NextResponse.json({ id });
 }

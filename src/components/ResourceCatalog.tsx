@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowLeft, ChevronRight, Download, FileText, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import CopyPromptButton from "@/components/CopyPromptButton";
+import MediaCardSkeleton from "@/components/MediaCardSkeleton";
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 
-const coverSizes = "(min-width: 1280px) calc(50vw - 317px), (min-width: 1024px) calc(100vw - 562px), calc(100vw - 34px)";
+const coverSizes = "(min-width: 2300px) 22vw, (min-width: 1740px) 26vw, (min-width: 1280px) calc(50vw - 317px), (min-width: 1024px) calc(100vw - 562px), calc(100vw - 34px)";
 
 export interface CatalogCategory {
   id: string;
@@ -32,15 +34,22 @@ interface ResourceCatalogProps {
   allLabel: string;
   searchPlaceholder: string;
   categories: CatalogCategory[];
+  additionalCategories?: CatalogCategory[];
+  framedCovers?: boolean;
+  loading?: boolean;
 }
 
-export default function ResourceCatalog({ title, description, allLabel, searchPlaceholder, categories: resourceCategories }: ResourceCatalogProps) {
+export default function ResourceCatalog({
+  title, description, allLabel, searchPlaceholder, categories: resourceCategories,
+  additionalCategories = [], framedCovers = false, loading = false,
+}: ResourceCatalogProps) {
   const [categoryId, setCategoryId] = useState("all");
   const [showMobileList, setShowMobileList] = useState(false);
   const [query, setQuery] = useState("");
   const categories = [
     { id: "all", name: allLabel, items: resourceCategories.flatMap(({ items }) => items) },
     ...resourceCategories,
+    ...additionalCategories,
   ];
   const category = categories.find(({ id }) => id === categoryId) ?? categories[0];
   const searchTerm = query.trim().toLowerCase();
@@ -58,29 +67,32 @@ export default function ResourceCatalog({ title, description, allLabel, searchPl
 
   return (
     <main className="flex h-screen min-w-0 flex-1 bg-white">
-      <aside className={`${showMobileList ? "hidden lg:block" : "block"} custom-scrollbar-thin w-full shrink-0 overflow-y-auto p-4 pb-24 lg:w-64 lg:border-r lg:border-gray-200 lg:pb-4`}>
+      {loading && <SkeletonStatus>正在加载资源目录</SkeletonStatus>}
+      <aside className={`${showMobileList ? "hidden lg:block" : "block"} blog-section-sidebar custom-scrollbar-thin w-full shrink-0 overflow-y-auto p-4 pb-24 lg:w-64 lg:border-r lg:border-gray-200 lg:pb-4`}>
         <h1 className="mb-1 text-2xl font-bold lg:text-lg">{title}</h1>
         <p className="mb-6 text-sm text-gray-600">{description}</p>
         <nav aria-label="内容分类" className="space-y-2">
-          <h2 className="mb-2 text-sm font-medium text-gray-600">分类</h2>
-          {categories.map(({ id, name, items }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={id === categoryId}
-              onClick={() => selectCategory(id)}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg border border-gray-200 p-3 text-left lg:border-transparent lg:p-2 ${
-                id === categoryId ? "lg:bg-black lg:text-white" : "hover:bg-gray-100"
-              }`}
-            >
-              <span className="font-medium">{name}</span>
-              <span className="shrink-0 text-sm opacity-70">{items.length} 个</span>
-            </button>
+          <h2 className="mb-2 text-sm font-medium text-gray-600">{additionalCategories.length ? "类型" : "分类"}</h2>
+          {categories.map(({ id, name, items }, index) => (
+            <Fragment key={id}>
+              {index === resourceCategories.length + 1 && <h2 className="pt-4 text-sm font-medium text-gray-600">分类</h2>}
+              <button
+                type="button"
+                aria-pressed={id === categoryId}
+                onClick={() => selectCategory(id)}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg border border-gray-200 p-3 text-left lg:border-transparent lg:p-2 ${
+                  id === categoryId ? "lg:bg-black lg:text-white" : "hover:bg-gray-100"
+                }`}
+              >
+                <span className="font-medium">{name}</span>
+                {loading ? <Skeleton className="h-3 w-8" /> : <span className="shrink-0 text-sm opacity-70">{items.length} 个</span>}
+              </button>
+            </Fragment>
           ))}
         </nav>
       </aside>
 
-      <section className={`${showMobileList ? "block" : "hidden lg:block"} custom-scrollbar-thin min-w-0 flex-1 overflow-y-auto p-4 pb-24 lg:p-8`} aria-labelledby="resource-catalog-heading">
+      <section className={`${showMobileList ? "block" : "hidden lg:block"} blog-content-gutter custom-scrollbar-thin min-w-0 flex-1 overflow-y-auto p-4 pb-24 lg:p-8`} aria-labelledby="resource-catalog-heading">
         <button type="button" onClick={() => setShowMobileList(false)} className="mb-4 inline-flex items-center gap-2 py-2 text-sm text-gray-600 lg:hidden">
           <ArrowLeft size={16} aria-hidden="true" />
           返回分类
@@ -100,24 +112,34 @@ export default function ResourceCatalog({ title, description, allLabel, searchPl
           </label>
         </div>
 
-        {items.length ? (
-          <div className="grid gap-4 xl:grid-cols-2 xl:gap-6">
+        {loading ? (
+          <div className="blog-card-grid grid gap-4 xl:grid-cols-2 xl:gap-6">
+            {[0, 1, 2].map((index) => <MediaCardSkeleton key={index} />)}
+          </div>
+        ) : items.length ? (
+          <div className="blog-card-grid grid gap-4 xl:grid-cols-2 xl:gap-6">
             {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, promptLabel, optimizeCover, coverBackground }) => (
-              <article key={id} className="flex flex-col overflow-hidden rounded-lg border border-gray-200 transition-shadow hover:shadow-lg">
+              <article key={id} className="blog-glass-card flex flex-col overflow-hidden rounded-lg border border-gray-200 transition-shadow hover:shadow-lg">
                 <Link href={href} className="block flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2">
                   <div
                     className="relative grid aspect-video place-items-center border-b border-gray-200 bg-gray-100"
                     style={coverBackground ? { backgroundColor: coverBackground } : undefined}
                   >
                     {imageUrl ? (
-                      <Image
-                        src={imageUrl}
-                        alt=""
-                        fill
-                        unoptimized={!optimizeCover}
-                        sizes={coverSizes}
-                        className={coverBackground ? "object-contain p-[6%]" : "object-cover"}
-                      />
+                      <div className={framedCovers ? "absolute inset-0 flex items-center justify-center p-[3%]" : "absolute inset-0"}>
+                        <Image
+                          src={imageUrl}
+                          alt=""
+                          fill={!framedCovers}
+                          width={framedCovers ? 0 : undefined}
+                          height={framedCovers ? 0 : undefined}
+                          unoptimized={!optimizeCover}
+                          sizes={coverSizes}
+                          className={framedCovers
+                            ? "h-auto max-h-full w-auto max-w-full flex-none rounded-2xl shadow-md"
+                            : coverBackground ? "object-contain p-[6%]" : "object-cover"}
+                        />
+                      </div>
                     ) : <FileText size={36} aria-hidden="true" className="text-gray-400" />}
                   </div>
                   <div className="p-4">

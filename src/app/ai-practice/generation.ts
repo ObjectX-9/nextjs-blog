@@ -3,11 +3,38 @@ export const generationKinds = [
   { id: "skill", name: "Skills" },
 ] as const;
 
-export type GenerationSection = "image" | "video";
+export type GenerationSection = "image" | "video" | "materials";
 export type GenerationKind = (typeof generationKinds)[number]["id"];
+export type GenerationCategory = { id: string; name: string };
+export type MaterialSubcategory = GenerationCategory & { parentId: string };
+export const uncategorizedGeneration = { id: "uncategorized", name: "未分类" };
+export const materialCategories = [
+  { id: "mobile-app", name: "移动端 App" },
+  { id: "web-design", name: "网站设计" },
+  { id: "motion", name: "微动效" },
+] as const;
+
+export function materialsPath(categoryId?: string) {
+  return categoryId ? `/ai-materials/${encodeURIComponent(categoryId)}` : "/ai-materials";
+}
+
+export function materialsAdminPath(categoryId?: string) {
+  const base = "/admin/ai-practice/materials";
+  return categoryId ? `${base}/${encodeURIComponent(categoryId)}` : base;
+}
+
+export function resolveMaterialCategory(categoryId: string | undefined, categories: readonly GenerationCategory[]) {
+  return categories.find(({ id }) => id === categoryId) ?? uncategorizedGeneration;
+}
+
+export function isMaterialVideo(url: string) {
+  return /\.(mp4|webm)(?:[?#]|$)/i.test(url);
+}
 
 export type GenerationEntryInput = {
   kind: GenerationKind;
+  categoryId?: string;
+  subcategoryId?: string;
   title: string;
   summary: string;
   image: string;

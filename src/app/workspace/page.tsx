@@ -91,8 +91,8 @@ export default function Workspace() {
           </div>
         )) : (
           <>
-            <Skeleton className="w-2/3 md:w-full h-96 md:h-72 snap-center rounded-md" />
-            <Skeleton className="w-2/3 md:w-full h-96 md:h-72 snap-center rounded-md" />
+            <Skeleton className="h-96 w-2/3 shrink-0 snap-center rounded-md md:h-72 md:w-full" />
+            <Skeleton className="h-96 w-2/3 shrink-0 snap-center rounded-md md:h-72 md:w-full" />
           </>
         )}
       </div>

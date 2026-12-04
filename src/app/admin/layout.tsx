@@ -1,12 +1,12 @@
 "use client";
 
-import { App as AntApp, ConfigProvider } from "antd";
+import { App as AntApp, ConfigProvider, Grid } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import {
   Activity, ArrowUpRight, BarChart3, Bookmark, BriefcaseBusiness, Camera, CheckSquare,
   ChevronRight, Clapperboard, Dumbbell, FileText, FolderKanban, Images,
   Layers3, LayoutDashboard, Lightbulb, Link2, LogOut, MapPin, Package,
-  PanelLeft, Settings2, SquareTerminal, Target, Wrench, X,
+  PanelLeft, Settings2, Smartphone, Sparkles, Globe, SquareTerminal, Target, Wrench, X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -14,11 +14,14 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { materialCategories, materialsAdminPath } from "@/app/ai-practice/generation";
 
 import { aiPracticeSections } from "./ai-practice/sections";
 import { getAdminFirstPageRequests, preloadAdminLink } from "./first-page-data";
-import { adminTheme } from "./theme";
+import { adminTheme, adminWideTheme } from "./theme";
 import "./admin.css";
+
+const materialIcons = { "mobile-app": Smartphone, "web-design": Globe, motion: Sparkles };
 
 const navigation = [
   {
@@ -40,8 +43,15 @@ const navigation = [
   {
     label: "AI 实践",
     items: [
-      ...aiPracticeSections.map(({ id, name, icon }) => ({ name, href: `/admin/ai-practice/${id}`, icon })),
+      ...aiPracticeSections.filter(({ id }) => id !== "materials").map(({ id, name, icon }) => ({ name, href: `/admin/ai-practice/${id}`, icon })),
       { name: "Skills 管理", href: "/admin/work-skills", icon: Wrench },
+    ],
+  },
+  {
+    label: "AI 物料",
+    items: [
+      { name: "全部物料", href: materialsAdminPath(), icon: Images },
+      ...materialCategories.map(({ id, name }) => ({ name, href: materialsAdminPath(id), icon: materialIcons[id] })),
     ],
   },
   {
@@ -93,13 +103,15 @@ const isCurrent = (pathname: string, href: string) =>
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { xxl } = Grid.useBreakpoint();
   const menu = useRef<HTMLDialogElement>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const prefetchTimer = useRef<ReturnType<typeof setTimeout>>();
   const activeGroup = navigation.find(({ items }) =>
     items.some(({ href }) => isCurrent(pathname, href)),
   );
-  const activeItem = activeGroup?.items.find(({ href }) => isCurrent(pathname, href));
+  const activeItem = activeGroup?.items.find(({ href }) => pathname === href)
+    ?? activeGroup?.items.find(({ href }) => isCurrent(pathname, href));
 
   useEffect(() => {
     menu.current?.close();
@@ -174,7 +186,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     <Link
                       href={href}
                       prefetch={false}
-                      aria-current={isCurrent(pathname, href) ? "page" : undefined}
+                      aria-current={activeItem?.href === href ? "page" : undefined}
                       onMouseEnter={() => schedulePrefetch(href)}
                       onMouseLeave={() => clearTimeout(prefetchTimer.current)}
                       onFocus={() => schedulePrefetch(href)}
@@ -209,7 +221,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <ConfigProvider theme={adminTheme} locale={zhCN} button={{ autoInsertSpace: false }}>
+    <ConfigProvider theme={xxl ? adminWideTheme : adminTheme} locale={zhCN} button={{ autoInsertSpace: false }}>
       <AntApp component={false}>
         {getAdminFirstPageRequests(pathname).map(({ href, crossOrigin }) => (
           <link key={href} rel="preload" as="fetch" href={href} crossOrigin={crossOrigin} />

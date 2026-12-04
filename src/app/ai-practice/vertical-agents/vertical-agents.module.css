@@ -1,0 +1,77 @@
+.pageContent {
+  --card-gutter: clamp(1.25rem, 3vw, 2.5rem);
+  width: min(100%, clamp(64rem, 66vw, 88rem));
+  margin-inline: auto;
+  padding: clamp(1.5rem, 3vw, 3rem) clamp(1rem, 2.5vw, 2rem) 6rem;
+}
+
+.cardHeader {
+  padding: var(--card-gutter);
+}
+
+.title {
+  font-size: clamp(1.75rem, 3.3vw, 3rem);
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.showcase {
+  display: grid;
+  align-items: center;
+  gap: clamp(1.5rem, 3.5vw, 3.5rem);
+  padding: 0 var(--card-gutter) var(--card-gutter);
+}
+
+.markdown {
+  min-width: 0;
+  max-width: 66ch;
+}
+
+.markdown :global(.toastui-editor-contents) {
+  font-size: clamp(0.9375rem, 0.875rem + 0.12vw, 1.0625rem);
+}
+
+.markdown :global(.toastui-editor-contents) > :first-child {
+  margin-top: 0;
+}
+
+.preview {
+  display: grid;
+  min-width: 0;
+  place-items: center;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid #e4e4e7;
+  border-radius: 1rem;
+  background: radial-gradient(ellipse at 50% 25%, #fff 5%, #f4f4f5 75%);
+}
+
+.device {
+  position: relative;
+  width: min(100%, clamp(8.75rem, 38vw, 13.75rem));
+  aspect-ratio: 1129 / 2329;
+  filter: drop-shadow(0 14px 12px rgb(24 24 27 / 18%));
+}
+
+.device::after {
+  position: absolute;
+  inset: 0;
+  background: url("../../../../public/products/fitness-cat-device.png") center / contain no-repeat;
+  pointer-events: none;
+  content: "";
+}
+
+.deviceScreen {
+  position: absolute;
+  inset: 1.5% 3.7%;
+  overflow: hidden;
+  border-radius: 16% / 7.4%;
+  background: #111;
+}
+
+@media (min-width: 768px) {
+  .showcase {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr);
+  }
+}

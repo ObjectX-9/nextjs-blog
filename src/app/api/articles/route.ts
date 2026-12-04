@@ -7,16 +7,17 @@ import {
 } from "@/app/api/data";
 import { createApiParams, parseRequestBody, RequestValidator } from "@/utils/api-helpers";
 import { UpdateFilter } from "mongodb";
-import { articleDb } from "@/utils/db-instances";
+import { articleCategoryDb, articleDb } from "@/utils/db-instances";
 import { verifyAdmin } from "@/utils/auth";
-import { createDbHelper, IdHelper } from "@/utils/db-helpers";
+import { IdHelper } from "@/utils/db-helpers";
 import { getNonAlgorithmExerciseFilter } from "./algorithm-exercise-filter";
-import { ARTICLE_CATEGORY_SORT, ARTICLE_LIST_PROJECTION } from "./list-options";
+import { ARTICLE_CATEGORY_OPTION_SORT, ARTICLE_CATEGORY_SORT, ARTICLE_LIST_PROJECTION } from "./list-options";
 import { invalidatePublishedCategoryCounts } from "./category-counts";
 import { invalidateArticleTableCounts } from "./table-counts";
 import { readAdminArticleTable } from "./admin-table-page";
-
-const articleCategoryDb = createDbHelper("articleCategories");
+import { readNoteArticleTable } from "./note-article-table";
+import { isNoteCollection } from "@/app/articles/note-collections";
+import { getContentGroups } from "@/lib/public-content";
 
 /**
  * 创建新文章
@@ -69,11 +70,14 @@ export const GET = withErrorHandler<[Request], Article | ArticleEditorMetadata |
   const search = params.getString("search");
   const sortBy = params.getString("sortBy") || 'latest';
   const view = params.getString("view");
+  const requestedCollection = params.getString("collection");
+  const noteCollection = view === "table" && isNoteCollection(requestedCollection) ? requestedCollection : undefined;
   const listOnly = view === 'list' || view === 'titles';
   const { page, limit } = params.getPagination();
 
   // 验证是否为管理员
   const isAdmin = await verifyAdmin();
+  if (noteCollection && !isAdmin) throw ApiErrors.UNAUTHORIZED();
 
   // 如果有 ID，获取单篇文章
   if (id) {
@@ -170,6 +174,15 @@ export const GET = withErrorHandler<[Request], Article | ArticleEditorMetadata |
     const skip = (page - 1) * limit;
     if (!Number.isSafeInteger(skip) || page < 1 || limit < 1 || limit >= 2_147_483_647) {
       throw ApiErrors.BAD_REQUEST('分页参数无效');
+    }
+    if (noteCollection) {
+      const [groups, categories] = await Promise.all([
+        noteCollection === "agent-notes" ? getContentGroups(noteCollection) : [],
+        articleCategoryDb.find({}, { projection: { name: 1 }, sort: ARTICLE_CATEGORY_OPTION_SORT }),
+      ]);
+      return successResponse(await readNoteArticleTable(noteCollection, groups, categories, {
+        filter: query, categoryId, search, status, page, limit, sort: sortOptions,
+      }), '获取文章列表成功');
     }
     return successResponse(await readAdminArticleTable(query, page, limit, sortOptions), '获取文章列表成功');
   }

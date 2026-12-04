@@ -13,6 +13,8 @@ import { Education } from "@/components/HomePage/Education";
 import { WebRunInfo } from '@/components/HomePage/WebRunInfo'
 import { WebControlInfo } from '@/components/HomePage/WebControlInfo'
 import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { HomeArticleRowsSkeleton } from "@/app/HomeLoading";
+import { SkeletonStatus } from "@/components/ui/skeleton";
 import { calculateDuration } from "@/utils/time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { articlesService } from "@/app/business/articles";
@@ -157,9 +159,9 @@ export default function HomePageClient({ }: HomePageClientProps) {
     >
       <HomeHeader />
 
-      <div className="w-full max-w-3xl my-0 mx-auto mt-24">
+      <div className="blog-home-column w-full max-w-3xl my-0 mx-auto mt-24">
         <AuthorIntro />
-        <div className="max-w-2xl">
+        <div className="blog-home-details max-w-2xl">
           <Section title="社交账号">
             <SocialLinks links={socialLinks} />
           </Section>
@@ -192,11 +194,17 @@ export default function HomePageClient({ }: HomePageClientProps) {
       />
 
       {/* 加载更多指示器 */}
-      {(initialArticlesLoading || isLoadingMore) && (
-        <div className="w-full max-w-3xl my-0 mx-auto mt-4 mb-8 flex justify-center">
+      {initialArticlesLoading && (
+        <div className="blog-home-column mx-auto mb-8 w-full max-w-3xl">
+          <SkeletonStatus>正在加载技术文章</SkeletonStatus>
+          <HomeArticleRowsSkeleton />
+        </div>
+      )}
+      {isLoadingMore && (
+        <div className="blog-home-column w-full max-w-3xl my-0 mx-auto mt-4 mb-8 flex justify-center">
           <div className="flex items-center space-x-2 text-gray-500">
             <LoadingSpinner className="w-5 h-5" />
-            <span>{initialArticlesLoading ? '加载文章中...' : '加载更多文章中...'}</span>
+            <span>加载更多文章中...</span>
           </div>
         </div>
       )}
@@ -210,7 +218,7 @@ export default function HomePageClient({ }: HomePageClientProps) {
 
       {/* 没有更多内容提示 */}
       {!hasMore && articles.length > 0 && (
-        <div className="w-full max-w-3xl my-0 mx-auto mt-4 mb-8 flex justify-center">
+        <div className="blog-home-column w-full max-w-3xl my-0 mx-auto mt-4 mb-8 flex justify-center">
           <div className="text-gray-500 text-sm">
             已显示所有文章 (共 {articles.length} 篇)
           </div>

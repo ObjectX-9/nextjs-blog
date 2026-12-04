@@ -16,6 +16,7 @@ type WorkSkillRecord = SkillMetadata & {
   cover?: { version: string; bytes: Binary };
   filename: string;
   archive: Binary;
+  archiveVersion?: string;
   createdAt: Date;
   bundled?: boolean;
   hidden?: boolean;
@@ -34,8 +35,9 @@ export function workSkillId(id: string): SkillId {
   return ObjectId.isValid(id) ? new ObjectId(id) : id;
 }
 
-export function workSkillAssetUrl(id: string, path = "") {
-  return `/api/work-skills/${id}/assets/${path.split("/").map(encodeURIComponent).join("/")}`;
+export function workSkillAssetUrl(id: string, path = "", archiveVersion?: string) {
+  const versionedPath = archiveVersion ? `~${archiveVersion}/${path}` : path;
+  return `/api/work-skills/${id}/assets/${versionedPath.split("/").map(encodeURIComponent).join("/")}`;
 }
 
 export const workSkillsListTag = "work-skills-list";

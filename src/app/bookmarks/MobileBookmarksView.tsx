@@ -1,5 +1,7 @@
 "use client";
 
+import MediaCardSkeleton from "@/components/MediaCardSkeleton";
+import { SkeletonStatus } from "@/components/ui/skeleton";
 import { useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -134,7 +136,12 @@ export function MobileBookmarksView({
                         </div>
                     </div>
                     <div ref={mobileContentRef} className="flex-1 p-4 space-y-4 overflow-y-auto custom-scrollbar-thin">
-                        {loading && <p role="status" className="text-sm text-gray-500">正在加载书签…</p>}
+                        {loading && (
+                            <>
+                                <SkeletonStatus>正在加载书签</SkeletonStatus>
+                                {[0, 1, 2].map((index) => <MediaCardSkeleton key={index} />)}
+                            </>
+                        )}
                         {Array.isArray(bookmarks) &&
                             bookmarks.map((bookmark) => (
                                 <Link

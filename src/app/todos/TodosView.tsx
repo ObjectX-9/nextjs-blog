@@ -14,13 +14,14 @@ import { DailyTodoModule } from "./components/DailyTodoModule";
 import { CreateTodoModal } from "./components/CreateTodoModal";
 import { EditTodoModal } from "./components/EditTodoModal";
 import { TodoSidebar } from "./components/TodoSidebar";
+import { TodoListSkeleton } from "./components/TodoSkeleton";
+import TaskTimelineSkeleton from "@/components/TaskTimelineSkeleton";
 
-const loadingTaskView = () => <p role="status" className="text-sm text-gray-500">正在加载任务视图…</p>;
 const AllTodosTab = dynamic(() => import("./components/AllTodosTab").then((module) => module.AllTodosTab), {
-  loading: loadingTaskView,
+  loading: TodoListSkeleton,
 });
 const TimelineTab = dynamic(() => import("./components/TimelineTab").then((module) => module.TimelineTab), {
-  loading: loadingTaskView,
+  loading: () => <TaskTimelineSkeleton label="正在加载待办时间线" />,
 });
 
 // 根据时间分组任务

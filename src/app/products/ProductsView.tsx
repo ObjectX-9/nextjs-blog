@@ -1,15 +1,14 @@
 "use client";
 
-import { useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import Image from "next/image";
-import { ArrowUpRight, ImageIcon } from "lucide-react";
-import PageHeader from "@/components/PageHeader";
+import { ArrowDown, ArrowUpRight, ImageIcon, Pause, Play } from "lucide-react";
 import SiteScreenshot from "@/components/SiteScreenshot";
 import { Button } from "@/components/ui/button";
 import { findFeaturedProduct, loadProjectOverview, peekProjectOverview, PRODUCTS_CATEGORY_NAME, type ProjectOverview, type PublicProject } from "@/app/projects/public-data";
 import styles from "./products.module.css";
 
-const screenshotSizes = "(min-width: 1280px) 880px, (min-width: 1024px) 75vw, 90vw";
+const screenshotSizes = "(min-width: 1536px) 430px, (min-width: 768px) 45vw, 92vw";
 type Product = Pick<PublicProject, "_id" | "title" | "description" | "imageUrl" | "url">;
 
 type Showcase = {
@@ -26,82 +25,302 @@ type ProductsState =
   | { status: "loading" | "error" }
   | { status: "ready"; products: PublicProject[] };
 
+type CarouselDrag = {
+  pointerId: number;
+  startX: number;
+  startPosition: number;
+  deviceWidth: number;
+  moved: boolean;
+};
+
+function wrapCarouselIndex(index: number, length: number) {
+  return ((index % length) + length) % length;
+}
+
+function carouselOffset(index: number, center: number, length: number) {
+  return wrapCarouselIndex(index - center + length / 2, length) - length / 2;
+}
+
+function deviceFrame(index: number, center: number, length: number) {
+  const offset = carouselOffset(index, center, length);
+  const distance = Math.abs(offset);
+  return {
+    "--device-offset": offset,
+    "--device-distance": distance,
+    zIndex: Math.round(100 - distance * 10),
+    visibility: distance < 3.75 ? "visible" : "hidden",
+  } as const satisfies CSSProperties & { "--device-offset": number; "--device-distance": number };
+}
+
 function FitnessCatShowcase({ product, showcase }: { product: Product; showcase: Showcase }) {
   const { screens: fitnessCatScreens } = showcase;
   const [failedImage, setFailedImage] = useState<string>();
   const [trainingPosterReady, setTrainingPosterReady] = useState(false);
+  const [motionAllowed, setMotionAllowed] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [coverSelected, setCoverSelected] = useState(false);
+  const [centerSlot, setCenterSlot] = useState(0);
+  const [targetSlot, setTargetSlot] = useState<number>();
+  const [isDragging, setIsDragging] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const position = useRef(0);
+  const lastCenterSlot = useRef(0);
+  const drag = useRef<CarouselDrag | null>(null);
+  const suppressDeviceClick = useRef(false);
+  const paintFrame = useRef<(() => void) | null>(null);
   const customImage = product.imageUrl !== failedImage ? product.imageUrl : undefined;
   const customScreen = customImage && { id: "custom", label: showcase.customLabel, description: "", image: customImage, imageAlt: showcase.imageAlt };
-  const screens = customScreen ? [customScreen, ...fitnessCatScreens] : fitnessCatScreens;
-  const [selectedId, setSelectedId] = useState(screens[0].id);
-  const active = screens.find(({ id }) => id === selectedId) ?? screens[0];
-  const activeIndex = Math.max(0, fitnessCatScreens.findIndex(({ id }) => id === active.id));
-  const arrangedScreens = [...fitnessCatScreens.slice(activeIndex), ...fitnessCatScreens.slice(0, activeIndex)];
-  const devicePositions = [styles.frontDevice, styles.rightDevice, styles.leftDevice];
+  const screens = customScreen ? [...fitnessCatScreens, customScreen] : fitnessCatScreens;
+  const lineup = useMemo(() => {
+    const count = fitnessCatScreens.length;
+    if (count < 2) return fitnessCatScreens;
+    // Repeat the existing screens so a phone wraps only after it has faded offstage.
+    return Array.from({ length: Math.ceil(8 / count) * count }, (_, index) => fitnessCatScreens[index % count]);
+  }, [fitnessCatScreens]);
+  const active = (coverSelected && customScreen) || lineup[centerSlot] || screens[0];
+  const showingCover = active?.id === "custom";
+  const canDrag = fitnessCatScreens.length > 1 && !showingCover;
+  const canRotate = motionAllowed && canDrag;
+  const playing = canRotate && !paused;
+
+  useEffect(() => {
+    const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
+    const updateMotion = () => setMotionAllowed(motion.matches);
+    updateMotion();
+    motion.addEventListener("change", updateMotion);
+    return () => motion.removeEventListener("change", updateMotion);
+  }, []);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const count = lineup.length;
+    if (!stage || !count || showingCover) return;
+
+    const devices = stage.querySelectorAll<HTMLButtonElement>("[data-product-device]");
+    const paint = () => {
+      devices.forEach((device, slot) => {
+        const placement = deviceFrame(slot, position.current, count);
+        device.style.setProperty("--device-offset", String(placement["--device-offset"]));
+        device.style.setProperty("--device-distance", String(placement["--device-distance"]));
+        device.style.zIndex = String(placement.zIndex);
+        device.style.visibility = placement.visibility;
+      });
+      const centeredSlot = wrapCarouselIndex(Math.round(position.current), count);
+      if (centeredSlot !== lastCenterSlot.current) {
+        lastCenterSlot.current = centeredSlot;
+        setCenterSlot(centeredSlot);
+      }
+    };
+    paintFrame.current = paint;
+
+    let frame: number | undefined;
+    const cleanup = () => {
+      paintFrame.current = null;
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+    };
+
+    if (!motionAllowed && targetSlot !== undefined) {
+      position.current = targetSlot;
+      setTargetSlot(undefined);
+    }
+    paint();
+    if (!motionAllowed || (!playing && targetSlot === undefined)) return cleanup;
+
+    const start = position.current;
+    const distance = targetSlot === undefined ? 0 : carouselOffset(targetSlot, start, count);
+    let previousTime: number | undefined;
+    let elapsed = 0;
+    const advance = (time: number) => {
+      const delta = Math.min(time - (previousTime ?? time), 50);
+      previousTime = time;
+      if (drag.current) {
+        frame = window.requestAnimationFrame(advance);
+        return;
+      }
+      elapsed += delta;
+
+      if (playing) {
+        position.current = wrapCarouselIndex(position.current + delta / 8500, count);
+      } else {
+        const progress = Math.min(elapsed / 600, 1);
+        position.current = wrapCarouselIndex(start + distance * (1 - (1 - progress) ** 3), count);
+      }
+      paint();
+
+      if (playing || elapsed < 600) frame = window.requestAnimationFrame(advance);
+      else setTargetSlot(undefined);
+    };
+    frame = window.requestAnimationFrame(advance);
+    return cleanup;
+  }, [lineup.length, motionAllowed, playing, showingCover, targetSlot]);
+
+  function startDrag(event: PointerEvent<HTMLDivElement>) {
+    if (!canDrag || !event.isPrimary || event.button !== 0 || drag.current) return;
+    const stage = event.currentTarget;
+    const device = stage.querySelector<HTMLButtonElement>("[data-product-device]");
+    if (!device?.offsetWidth) return;
+
+    const clickedDevice = event.target instanceof Element ? event.target.closest("[data-product-device]") : null;
+    (clickedDevice ?? stage).setPointerCapture(event.pointerId);
+    suppressDeviceClick.current = false;
+    drag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startPosition: position.current,
+      deviceWidth: device.offsetWidth,
+      moved: false,
+    };
+  }
+
+  function moveDrag(event: PointerEvent<HTMLDivElement>) {
+    const gesture = drag.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const distance = event.clientX - gesture.startX;
+    if (!gesture.moved) {
+      if (Math.abs(distance) < 5) return;
+      gesture.moved = true;
+      suppressDeviceClick.current = true;
+      setTargetSlot(undefined);
+      setIsDragging(true);
+    }
+
+    position.current = wrapCarouselIndex(gesture.startPosition - distance / gesture.deviceWidth, lineup.length);
+    paintFrame.current?.();
+  }
+
+  function finishDrag(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.pointerId !== event.pointerId) return;
+    drag.current = null;
+    setIsDragging(false);
+  }
+
+  function selectScreen(id: string, slot?: number) {
+    setPaused(true);
+    setCoverSelected(id === "custom");
+    if (id === "custom") {
+      setTargetSlot(undefined);
+      return;
+    }
+
+    const index = fitnessCatScreens.findIndex((screen) => screen.id === id);
+    const nearest = position.current + carouselOffset(index, position.current, fitnessCatScreens.length);
+    setTargetSlot(slot ?? wrapCarouselIndex(Math.round(nearest), lineup.length));
+  }
 
   return (
-    <article className={`${styles.showcase} overflow-hidden rounded-2xl border border-gray-200 bg-white`}>
-      <div className={`${styles.showcaseHeader} flex flex-col items-start gap-5 px-5 sm:flex-row sm:items-end sm:justify-between sm:px-9`}>
+    <article className={`${styles.productCard} ${styles.featuredCard} blog-glass-card`} aria-labelledby="featured-product-title">
+      {active && (
+        <figure className={styles.preview}>
+          <div
+            ref={stageRef}
+            className={styles.devices}
+            data-draggable={canDrag}
+            data-dragging={isDragging}
+            onPointerDown={startDrag}
+            onPointerMove={moveDrag}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            onLostPointerCapture={finishDrag}
+            onClickCapture={(event) => {
+              if (!suppressDeviceClick.current) return;
+              suppressDeviceClick.current = false;
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+          >
+            {showingCover ? (
+              <Image
+                src={active.image}
+                alt={active.imageAlt}
+                fill
+                unoptimized
+                sizes="(min-width: 1024px) 70vw, 92vw"
+                className={styles.customScreen}
+                onError={() => {
+                  setFailedImage(active.image);
+                  setCoverSelected(false);
+                }}
+              />
+            ) : (
+              lineup.map((screen, slot) => {
+                const isFront = slot === centerSlot;
+                const gif = isFront ? screen.gif : undefined;
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    className={styles.device}
+                    style={deviceFrame(slot, 0, lineup.length)}
+                    data-product-device=""
+                    tabIndex={-1}
+                    aria-label={`查看${screen.label}`}
+                    aria-pressed={isFront}
+                    onClick={() => selectScreen(screen.id, slot)}
+                  >
+                    <span className={styles.deviceScreen}>
+                      <picture>
+                        {gif && trainingPosterReady && <source media="(prefers-reduced-motion: no-preference)" srcSet={gif} />}
+                        <Image
+                          src={screen.image}
+                          alt={isFront ? screen.imageAlt : ""}
+                          fill
+                          unoptimized
+                          draggable={false}
+                          sizes="(min-width: 1440px) 260px, (min-width: 768px) 210px, 158px"
+                          onLoad={screen.gif ? () => setTrainingPosterReady(true) : undefined}
+                          className="object-cover"
+                        />
+                      </picture>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+          <figcaption className={styles.previewCaption}>
+            <div role="group" aria-label="切换产品截图" className={styles.previewControls}>
+              {screens.map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={styles.previewControl}
+                  aria-pressed={active.id === id}
+                  onClick={() => selectScreen(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className={styles.previewDescription} aria-live={playing ? "off" : "polite"}>{active.description}</p>
+            {canRotate && (
+              <button
+                type="button"
+                className={styles.playback}
+                onClick={() => {
+                  setTargetSlot(undefined);
+                  setPaused((current) => !current);
+                }}
+                aria-label={playing ? "暂停轮播" : "播放轮播"}
+                title={playing ? "暂停轮播" : "播放轮播"}
+              >
+                {playing ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
+              </button>
+            )}
+          </figcaption>
+        </figure>
+      )}
+      <header className={styles.featuredDetails}>
         <div className="min-w-0">
-          <h2 className={styles.title}>{product.title}</h2>
-          <p className={`${styles.description} max-w-xl whitespace-pre-line text-sm text-gray-700 sm:text-base`}>{product.description || showcase.description}</p>
+          <h2 id="featured-product-title" className={styles.title}>{product.title}</h2>
+          <p className={styles.description}>{product.description || showcase.description}</p>
         </div>
-        <Button asChild className="group min-h-11 shrink-0 gap-3 rounded-full bg-black px-5 hover:bg-gray-800">
+        <Button asChild className={styles.featuredAction}>
           <a href={showcase.url} target="_blank" rel="noopener noreferrer">
             {showcase.linkLabel}
-            <ArrowUpRight size={16} aria-hidden="true" className="motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:translate-x-0.5" />
+            <ArrowUpRight size={17} aria-hidden="true" />
           </a>
         </Button>
-      </div>
-      <div data-screen={active.id} className={`${styles.preview} mx-3 mb-3 overflow-hidden rounded-xl`}>
-        <div className={`${styles.previewText} flex min-w-0 flex-col justify-center px-5 sm:px-8 xl:px-10`}>
-          <div aria-live="polite" className="space-y-2">
-            <h3 className="text-2xl font-semibold tracking-tight text-slate-950 sm:text-3xl">{active.label}</h3>
-            {active.description && <p className={`${styles.previewDescription} max-w-[24ch] text-sm leading-6 text-slate-700`}>{active.description}</p>}
-          </div>
-          <div role="group" aria-label="切换产品截图" className="flex flex-wrap gap-2">
-            {screens.map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={active.id === id}
-                onClick={() => setSelectedId(id)}
-                className="rounded-full border border-slate-900/20 px-3 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-white/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 aria-pressed:border-slate-950 aria-pressed:bg-slate-950 aria-pressed:text-white"
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className={styles.devices}>
-          {active.id === "custom" ? (
-            <Image src={active.image} alt={showcase.imageAlt} fill unoptimized sizes="(min-width: 768px) 50vw, 95vw" className="object-contain p-5 sm:p-8" onError={() => setFailedImage(active.image)} />
-          ) : (
-            arrangedScreens.map((screen, index) => {
-              const isFront = index === 0;
-              const gif = isFront ? screen.gif : undefined;
-              return (
-                <div key={screen.id} className={`${styles.device} ${devicePositions[index]}`} aria-hidden={!isFront}>
-                  <div className={styles.deviceScreen}>
-                    <picture>
-                      {gif && trainingPosterReady && <source media="(prefers-reduced-motion: no-preference)" srcSet={gif} />}
-                      <Image
-                        src={screen.image}
-                        alt={isFront ? screen.imageAlt : ""}
-                        fill
-                        unoptimized
-                        sizes={isFront ? "220px" : "180px"}
-                        onLoad={screen.gif ? () => setTrainingPosterReady(true) : undefined}
-                        className={isFront ? styles.screen : "object-cover"}
-                      />
-                    </picture>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
+      </header>
     </article>
   );
 }
@@ -119,9 +338,8 @@ function ProductCard({ product }: { product: Product }) {
   );
 
   return (
-    <article className="overflow-hidden rounded-xl border border-gray-200 bg-white p-4 transition-colors hover:border-gray-300 sm:p-6">
-      <h2 className="mb-4 break-words text-xl font-semibold sm:text-2xl">{title}</h2>
-      <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-gray-50 sm:aspect-[16/9] sm:max-h-[26rem]">
+    <article className={`${styles.productCard} blog-glass-card`}>
+      <div className={styles.productImage}>
         <div className="absolute inset-3 sm:inset-5">
           {imageUrl && !hasImageError ? (
             <Image
@@ -141,10 +359,11 @@ function ProductCard({ product }: { product: Product }) {
         </div>
       </div>
 
-      <div className="mt-4 flex min-w-0 flex-col items-start">
-        {description && <p className="whitespace-pre-line break-words text-sm leading-relaxed text-gray-700 sm:text-base">{description}</p>}
+      <div className={styles.productDetails}>
+        <h3 className="break-words text-xl font-semibold tracking-tight">{title}</h3>
+        {description && <p className="whitespace-pre-line break-words text-sm leading-relaxed text-gray-600">{description}</p>}
         {experienceUrl && (
-          <Button asChild className="mt-5 min-h-11 gap-2">
+          <Button asChild variant="outline" className="mt-auto min-h-10 gap-2 rounded-full">
             <a href={experienceUrl} target="_blank" rel="noopener noreferrer" aria-label={`立即体验 ${title}（在新窗口打开）`}>
               立即体验
               <ArrowUpRight size={16} aria-hidden="true" />
@@ -187,16 +406,20 @@ export default function ProductsView({ showcase, pageTitle, matchTitle }: { show
   const otherProducts = savedProducts.filter(({ _id }) => _id !== featuredProduct._id);
 
   return (
-    <main className={`${styles.page} custom-scrollbar-thin min-w-0 flex-1 overflow-y-auto bg-white`}>
-      <div className={`${styles.pageContent} mx-auto max-w-5xl px-4 pb-24 sm:px-6 lg:pb-16`}>
-        <div className={styles.firstFold}>
-          <PageHeader title={pageTitle} showShare={false} />
-          <FitnessCatShowcase key={featuredProduct._id} product={featuredProduct} showcase={showcase} />
-        </div>
+    <main className={`${styles.page} custom-scrollbar-thin min-w-0 flex-1 overflow-y-auto`}>
+      <div className={styles.pageContent}>
+        <header className={styles.masthead}>
+          <h1>{pageTitle}</h1>
+          {otherProducts.length > 0 && <a href="#more-products">更多产品 <ArrowDown size={15} aria-hidden="true" /></a>}
+        </header>
+        <FitnessCatShowcase product={featuredProduct} showcase={showcase} />
         {otherProducts.length > 0 && (
-          <div className="mt-6 grid gap-4 sm:gap-6">
-            {otherProducts.map((product) => <ProductCard key={product._id} product={product} />)}
-          </div>
+          <section id="more-products" className={styles.moreProducts} aria-labelledby="more-products-title">
+            <h2 id="more-products-title">更多产品</h2>
+            <div className={styles.productGrid}>
+              {otherProducts.map((product) => <ProductCard key={product._id} product={product} />)}
+            </div>
+          </section>
         )}
         {state.status === "error" && (
           <p role="status" className="mt-4 text-sm text-gray-600">后台产品暂时无法加载。</p>

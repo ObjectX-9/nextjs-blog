@@ -9,6 +9,8 @@ import { Alert, Empty, Modal, Input, Select, Button, Space, message as antMessag
 import { Button as LinkButton } from '@/components/ui/button';
 import { PlusOutlined, ApartmentOutlined, HolderOutlined, ArrowUpOutlined, ArrowDownOutlined } from '@ant-design/icons';
 import { articlesService } from '@/app/business/articles';
+import { getNoteArticleCategories, type NoteTopic } from '@/app/articles/note-categories';
+import { noteCollections, type NoteCollectionId } from '@/app/articles/note-collections';
 import ArticleTable, { type ArticleColumn, type ArticleTableProps } from './ArticleTable';
 import { articleFirstPage as firstPage, preloadAdminLink } from '../first-page-data';
 
@@ -18,6 +20,7 @@ const SortableArticleTable = lazy(() => import('./SortableArticleTable'));
 
 type ArticleTablePage = PaginatedArticles<ArticleTableItem>;
 type InitialArticlesData = { table: ArticleTablePage; categories: ArticleCategoryOption[] };
+type NoteCollectionScope = { collection: NoteCollectionId; categoryPrefix: string; topics: NoteTopic[]; initialCategory?: string; initialPage: number };
 type ArticleTableCache = Map<string, { data: ArticleTablePage; expiresAt: number; prefetched: boolean }>;
 type PendingArticlePage = { key: string; controller: AbortController; result: Promise<ArticleTablePage | undefined> };
 const displayedServerPages = new WeakSet<InitialArticlesData>();
@@ -45,16 +48,16 @@ const getColumns = (
   {
     title: '标题',
     key: 'title',
-    render: ({ _id, title, coverImage }, index) => (
+    render: ({ _id, title, coverImage, editHref }, index) => (
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        {canSort && (
+        {canSort && !editHref && (
           <Space size={2}>
             <Button type="text" size="small" icon={<ArrowUpOutlined />} aria-label={`上移 ${title}`} disabled={index === 0} onClick={() => moveRow(index, index - 1)} />
             <Button type="text" size="small" icon={<ArrowDownOutlined />} aria-label={`下移 ${title}`} disabled={index === rowCount - 1} onClick={() => moveRow(index, index + 1)} />
           </Space>
         )}
         <AdminCardCover src={coverImage} variant="thumbnail" />
-        <Link href={`/admin/articles/edit/${_id}`} prefetch={false} onClick={preloadAdminLink} className="admin-text-link break-words [overflow-wrap:anywhere]">
+        <Link href={editHref ?? `/admin/articles/edit/${_id}`} prefetch={false} onClick={preloadAdminLink} className="admin-text-link break-words [overflow-wrap:anywhere]">
           {title}
         </Link>
       </div>
@@ -70,9 +73,9 @@ const getColumns = (
     title: '状态',
     key: 'status',
     width: 82,
-    render: ({ status }) => (
+    render: ({ status, editHref }) => (
       <Tag color={status === ArticleStatus.PUBLISHED ? 'success' : 'warning'}>
-        {status === ArticleStatus.PUBLISHED ? '已发布' : '草稿'}
+        {editHref ? '示例' : status === ArticleStatus.PUBLISHED ? '已发布' : '草稿'}
       </Tag>
     ),
   },
@@ -81,7 +84,7 @@ const getColumns = (
     key: 'order',
     width: 70,
     className: 'hidden lg:table-cell',
-    render: ({ order }) => order || 0,
+    render: ({ order, editHref }) => editHref ? '-' : order || 0,
   },
   {
     title: '更新时间',
@@ -97,18 +100,20 @@ const getColumns = (
     width: 120,
     render: (record) => (
       <Space size={4} wrap>
-        <Link href={`/admin/articles/edit/${record._id}`} prefetch={false} onClick={preloadAdminLink} className="admin-text-link">
+        <Link href={record.editHref ?? `/admin/articles/edit/${record._id}`} prefetch={false} onClick={preloadAdminLink} className="admin-text-link">
           编辑
         </Link>
-        <Button type="text" size="small" danger aria-label={`删除 ${record.title}`} disabled={busy} onClick={() => onDelete(record)}>
-          删除
-        </Button>
+        {!record.editHref && (
+          <Button type="text" size="small" danger aria-label={`删除 ${record.title}`} disabled={busy} onClick={() => onDelete(record)}>
+            删除
+          </Button>
+        )}
       </Space>
     ),
   },
 ];
 
-const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) => {
+const ArticlesClient = ({ initialData, noteCollection }: { initialData?: InitialArticlesData; noteCollection?: NoteCollectionScope }) => {
   const [firstRenderData] = useState(() => initialData && !displayedServerPages.has(initialData) ? initialData : undefined);
   const [articles, setArticles] = useState<ArticleTableItem[]>(firstRenderData?.table.items ?? []);
   const [originalArticles, setOriginalArticles] = useState<ArticleTableItem[]>(firstRenderData?.table.items ?? []);
@@ -129,13 +134,13 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
   }, []);
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState<ArticleStatus | ''>('');
-  const [categoryFilter, setCategoryFilter] = useState<string>('');
+  const [categoryFilter, setCategoryFilter] = useState(noteCollection?.initialCategory ?? '');
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [sortBy, setSortBy] = useState<'latest' | 'order'>(firstPage.sortBy);
 
   // 分页状态
   const [pagination, setPagination] = useState({
-    current: firstPage.page,
+    current: noteCollection?.initialPage ?? firstPage.page,
     pageSize: firstPage.limit,
     total: firstRenderData?.table.pagination.total ?? 0,
   });
@@ -154,9 +159,19 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
     return () => clearTimeout(timer);
   }, [searchText, searchDebounced]);
 
-  const sortEligible = sortBy === 'order' && !searchText.trim() && !searchDebounced && !statusFilter && !!categoryFilter;
-  const canSort = sortEligible && !loading && pagination.total > 1
+  const scopedCategories = useMemo(() => noteCollection && getNoteArticleCategories(categories, noteCollection), [noteCollection, categories]);
+  const categoryOptions = scopedCategories ?? categories;
+  const selectedTopic = scopedCategories?.find(({ _id }) => _id === categoryFilter)?.topicId;
+  const sortableCount = noteCollection ? articles.filter(({ editHref }) => !editHref).length : articles.length;
+  const sortEligible = sortBy === 'order' && !searchText.trim() && !searchDebounced && !statusFilter
+    && (scopedCategories ? scopedCategories.some(({ articleCategoryId }) => articleCategoryId === categoryFilter) : !!categoryFilter);
+  const canSort = sortEligible && !loading && sortableCount > 1
     && articles.length === pagination.total && articles.every(article => article.categoryId === categoryFilter);
+  const collection = noteCollection?.collection;
+  const newArticleHref = collection
+    ? `/admin/articles/new?collection=${collection}&category=${encodeURIComponent(categoryFilter)}`
+    : '/admin/articles/new';
+  const settingsQuery = (edit: string) => new URLSearchParams({ edit, category: categoryFilter, page: String(pagination.current) });
 
   const tableQuery = useMemo(() => ({
     page: pagination.current,
@@ -165,15 +180,17 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
     status: statusFilter || undefined,
     categoryId: categoryFilter || undefined,
     search: searchDebounced || undefined,
-  }), [pagination.current, pagination.pageSize, sortBy, statusFilter, categoryFilter, searchDebounced]);
+    collection,
+  }), [pagination.current, pagination.pageSize, sortBy, statusFilter, categoryFilter, searchDebounced, collection]);
 
   useEffect(() => cancelPagePrefetch, [cancelPagePrefetch]);
 
   useEffect(() => {
     if (!firstRenderData) return;
     displayedServerPages.add(firstRenderData);
-    cacheArticlePage(articleCache.current, JSON.stringify(firstPage), firstRenderData.table);
-  }, [firstRenderData]);
+    const initialQuery = { ...firstPage, page: noteCollection?.initialPage ?? firstPage.page, categoryId: noteCollection?.initialCategory || undefined, collection };
+    cacheArticlePage(articleCache.current, JSON.stringify(initialQuery), firstRenderData.table);
+  }, [firstRenderData, noteCollection, collection]);
 
   useEffect(() => {
     const key = JSON.stringify(tableQuery);
@@ -269,7 +286,7 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
   // 处理拖拽排序
   const moveRow = useCallback(
     (dragIndex: number, hoverIndex: number) => {
-      if (!canSort || savingOrder || hoverIndex < 0 || hoverIndex >= articles.length) return;
+      if (!canSort || savingOrder || dragIndex >= sortableCount || hoverIndex < 0 || hoverIndex >= sortableCount) return;
 
       setArticles(current => {
         const newArticles = [...current];
@@ -279,7 +296,7 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
         return newArticles;
       });
     },
-    [canSort, savingOrder, articles.length]
+    [canSort, savingOrder, sortableCount]
   );
 
   const hasOrderChanges = articles.some((article, index) => article._id !== originalArticles[index]?._id);
@@ -310,8 +327,8 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
   }, [tableQuery, pagination.total, loading, listError, savingOrder, hasOrderChanges, searchText, searchDebounced]);
 
   const columns = useMemo(
-    () => getColumns(categories, setArticleToDelete, canSort, moveRow, articles.length, hasOrderChanges || savingOrder),
-    [categories, canSort, moveRow, articles.length, hasOrderChanges, savingOrder],
+    () => getColumns(categoryOptions, setArticleToDelete, canSort, moveRow, sortableCount, hasOrderChanges || savingOrder),
+    [categoryOptions, canSort, moveRow, sortableCount, hasOrderChanges, savingOrder],
   );
   const hasFilters = !!(searchText || categoryFilter || statusFilter);
   const resetFilters = () => {
@@ -328,7 +345,7 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
 
     try {
       setSavingOrder(true);
-      await articlesService.updateArticlesOrder(articles.map((article, index) => ({
+      await articlesService.updateArticlesOrder(articles.slice(0, sortableCount).map((article, index) => ({
         _id: article._id!,
         order: index + 1,
       })));
@@ -363,7 +380,7 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
       <Alert type="error" showIcon message="无法加载文章" action={<Button onClick={refreshArticles}>重试</Button>} />
     ) : (
       <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={hasFilters ? '没有符合条件的文章' : '还没有文章'}>
-        {hasFilters ? <Button onClick={resetFilters}>清除筛选</Button> : <Link href="/admin/articles/new" className="admin-text-link">新建第一篇文章</Link>}
+        {hasFilters ? <Button onClick={resetFilters}>清除筛选</Button> : <Link href={newArticleHref} className="admin-text-link">新建第一篇文章</Link>}
       </Empty>
     ),
     pagination: {
@@ -390,8 +407,14 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
       {messageContext}
       {/* 头部 */}
       <div className="admin-page-heading">
-        <h1>文章管理</h1>
+        <h1>{collection ? `${noteCollections[collection].title}管理` : '文章管理'}</h1>
         <Space wrap>
+          {collection === 'agent-notes' && (
+            <Space wrap>
+              <Button disabled={hasOrderChanges || savingOrder} href={`${noteCollections[collection].adminPath}?${settingsQuery('settings')}`}>页面设置</Button>
+              {selectedTopic && <Button disabled={hasOrderChanges || savingOrder} href={`${noteCollections[collection].adminPath}?${settingsQuery(selectedTopic)}`}>编辑专题</Button>}
+            </Space>
+          )}
           <Button
             icon={<ApartmentOutlined />}
             aria-label="管理分类"
@@ -401,7 +424,7 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
             管理分类
           </Button>
           <LinkButton className="admin-action" asChild>
-            <Link href="/admin/articles/new" className="gap-2"><PlusOutlined /> 新建文档</Link>
+            <Link href={newArticleHref} className="gap-2"><PlusOutlined /> 新建文档</Link>
           </LinkButton>
         </Space>
       </div>
@@ -433,7 +456,7 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
             allowClear
           >
             <Select.Option value="">全部分类</Select.Option>
-            {categories?.map(category => (
+            {categoryOptions.map(category => (
               <Select.Option key={category._id} value={category._id}>
                 {category.name}
               </Select.Option>
@@ -536,7 +559,8 @@ const ArticlesClient = ({ initialData }: { initialData?: InitialArticlesData }) 
         <CategoryModal
           isOpen={showCategoryModal}
           onClose={() => setShowCategoryModal(false)}
-          onCategoriesChange={fetchCategories}
+          onCategoriesChange={() => { void fetchCategories(); if (noteCollection) refreshArticles(); }}
+          categoryPrefix={noteCollection?.categoryPrefix}
         />
       )}
     </div>

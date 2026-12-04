@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 import { TimelineEvent as TimelineEventComponent } from "./TimelineEvent";
 import { ITimelineEvent } from "@/app/model/timeline";
 import { timelinesBusiness } from "@/app/business/timelines";
@@ -46,24 +47,25 @@ export default function Timeline() {
 
   if (loading) {
     return (
-      <main className="flex-1 h-screen overflow-hidden">
-        <div className="h-full overflow-y-auto custom-scrollbar-thin px-4 sm:px-4 py-8 sm:py-16">
-          <div className="w-full max-w-3xl mx-auto">
-            <div className="animate-pulse">
-              <div className="h-8 bg-gray-200 rounded w-1/4 mb-4"></div>
-              <div className="h-4 bg-gray-200 rounded w-1/2 mb-8"></div>
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="mb-8">
-                  <div className="h-6 bg-gray-200 rounded w-16 mb-4"></div>
-                  <div className="space-y-4">
-                    {[1, 2].map((j) => (
-                      <div key={j} className="h-24 bg-gray-100 rounded"></div>
-                    ))}
-                  </div>
-                </div>
-              ))}
+      <main className="h-screen min-w-0 flex-1 overflow-y-auto px-4 py-8 sm:py-16">
+        <div className="mx-auto w-full max-w-3xl">
+          <h1 className="mb-4 text-2xl font-bold sm:mb-6 sm:text-3xl">时间笔记</h1>
+          <p className="mb-4 text-sm sm:mb-6 sm:text-base">记录了生活中的重要时刻</p>
+          <SkeletonStatus>正在加载时间笔记</SkeletonStatus>
+          <Skeleton className="mb-6 h-6 w-16 sm:mb-8" />
+          {[0, 1, 2].map((index) => (
+            <div key={index} className="flex gap-4 sm:gap-8">
+              <div className="flex flex-none flex-col items-center gap-2">
+                <Skeleton className="size-6 rounded-full sm:size-8" />
+                <div aria-hidden="true" className="w-px flex-1 bg-zinc-200" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-3 pb-12 sm:pb-16">
+                <Skeleton className="h-6 w-3/5" />
+                <Skeleton className="h-4 w-5/6" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
             </div>
-          </div>
+          ))}
         </div>
       </main>
     );

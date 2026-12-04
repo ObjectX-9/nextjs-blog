@@ -1,32 +1,32 @@
-import React from 'react';
+import PageHeader from "@/components/PageHeader";
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 
-interface InspirationSkeletonProps {
-  itemCount?: number;
-}
-
-/**
- * 灵感笔记加载骨架屏组件
- */
-export const InspirationSkeleton: React.FC<InspirationSkeletonProps> = ({
-  itemCount = 3
-}) => {
+export default function InspirationSkeleton({ itemCount = 3 }: { itemCount?: number }) {
   return (
-    <main className="flex-1 h-screen overflow-hidden">
-      <div className="h-full overflow-y-auto px-4 sm:px-4 py-4 sm:py-16">
-        <div className="w-full max-w-3xl mx-auto">
-          <div className="animate-pulse">
-            <div className="h-8 bg-gray-200 rounded w-1/4 mb-4"></div>
-            <div className="h-4 bg-gray-200 rounded w-1/2 mb-8"></div>
-            {Array.from({ length: itemCount }).map((_, i) => (
-              <div key={i} className="mb-8">
-                <div className="h-24 bg-gray-100 rounded"></div>
+    <main className="h-screen min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:py-16">
+      <div className="mx-auto w-full max-w-3xl">
+        <PageHeader title="灵感笔记" description="记录生活中的灵感和想法" />
+        <SkeletonStatus>正在加载灵感笔记</SkeletonStatus>
+        <div className="space-y-6">
+          {Array.from({ length: itemCount }, (_, index) => (
+            <div key={index} className="space-y-3 rounded-xl border border-zinc-100 bg-white p-4 sm:p-5">
+              <div className="flex items-center gap-3">
+                <Skeleton className="size-9 shrink-0 rounded-full" />
+                <div className="space-y-2">
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-3 w-16" />
+                </div>
               </div>
-            ))}
-          </div>
+              <Skeleton className="h-4 w-full max-w-lg" />
+              <Skeleton className={index % 2 ? "h-4 w-4/5" : "h-4 w-2/3"} />
+              <div className="flex gap-2 pt-1">
+                <Skeleton className="h-5 w-16 rounded-full" />
+                <Skeleton className="h-5 w-12 rounded-full" />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </main>
   );
-};
-
-export default InspirationSkeleton;
+}

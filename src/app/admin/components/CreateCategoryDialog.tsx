@@ -2,16 +2,16 @@
 
 import { Button, Input, Modal, Select } from "antd";
 import { useRef, useState, type FormEvent } from "react";
-import type { SkillCategory, SkillCollection } from "@/lib/work-skills";
 
 type Props = {
-  collections: SkillCollection[];
+  collections: { href: string; title: string }[];
   initialHref: string;
+  endpoint: string;
   onClose: () => void;
-  onCreated: (href: string, category: SkillCategory) => void;
+  onCreated: (href: string, category: { id: string; name: string }) => void;
 };
 
-export default function SkillCategoryDialog({ collections, initialHref, onClose, onCreated }: Props) {
+export default function CreateCategoryDialog({ collections, initialHref, endpoint, onClose, onCreated }: Props) {
   const [href, setHref] = useState(initialHref);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -31,7 +31,7 @@ export default function SkillCategoryDialog({ collections, initialHref, onClose,
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/work-skills/categories", {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ href, name }),
@@ -60,9 +60,9 @@ export default function SkillCategoryDialog({ collections, initialHref, onClose,
     >
       <form onSubmit={save} className="mt-4 space-y-4" aria-busy={busy}>
         <div className="space-y-1 text-sm font-medium">
-          <label htmlFor="skill-category-collection">所属集合</label>
+            <label htmlFor="category-collection">所属集合</label>
           <Select<string>
-            id="skill-category-collection"
+            id="category-collection"
             className="w-full"
             value={href || undefined}
             onChange={setHref}
@@ -72,8 +72,8 @@ export default function SkillCategoryDialog({ collections, initialHref, onClose,
           />
         </div>
         <div className="space-y-1 text-sm font-medium">
-          <label htmlFor="skill-category-name">分类名称</label>
-          <Input id="skill-category-name" name="name" required maxLength={40} disabled={busy} />
+          <label htmlFor="category-name">分类名称</label>
+          <Input id="category-name" name="name" required maxLength={40} disabled={busy} />
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="flex justify-end gap-2">

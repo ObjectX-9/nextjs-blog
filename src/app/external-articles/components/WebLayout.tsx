@@ -1,5 +1,7 @@
 'use client';
 
+import ExternalArticleSkeleton from "./ExternalArticleSkeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { IExternalArticle, ExternalArticleCountByCategory } from '@/app/model/external-article';
 import { Link2 } from 'lucide-react';
 
@@ -23,13 +25,14 @@ export default function WebLayout({
     return (
         <div className="flex min-h-screen">
             {/* Sidebar */}
-            <aside className="w-64 border-r bg-white">
+            <aside className="blog-section-sidebar w-64 shrink-0 border-r bg-white">
                 <nav className="p-4">
                     {loading ? (
                         <div className="space-y-2">
                             {[...Array(3)].map((_, i) => (
-                                <div key={i} className="animate-pulse">
-                                    <div className="h-10 bg-gray-200 rounded-lg"></div>
+                                <div key={i} className="flex h-10 items-center justify-between gap-3 px-2">
+                                    <Skeleton className="h-4 w-24" />
+                                    <Skeleton className="h-3 w-12" />
                                 </div>
                             ))}
                         </div>
@@ -64,7 +67,7 @@ export default function WebLayout({
                     {categories.find((cat) => cat.categoryId === selectedCategory)?.categoryName || '外部文章'}
                 </h2>
                 <div className="space-y-1">
-                    {articles.length === 0 ? (
+                    {loading ? <ExternalArticleSkeleton /> : articles.length === 0 ? (
                         <div className="text-center py-12 text-gray-500">
                             <p className="text-lg">该分类下暂无外部文章</p>
                             <p className="text-sm mt-2">请先在管理后台收录一些外部文章</p>

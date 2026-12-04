@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 import { useState, useEffect } from "react";
 import { CheckSquare } from "lucide-react";
 import { ITodo, TodoStatus } from "@/app/model/types/todo";
@@ -80,26 +81,24 @@ export const DailyTodoModule = ({
 
     if (loading) {
         return (
-            <div className="animate-pulse">
-                <div className="flex justify-between mb-6">
-                    <div className="h-6 w-40 bg-gray-100 rounded"></div>
-                    <div className="h-6 w-20 bg-gray-100 rounded"></div>
+            <div className="space-y-4">
+                <SkeletonStatus>正在加载今日待办</SkeletonStatus>
+                <div className="flex items-center justify-between gap-3">
+                    <Skeleton className="h-6 w-40" />
+                    <Skeleton className="h-6 w-20 rounded-full" />
                 </div>
-                <div className="space-y-4">
-                    {[1, 2, 3].map(i => (
-                        <div key={i} className="bg-gray-50 rounded p-4">
-                            <div className="flex justify-between mb-3">
-                                <div className="h-5 w-24 bg-gray-100 rounded"></div>
-                                <div className="h-5 w-10 bg-gray-100 rounded"></div>
+                {[0, 1].map((index) => (
+                    <div key={index} className="space-y-3 rounded-xl border border-zinc-200 p-4">
+                        <Skeleton className="h-4 w-20" />
+                        {[0, 1].map((row) => (
+                            <div key={row} className="flex items-center gap-3 py-1">
+                                <Skeleton className="size-4 shrink-0" />
+                                <Skeleton className="h-4 w-1/2" />
+                                <Skeleton className="ml-auto h-4 w-10" />
                             </div>
-                            <div className="space-y-2">
-                                {[1, 2].map(j => (
-                                    <div key={j} className="h-4 bg-gray-100 rounded"></div>
-                                ))}
-                            </div>
-                        </div>
-                    ))}
-                </div>
+                        ))}
+                    </div>
+                ))}
             </div>
         );
     }

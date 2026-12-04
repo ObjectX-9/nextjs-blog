@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 import type { Friend } from "@/config/friends";
 import Image from "next/image";
 import Link from "next/link";
@@ -383,46 +384,39 @@ export default function Friends() {
     }
   };
 
-  // Loading skeleton
   if (loading) {
     return (
       <div className="h-screen w-full overflow-y-auto custom-scrollbar-thin">
-        <section className="speakers py-8 px-8">
-          <div className="flex justify-between items-center mb-6">
-            <div className="h-8 bg-gray-200 rounded w-32"></div>
-            <div className="h-10 bg-gray-200 rounded w-24"></div>
+        <section className="speakers px-8 py-8">
+          <div className="mb-6 flex items-center justify-between gap-3">
+            <h1 className="text-2xl font-bold">🔗 友情链接</h1>
+            <div className="flex items-center gap-2">
+              <Skeleton className="size-9 rounded-lg" />
+              <Skeleton className="h-9 w-20 rounded-lg" />
+            </div>
           </div>
-          <div className="h-5 bg-gray-200 rounded w-64 mb-8"></div>
-
+          <p className="mb-6">友情链接，记录生活中的朋友们。</p>
+          <SkeletonStatus>正在加载友情链接</SkeletonStatus>
           {isMobile ? (
-            <div className="grid grid-cols-1 gap-6">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="animate-pulse">
-                  <div className="bg-white rounded-lg shadow-sm p-3 flex items-center gap-4">
-                    <div className="h-16 w-16 bg-gray-200 rounded-full flex-shrink-0"></div>
-                    <div className="flex-grow">
-                      <div className="h-5 bg-gray-200 rounded w-24 mb-2"></div>
-                      <div className="h-4 bg-gray-200 rounded w-32 mb-2"></div>
-                      <div className="h-3 bg-gray-200 rounded w-20"></div>
-                    </div>
+            <div className="space-y-6">
+              {[0, 1, 2].map((index) => (
+                <div key={index} className="flex items-center gap-4 rounded-lg border border-zinc-100 p-3">
+                  <Skeleton className="size-16 shrink-0 rounded-full" />
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    <Skeleton className="h-4 w-24 max-w-full" />
+                    <Skeleton className="h-3 w-4/5" />
+                    <Skeleton className="h-3 w-2/3" />
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="container hidden md:block animate-pulse">
-              <div className="grid grid-cols-3 gap-3 mb-8">
-                {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <div
-                    key={i}
-                    className="aspect-square bg-gray-200 rounded-lg"
-                  ></div>
-                ))}
+            <div className="container hidden md:block">
+              <div className="avatars grid grid-cols-3 gap-3">
+                {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="aspect-square rounded-lg" />)}
               </div>
-              <div className="space-y-4">
-                {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <div key={i} className="h-6 bg-gray-200 rounded w-full"></div>
-                ))}
+              <div className="links space-y-2">
+                {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-4 w-4/5" />)}
               </div>
             </div>
           )}

@@ -1,93 +1,51 @@
-export default function Loading() {
-    return (
-        <main className="flex h-screen w-full box-border flex-col overflow-y-auto py-8 px-8">
-            <div className="h-10 w-10 bg-gray-200 rounded-full animate-pulse mb-24"></div>
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 
-            <div className="w-full max-w-3xl my-0 mx-auto">
-                {/* 作者介绍骨架屏 */}
-                <div className="animate-pulse mb-8">
-                    <div className="flex items-center mb-4">
-                        <div className="h-20 w-20 bg-gray-200 rounded-full mr-4"></div>
-                        <div className="space-y-2">
-                            <div className="h-6 bg-gray-200 rounded w-32"></div>
-                            <div className="h-4 bg-gray-200 rounded w-48"></div>
-                        </div>
-                    </div>
-                    <div className="space-y-2">
-                        <div className="h-4 bg-gray-200 rounded w-3/4"></div>
-                        <div className="h-4 bg-gray-200 rounded w-2/3"></div>
-                    </div>
-                </div>
-
-                <div className="max-w-2xl">
-                    {/* 社交账号骨架屏 */}
-                    <div className="mb-8 animate-pulse">
-                        <div className="h-6 bg-gray-200 rounded w-24 mb-4"></div>
-                        <div className="flex flex-wrap gap-2">
-                            {[1, 2, 3, 4].map(i => (
-                                <div key={i} className="h-8 w-24 bg-gray-200 rounded-full"></div>
-                            ))}
-                        </div>
-                    </div>
-
-                    {/* 运行信息骨架屏 */}
-                    <div className="mb-8 animate-pulse">
-                        <div className="h-6 bg-gray-200 rounded w-24 mb-4"></div>
-                        <div className="space-y-2">
-                            <div className="h-4 bg-gray-200 rounded w-full"></div>
-                            <div className="h-4 bg-gray-200 rounded w-3/4"></div>
-                            <div className="h-4 bg-gray-200 rounded w-1/2"></div>
-                        </div>
-                    </div>
-
-                    {/* 网站信息骨架屏 */}
-                    <div className="mb-8 animate-pulse">
-                        <div className="h-6 bg-gray-200 rounded w-24 mb-4"></div>
-                        <div className="space-y-2">
-                            <div className="h-4 bg-gray-200 rounded w-full"></div>
-                            <div className="h-4 bg-gray-200 rounded w-2/3"></div>
-                        </div>
-                    </div>
-
-                    {/* 教育经历骨架屏 */}
-                    <div className="mb-8 animate-pulse">
-                        <div className="h-6 bg-gray-200 rounded w-24 mb-4"></div>
-                        <div className="space-y-4">
-                            <div className="h-16 bg-gray-200 rounded"></div>
-                            <div className="h-16 bg-gray-200 rounded"></div>
-                        </div>
-                    </div>
-
-                    {/* 工作经历骨架屏 */}
-                    <div className="mb-8 animate-pulse">
-                        <div className="h-6 bg-gray-200 rounded w-24 mb-4"></div>
-                        <div className="space-y-4">
-                            <div className="h-24 bg-gray-200 rounded"></div>
-                            <div className="h-24 bg-gray-200 rounded"></div>
-                            <div className="h-24 bg-gray-200 rounded"></div>
-                        </div>
-                    </div>
-
-                    {/* 技术文章骨架屏 */}
-                    <div className="animate-pulse mt-8">
-                        <div className="h-6 bg-gray-200 rounded w-32 mb-6"></div>
-                        <div className="space-y-4">
-                            {[1, 2, 3].map((i) => (
-                                <div key={i} className="flex space-x-3">
-                                    <div className="h-16 w-16 bg-gray-200 rounded"></div>
-                                    <div className="flex-1 space-y-2">
-                                        <div className="h-4 bg-gray-200 rounded w-3/4"></div>
-                                        <div className="h-3 bg-gray-200 rounded w-1/2"></div>
-                                        <div className="h-3 bg-gray-200 rounded w-1/4"></div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                </div>
+export default function HomeLoading() {
+  return (
+    <main className="flex h-screen w-full flex-col overflow-y-auto px-8 py-8">
+      <SkeletonStatus>正在加载首页</SkeletonStatus>
+      <div className="relative w-full">
+        <Skeleton className="mx-auto h-[25vh] w-4/5 rounded-xl" />
+        <div className="absolute -bottom-16 left-1/2 size-32 -translate-x-1/2 rounded-full bg-white p-2 shadow-lg">
+          <Skeleton className="size-full rounded-full" />
+        </div>
+      </div>
+      <div className="blog-home-column mx-auto mt-24 w-full max-w-3xl">
+        <Skeleton className="mt-4 h-4 w-5/6 max-w-lg" />
+        <div className="blog-home-details mt-8 max-w-2xl space-y-8">
+          <div className="space-y-3">
+            <Skeleton className="h-5 w-20" />
+            <div className="flex flex-wrap gap-2">
+              {[0, 1, 2, 3].map((index) => <Skeleton key={index} className="h-9 w-20 rounded-lg" />)}
             </div>
+          </div>
+          {[0, 1, 2, 3].map((index) => (
+            <div key={index} className="space-y-3">
+              <Skeleton className="h-5 w-24" />
+              <Skeleton className="h-3 w-full max-w-md" />
+              <Skeleton className="h-3 w-2/3 max-w-xs" />
+            </div>
+          ))}
+        </div>
+        <HomeArticleRowsSkeleton />
+      </div>
+    </main>
+  );
+}
 
-
-        </main>
-    );
+export function HomeArticleRowsSkeleton() {
+  return (
+    <div className="divide-y divide-zinc-100">
+      {[0, 1, 2].map((index) => (
+        <div key={index} className="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-4 py-4">
+          <Skeleton className="h-3 w-9" />
+          <div className="flex items-center gap-4">
+            <Skeleton className="h-3 w-10 shrink-0" />
+            <Skeleton className="h-4 w-full max-w-xs" />
+            <Skeleton className="ml-auto hidden h-3 w-14 shrink-0 sm:block" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
 }

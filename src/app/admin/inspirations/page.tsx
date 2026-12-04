@@ -230,7 +230,7 @@ export default function InspirationManagement() {
       {!!error && <Alert className="mb-4" type="error" showIcon message="无法加载灵感笔记" action={<Button onClick={() => refresh()}>重试</Button>} />}
       <Spin spinning={loading}>
       {!loading && !error && !inspirations.length && <Empty description="暂无灵感笔记" image={Empty.PRESENTED_IMAGE_SIMPLE} />}
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+      <div className="admin-card-grid grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {inspirations?.map((inspiration) => {
           const { image, video, bilibili } = inspiration;
           const videoPreview = video && (

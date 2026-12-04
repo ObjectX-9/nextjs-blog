@@ -3,13 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import ResourceCatalog, { type CatalogCategory } from "@/components/ResourceCatalog";
 import type { SkillCollection } from "@/lib/work-skills";
-import { getCatalogSkills, type CatalogSkill } from "@/app/business/work-skills";
+import { getCatalogSkills, skillCoverBackgrounds, type CatalogSkill } from "@/app/business/work-skills";
 import { skillAgentCommand } from "@/lib/skill-agent-command";
-
-const coverBackgrounds = ["#e8eff8", "#eee9f8", "#e5f1ec", "#f8ede5"];
 
 export default function SkillCatalog({ collection }: { collection: SkillCollection }) {
   const [skills, setSkills] = useState<CatalogSkill[]>([]);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
     void getCatalogSkills(controller.signal)
@@ -18,13 +17,16 @@ export default function SkillCatalog({ collection }: { collection: SkillCollecti
       })
       .catch((error) => {
         if (!controller.signal.aborted) console.error(error);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, []);
 
   const categories = useMemo(() => {
     const categoryBackgrounds = new Map(collection.categories.map(({ id }, index) =>
-      [id, coverBackgrounds[index % coverBackgrounds.length]] as const,
+      [id, skillCoverBackgrounds[index % skillCoverBackgrounds.length]] as const,
     ));
     const skillsByCategory = new Map<string, CatalogCategory["items"]>();
     for (const skill of skills) {
@@ -56,6 +58,8 @@ export default function SkillCatalog({ collection }: { collection: SkillCollecti
       allLabel="全部 Skills"
       searchPlaceholder="搜索 Skills…"
       categories={categories}
+      loading={loading}
+      framedCovers
     />
   );
 }

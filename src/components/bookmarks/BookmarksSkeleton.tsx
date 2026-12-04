@@ -1,44 +1,42 @@
-import { Skeleton } from "@/components/ui/skeleton";
+import MediaCardSkeleton from "@/components/MediaCardSkeleton";
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 
 export function BookmarksSkeleton({ isMobile = false }: { isMobile?: boolean }) {
+  const categoryRows = (
+    <div className="space-y-2">
+      {Array.from({ length: 6 }, (_, index) => (
+        <div key={index} className="flex min-h-11 items-center gap-3 rounded-lg border border-zinc-100 px-3">
+          <Skeleton className={index % 2 ? "h-4 w-28 max-w-[60%]" : "h-4 w-20"} />
+          <Skeleton className="ml-auto h-3 w-8" />
+        </div>
+      ))}
+    </div>
+  );
+
   if (isMobile) {
     return (
       <div className="p-4">
-        <Skeleton className="h-10 w-32 mb-6" />
-        <div className="space-y-2">
-          {[...Array(6)].map((_, index) => (
-            <Skeleton key={index} className="w-full h-16 rounded-lg" />
-          ))}
-        </div>
+        <SkeletonStatus>正在加载书签分类</SkeletonStatus>
+        <Skeleton className="mb-6 h-7 w-24" />
+        {categoryRows}
       </div>
     );
   }
 
   return (
     <div className="flex min-h-screen">
-      {/* 侧边栏骨架屏 */}
-      <aside className="w-64 border-r bg-white">
-        <div className="p-4 space-y-2">
-          {[...Array(8)].map((_, index) => (
-            <Skeleton key={index} className="h-10 w-full rounded-lg" />
-          ))}
-        </div>
+      <SkeletonStatus>正在加载书签</SkeletonStatus>
+      <aside className="blog-section-sidebar w-64 shrink-0 border-r bg-white p-4">
+        <Skeleton className="mb-5 h-5 w-24" />
+        {categoryRows}
       </aside>
-
-      {/* 主内容区骨架屏 */}
-      <main className="flex-1 p-8">
-        <Skeleton className="h-10 w-48 mb-6" />
-        <div className="grid grid-cols-2 gap-6 w-full">
-          {[...Array(6)].map((_, index) => (
-            <div key={index} className="border border-gray-200 rounded-lg overflow-hidden">
-              <Skeleton className="aspect-video w-full" />
-              <div className="p-4 space-y-2">
-                <Skeleton className="h-6 w-3/4" />
-                <Skeleton className="h-4 w-full" />
-                <Skeleton className="h-4 w-1/2" />
-              </div>
-            </div>
-          ))}
+      <main className="blog-content-gutter min-w-0 flex-1 p-8">
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <Skeleton className="h-7 w-36" />
+          <Skeleton className="size-9 rounded-lg" />
+        </div>
+        <div className="blog-card-grid grid w-full grid-cols-2 gap-6">
+          {Array.from({ length: 4 }, (_, index) => <MediaCardSkeleton key={index} />)}
         </div>
       </main>
     </div>

@@ -4,6 +4,7 @@ import { useSiteStore } from "@/store/site"
 import Image from 'next/image'
 import defaultAvatar from '../../../public/avatar.png'
 import defaultBackground from '../../../public/images/background.jpg'
+import { Skeleton } from '@/components/ui/skeleton'
 
 export default function HomeHeader() {
   const backgroundImage = useSiteStore((state) => state.site?.backgroundImage)
@@ -14,7 +15,7 @@ export default function HomeHeader() {
     <div className="relative w-full">
       {/* Background Image */}
       <div className="w-[80%] h-[25vh] rounded-xl overflow-hidden relative mx-auto bg-gray-100">
-        {siteReady && (
+        {siteReady ? (
           <Image
             src={!backgroundImage || backgroundImage === '/images/background.jpg' ? defaultBackground : backgroundImage}
             alt="Background"
@@ -23,14 +24,14 @@ export default function HomeHeader() {
             className="object-cover object-[center_12%]"
             priority
           />
-        )}
+        ) : <Skeleton className="size-full rounded-none" />}
       </div>
 
       {/* Avatar */}
       <div className="absolute left-1/2 -translate-x-1/2 -bottom-16">
         <div className="w-32 h-32 rounded-full bg-white p-2 shadow-lg">
           <div className="relative w-full h-full rounded-full overflow-hidden bg-gray-100">
-            {siteReady && (
+            {siteReady ? (
               <Image
                 src={!avatar || avatar === '/avatar.png' ? defaultAvatar : avatar}
                 alt="Avatar"
@@ -38,7 +39,7 @@ export default function HomeHeader() {
                 sizes="112px"
                 className="object-cover"
               />
-            )}
+            ) : <Skeleton className="size-full rounded-full" />}
           </div>
         </div>
       </div>

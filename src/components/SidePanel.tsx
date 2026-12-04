@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -23,6 +24,8 @@ import {
   Eye,
   ImageIcon,
   Video,
+  Smartphone,
+  Sparkles,
   Workflow,
   BookOpen,
   Blocks,
@@ -43,6 +46,7 @@ import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "
 import type { ISocialLink } from "@/app/model/social-link";
 import { useSiteStore } from "@/store/site";
 import { socialLinkBusiness } from "@/app/business/social-link";
+import { materialCategories, materialsPath } from "@/app/ai-practice/generation";
 
 type NavItem = {
   title: string;
@@ -69,10 +73,19 @@ const navGroups: { title: string; items: NavItem[]; compact?: boolean }[] = [
     items: [
       { title: "垂类 Agent 开发", href: "/ai-practice/vertical-agents", prefix: <Workflow size={16} /> },
       { title: "Agent 开发笔记", href: "/agent-notes", prefix: <Bot size={16} /> },
+      { title: "全栈开发笔记", href: "/full-stack-notes", prefix: <BookOpen size={16} /> },
       { title: "工作 Skills", href: "/work-skills", prefix: <Wrench size={16} /> },
       { title: "AI 生图", href: "/ai-practice/image", prefix: <ImageIcon size={16} />, spaceBefore: true },
       { title: "AI 生视频", href: "/ai-practice/video", prefix: <Video size={16} /> },
     ],
+  },
+  {
+    title: "AI 物料",
+    compact: true,
+    items: materialCategories.map(({ id, name }) => {
+      const Icon = id === "mobile-app" ? Smartphone : id === "web-design" ? Globe : Sparkles;
+      return { title: name, href: materialsPath(id), prefix: <Icon size={16} /> };
+    }),
   },
   {
     title: "自研产品",
@@ -236,7 +249,7 @@ const SidebarContent = memo(function SidebarContent({ navigationActive, socialLi
   const renderNavItem = (navItem: NavItem, compact = false) => {
     const isSelected = currentPathname === navItem.href || currentPathname.startsWith(`${navItem.href}/`);
     const commonClasses =
-      `group flex items-center justify-between rounded-lg ${compact ? "min-h-9 px-2 py-1.5 text-sm" : "p-2"}`;
+      `blog-nav-item group flex items-center justify-between rounded-lg ${compact ? "min-h-9 px-2 py-1.5 text-sm" : "p-2"}`;
     const selectedClasses = isSelected
       ? compact ? "bg-zinc-900 text-white" : "bg-black text-white"
       : compact ? "hover:bg-gray-100" : "hover:bg-gray-200";
@@ -322,12 +335,12 @@ const SidebarContent = memo(function SidebarContent({ navigationActive, socialLi
       </span>
       <nav className="flex flex-col gap-1">
         {loading ? (
-          // Loading skeleton for social links
-          <div className="space-y-2 px-3 py-2">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="animate-pulse flex items-center gap-2">
-                <div className="h-4 w-4 bg-zinc-200 rounded"></div>
-                <div className="h-4 bg-zinc-200 rounded w-20"></div>
+          <div className="space-y-1 px-3 py-2">
+            <SkeletonStatus>正在加载社交链接</SkeletonStatus>
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="flex min-h-7 items-center gap-2">
+                <Skeleton className="size-4 shrink-0" />
+                <Skeleton className={index % 2 ? "h-3 w-20" : "h-3 w-16"} />
               </div>
             ))}
           </div>
@@ -472,7 +485,7 @@ export default function SidePanel() {
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={resetDrag}
-        className={`fixed inset-x-0 bottom-0 z-50 flex h-[65vh] flex-col rounded-t-[20px] bg-white shadow-xl transition-[transform,visibility] duration-300 ease-in-out motion-reduce:transition-none lg:visible lg:relative lg:inset-auto lg:z-auto lg:h-screen lg:w-60 lg:min-w-60 lg:shrink-0 lg:translate-y-0 lg:rounded-none lg:border-r lg:bg-zinc-50 lg:shadow-none lg:transition-none xl:w-72 ${isOpen ? "visible translate-y-0" : "invisible translate-y-full"}`}
+        className={`blog-site-sidebar fixed inset-x-0 bottom-0 z-50 flex h-[65vh] flex-col rounded-t-[20px] bg-white shadow-xl transition-[transform,visibility] duration-300 ease-in-out motion-reduce:transition-none lg:visible lg:relative lg:inset-auto lg:z-auto lg:h-dvh lg:w-[var(--blog-sidebar-width)] lg:shrink-0 lg:translate-y-0 lg:rounded-none lg:border-r lg:bg-zinc-50 lg:shadow-none lg:transition-none ${isOpen ? "visible translate-y-0" : "invisible translate-y-full"}`}
       >
         <div
           aria-hidden="true"

@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { ArticleCategory } from "@/app/model/article";
 import { articlesService } from "@/app/business/articles";
+import { getCollectionCategoryName } from "@/app/articles/components/collection-category-name";
 import {
   App as AntApp,
   Modal,
@@ -26,12 +27,14 @@ interface CategoryModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCategoriesChange: () => void;
+  categoryPrefix?: string;
 }
 
 export default function CategoryModal({
   isOpen,
   onClose,
   onCategoriesChange,
+  categoryPrefix,
 }: CategoryModalProps) {
   const { message, modal: adminModal } = AntApp.useApp();
   const [categories, setCategories] = useState<ArticleCategory[]>([]);
@@ -47,13 +50,19 @@ export default function CategoryModal({
     "completed" | "in_progress"
   >("in_progress");
   const [newCategoryIsAdminOnly, setNewCategoryIsAdminOnly] = useState<boolean>(false);
+  const categoryName = newCategoryName.trim();
+  const storedCategoryName = categoryPrefix === undefined || getCollectionCategoryName(categoryName, categoryPrefix)
+    ? categoryName
+    : `${categoryPrefix.trim()} / ${categoryName}`;
 
   // 获取分类列表
   const fetchCategories = async () => {
     setFetching(true);
     try {
       const categories = await articlesService.getCategories();
-      setCategories(categories || []);
+      setCategories((categories || []).filter(({ name }) =>
+        categoryPrefix === undefined || getCollectionCategoryName(name, categoryPrefix),
+      ));
     } catch (error) {
       message.error((error as Error).message || "获取分类列表失败");
     } finally {
@@ -65,7 +74,7 @@ export default function CategoryModal({
     if (isOpen) {
       fetchCategories();
     }
-  }, [isOpen]);
+  }, [isOpen, categoryPrefix]);
 
   // 添加分类
   const handleAddCategory = async () => {
@@ -77,7 +86,7 @@ export default function CategoryModal({
     setLoading(true);
     try {
       await articlesService.createCategory({
-        name: newCategoryName.trim(),
+        name: storedCategoryName,
         description: newCategoryDescription.trim() || undefined,
         order: newCategoryOrder,
         isTop: newCategoryIsTop,
@@ -110,8 +119,11 @@ export default function CategoryModal({
 
     setLoading(true);
     try {
+      const previousName = categoryPrefix === undefined
+        ? editingCategory.name
+        : getCollectionCategoryName(editingCategory.name, categoryPrefix);
       await articlesService.updateCategory(editingCategory._id!.toString(), {
-        name: newCategoryName.trim(),
+        name: categoryName === previousName ? editingCategory.name : storedCategoryName,
         description: newCategoryDescription.trim() || undefined,
         order: newCategoryOrder,
         isTop: newCategoryIsTop,
@@ -163,7 +175,7 @@ export default function CategoryModal({
   // 开始编辑分类
   const startEditing = (category: ArticleCategory) => {
     setEditingCategory(category);
-    setNewCategoryName(category.name);
+    setNewCategoryName(categoryPrefix === undefined ? category.name : getCollectionCategoryName(category.name, categoryPrefix) ?? category.name);
     setNewCategoryDescription(category.description || "");
     setNewCategoryOrder(category.order || 0);
     setNewCategoryIsTop(category.isTop || false);

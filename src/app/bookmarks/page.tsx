@@ -145,6 +145,7 @@ export default function Bookmarks() {
     isSearchMode,
     showSearchBox,
     toggleSearchBox,
+    loading: !isSearchMode && loadingCategory !== null && loadingCategory === selectedCategory && !categoryBookmarks,
   };
   return (
     <div className="min-h-screen bg-white flex-1">
@@ -153,7 +154,6 @@ export default function Bookmarks() {
           {...viewProps}
           showMobileList={showMobileList}
           setShowMobileList={setShowMobileList}
-          loading={!isSearchMode && loadingCategory !== null && loadingCategory === selectedCategory && !categoryBookmarks}
         />
       ) : <WebBookmarksView {...viewProps} />}
     </div>

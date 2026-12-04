@@ -1,5 +1,7 @@
 "use client";
 
+import { ReadingBodySkeleton } from "@/components/ReadingSkeleton";
+import { SkeletonStatus } from "@/components/ui/skeleton";
 import dynamic from "next/dynamic";
 import { memo } from "react";
 
@@ -13,11 +15,8 @@ const LazyMarkdownRenderer = dynamic(
         ssr: false,
         loading: () => (
             <div className="prose max-w-none">
-                <div className="space-y-4 motion-safe:animate-pulse">
-                    <div className="h-4 w-full rounded bg-gray-200" />
-                    <div className="h-4 w-5/6 rounded bg-gray-200" />
-                    <div className="h-4 w-4/6 rounded bg-gray-200" />
-                </div>
+                <SkeletonStatus>正在加载正文</SkeletonStatus>
+                <ReadingBodySkeleton />
             </div>
         ),
     },

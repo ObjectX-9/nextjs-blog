@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export default async function GenerationEntryPage({ params }: { params: { topic: string; id: string } }) {
   const { topic, id } = params;
-  if (!isGenerationSection(topic)) notFound();
+  if (topic === "materials" || !isGenerationSection(topic)) notFound();
   const { groups, values } = await getPublicContent(topic);
   const entry = getGenerationEntries(groups, values).find((item) => item.id === id);
   if (!entry || entry.href) notFound();
@@ -32,7 +32,7 @@ export default async function GenerationEntryPage({ params }: { params: { topic:
 
   return (
     <main className="custom-scrollbar-thin h-screen min-w-0 flex-1 overflow-y-auto bg-white">
-      <article className="mx-auto max-w-4xl px-4 pb-24 pt-8 sm:px-6 sm:pt-16">
+      <article className="blog-reading-column mx-auto max-w-4xl px-4 pb-24 pt-8 sm:px-6 sm:pt-16">
         <Link href={`/ai-practice/${topic}`} className="mb-6 inline-flex items-center gap-2 text-sm text-gray-600 hover:text-black">
           <ArrowLeft size={16} aria-hidden="true" />
           返回{values.title}

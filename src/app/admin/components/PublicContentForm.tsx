@@ -1,11 +1,16 @@
 "use client";
 
 import AdminCardCover from "@/app/admin/components/AdminCardCover";
+import AdminMarkdownEditor from "@/app/admin/components/AdminMarkdownEditor";
 import { Button, Input } from "antd";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { ContentGroup, ContentSection } from "@/lib/public-content";
 
-export default function PublicContentForm({ section, groups }: { section: ContentSection; groups: ContentGroup[] }) {
+export default function PublicContentForm({ section, groups, richMarkdown = false }: {
+  section: ContentSection;
+  groups: ContentGroup[];
+  richMarkdown?: boolean;
+}) {
   const savedValues = useRef<Record<string, string>>({});
   const [draftValues, setDraftValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
@@ -56,6 +61,20 @@ export default function PublicContentForm({ section, groups }: { section: Conten
                 <summary className="cursor-pointer font-medium">{title}</summary>
                 <div className="mt-4 grid gap-4 md:grid-cols-2">
                   {fields.map(({ key, label, value, type, optional }) => {
+                    if (richMarkdown && type === "markdown") {
+                      return (
+                        <div key={key} className="min-w-0 space-y-1 md:col-span-2">
+                          <p className="text-sm font-medium">{label}</p>
+                          <input type="hidden" name={key} value={draftValues[key] ?? value} />
+                          <div className="h-[65vh] min-h-[24rem] overflow-hidden rounded-lg border border-border">
+                            <AdminMarkdownEditor
+                              initialContent={value}
+                              onChange={(content) => setDraftValues((current) => ({ ...current, [key]: content }))}
+                            />
+                          </div>
+                        </div>
+                      );
+                    }
                     const props = {
                       name: key,
                       value: draftValues[key] ?? value,

@@ -1,5 +1,7 @@
 "use client";
 
+import TaskTimelineSkeleton from "@/components/TaskTimelineSkeleton";
+import { SkeletonStatus } from "@/components/ui/skeleton";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { message, Form, Button } from "antd";
 import dayjs from 'dayjs';
@@ -324,6 +326,7 @@ export default function ProjectRequirementsView({ embedded = false }: { embedded
               {/* 项目需求列表 */}
               {loading ? (
                 <div className="grid gap-6">
+                  <SkeletonStatus>正在加载项目需求</SkeletonStatus>
                   {Array(6).fill(0).map((_, index) => (
                     <ProjectRequirementSkeleton key={`skeleton-${index}`} />
                   ))}
@@ -370,17 +373,7 @@ export default function ProjectRequirementsView({ embedded = false }: { embedded
 
               {/* 时间线内容 */}
               {loading ? (
-                <div className="space-y-6">
-                  {Array(4).fill(0).map((_, index) => (
-                    <div key={`skeleton-${index}`} className="animate-pulse">
-                      <div className="h-6 w-32 bg-gray-100 rounded mb-3"></div>
-                      <div className="flex">
-                        <div className="w-3 h-3 rounded-full bg-gray-100 mr-6"></div>
-                        <div className="flex-1 h-20 bg-gray-100 rounded border border-gray-200"></div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <TaskTimelineSkeleton label="正在加载项目需求时间线" />
               ) : Object.keys(timelineGrouped).length > 0 ? (
                 <div className="space-y-8">
                   {Object.keys(timelineGrouped).sort((a, b) => parseInt(b) - parseInt(a)).map(year => (

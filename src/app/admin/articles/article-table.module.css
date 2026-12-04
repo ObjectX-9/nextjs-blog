@@ -8,7 +8,7 @@
 
 .table {
   width: 100%;
-  font-size: 0.875rem;
+  font-size: var(--admin-font-body);
   line-height: 1.5715;
 }
 
@@ -22,7 +22,7 @@
 .table th {
   background: #f8f8f9;
   color: hsl(var(--muted-foreground));
-  font-size: 0.8125rem;
+  font-size: var(--admin-font-caption);
   font-weight: 600;
 }
 

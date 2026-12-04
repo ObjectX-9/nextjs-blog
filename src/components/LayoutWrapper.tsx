@@ -2,6 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import dynamic from 'next/dynamic';
+import './blog-layout.css';
 
 const SidePanel = dynamic(() => import('./SidePanel'));
 const PublicSiteRuntime = dynamic(() => import('./PublicSiteRuntime'), { ssr: false });
@@ -22,9 +23,9 @@ export default function LayoutWrapper({
     <>
       <PublicSiteRuntime />
       {pathname === '/login' ? children : (
-        <div className="min-h-screen bg-white lg:flex">
+        <div className="blog-shell min-h-dvh bg-white lg:flex">
           {showSidePanel && <SidePanel />}
-          <div className="flex flex-1">{children}</div>
+          <div className="flex min-w-0 flex-1">{children}</div>
         </div>
       )}
     </>

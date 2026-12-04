@@ -1,5 +1,7 @@
 'use client';
 
+import ExternalArticleSkeleton from "./ExternalArticleSkeleton";
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 import { IExternalArticle, ExternalArticleCountByCategory } from '@/app/model/external-article';
 import { Link2 } from 'lucide-react';
 
@@ -44,7 +46,7 @@ export default function MobileLayout({
                         </div>
                     </div>
                     <div className="p-4 space-y-4 overflow-y-auto">
-                        {loading && <p role="status" className="text-sm text-gray-500">正在加载文章…</p>}
+                        {loading && <ExternalArticleSkeleton mobile />}
                         {articles.map((article) => (
                             <div
                                 key={article._id}
@@ -75,6 +77,17 @@ export default function MobileLayout({
                 <div className="p-4">
                     <h1 className="text-2xl font-bold mb-6">外部文章</h1>
                     <div className="space-y-2">
+                        {loading && categories.length === 0 && (
+                            <>
+                                <SkeletonStatus>正在加载收录文章分类</SkeletonStatus>
+                                {[0, 1, 2, 3].map((index) => (
+                                    <div key={index} className="flex min-h-12 items-center gap-3 rounded-lg border border-zinc-100 px-3">
+                                        <Skeleton className="h-4 w-24" />
+                                        <Skeleton className="ml-auto h-3 w-10" />
+                                    </div>
+                                ))}
+                            </>
+                        )}
                         {categories.map((category) => (
                             <button
                                 key={category.categoryId}

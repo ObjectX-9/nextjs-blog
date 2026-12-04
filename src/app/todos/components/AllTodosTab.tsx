@@ -5,7 +5,7 @@ import { CheckSquare, Plus, Filter } from "lucide-react";
 import { ITodo, TodoStatus } from "@/app/model/types/todo";
 import type { ProjectRequirementOption } from "@/app/model/types/project-requirements";
 import { statusConfig } from "./constants";
-import { TodoSkeleton } from "./TodoSkeleton";
+import { TodoListSkeleton } from "./TodoSkeleton";
 import { TodoItem } from "./TodoItem";
 
 interface AllTodosTabProps {
@@ -91,11 +91,7 @@ export function AllTodosTab({
 
             {/* Todo 列表 - 按时间分组 */}
             {loading ? (
-                <div className="space-y-4">
-                    {Array(4).fill(0).map((_, index) => (
-                        <TodoSkeleton key={`skeleton-${index}`} />
-                    ))}
-                </div>
+                <TodoListSkeleton />
             ) : todos.length > 0 ? (
                 <div className="space-y-6">
                     {/* 逾期任务 */}

@@ -17,14 +17,14 @@ const getWorkSkillsList = unstable_cache(async (includeExamples: boolean) => {
     hidden: { $ne: true },
     ...(includeExamples ? {} : { bundled: { $ne: true } }),
   }, {
-    projection: { title: 1, description: 1, categoryId: 1, coverPath: 1, "cover.version": 1, bundled: 1 },
+    projection: { title: 1, description: 1, categoryId: 1, coverPath: 1, archiveVersion: 1, "cover.version": 1, bundled: 1 },
   }).sort({ bundled: 1, order: 1, createdAt: -1 }).toArray();
 
-  return skills.map(({ _id, title, description, categoryId, coverPath, cover, bundled }) => {
+  return skills.map(({ _id, title, description, categoryId, coverPath, archiveVersion, cover, bundled }) => {
     const id = _id.toString();
     return {
       id, title, description, categoryId,
-      imageUrl: cover?.version ? `/api/work-skills/${id}/cover/${cover.version}` : coverPath ? workSkillAssetUrl(id, coverPath) : undefined,
+      imageUrl: cover?.version ? `/api/work-skills/${id}/cover/${cover.version}` : coverPath ? workSkillAssetUrl(id, coverPath, archiveVersion) : undefined,
       customCover: Boolean(cover?.version),
       downloadUrl: bundled ? `/api/work-skills/${id}/download` : undefined,
       bundled,

@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -70,6 +71,7 @@ export default function ProjectBrowser() {
   const [githubStats, setGithubStats] = useState<Record<string, GithubStats>>(
     {}
   );
+  const [overviewLoading, setOverviewLoading] = useState(true);
   const [projects, setProjects] = useState<PublicProject[]>([]);
   const [categories, setCategories] = useState<PublicProjectCategory[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -90,6 +92,7 @@ export default function ProjectBrowser() {
     const applyOverview = ({ projects, categories }: ProjectOverview) => {
       setProjects(projects);
       setCategories(categories);
+      setOverviewLoading(false);
       setSelectedCategory((previous) => previous || projects[0]?.categoryId || categories[0]?._id || "");
     };
     const cached = peekProjectOverview();
@@ -103,7 +106,12 @@ export default function ProjectBrowser() {
       if (!active) return;
       void loadProjectOverview()
         .then((overview) => { if (active) applyOverview(overview); })
-        .catch((error) => { if (active) console.error("Error fetching project data:", error); });
+        .catch((error) => {
+          if (active) {
+            console.error("Error fetching project data:", error);
+            setOverviewLoading(false);
+          }
+        });
     });
     return () => { active = false; };
   }, []);
@@ -237,7 +245,7 @@ export default function ProjectBrowser() {
 
   return (
     <main className="flex flex-col sm:flex-row h-screen w-full box-border">
-      <div className="sm:w-64 flex-none sm:p-8 border-b sm:border-b-0 sm:border-r border-gray-200 overflow-y-auto">
+      <div className="blog-section-sidebar sm:w-64 flex-none sm:p-8 border-b sm:border-b-0 sm:border-r border-gray-200 overflow-y-auto">
         <div className="p-4 sm:p-0 sm:mb-8">
           <h1 className="text-2xl font-bold mb-2">项目</h1>
           <p className="text-gray-600 text-sm">个人和专业项目的集合</p>
@@ -247,7 +255,12 @@ export default function ProjectBrowser() {
           className="flex sm:block relative overflow-x-auto sm:overflow-visible whitespace-nowrap sm:whitespace-normal px-4 sm:px-0 pb-4 sm:pb-0 no-scrollbar scroll-smooth"
           ref={scrollRef}
         >
-          {/* 分类导航 */}
+          {overviewLoading && [0, 1, 2].map((index) => (
+            <div key={index} className="flex min-w-24 flex-1 items-center justify-center px-2 py-3 sm:mb-2 sm:block sm:space-y-2">
+              <Skeleton className="h-4 w-16" />
+              <Skeleton className="hidden h-3 w-4/5 sm:block" />
+            </div>
+          ))}
           {categories.map((category, index) => (
             <button
               key={category._id}
@@ -291,22 +304,36 @@ export default function ProjectBrowser() {
         </nav>
       </div>
 
-      <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="min-w-0 flex-1 flex flex-col overflow-hidden">
         <div className="flex-1 overflow-y-auto">
-          <div className="p-4 sm:p-6">
-            <h2 className="text-2xl sm:text-3xl font-bold mb-6">
-              {categories.find((c) => c._id === selectedCategory)?.name ||
-                "加载中..."}
-            </h2>
-            <div className="grid grid-cols-1 gap-4 sm:gap-6">
+          <div className="blog-content-gutter p-4 sm:p-6">
+            {overviewLoading ? (
+              <>
+                <SkeletonStatus>正在加载项目</SkeletonStatus>
+                <Skeleton className="mb-6 h-7 w-40 sm:h-9" />
+              </>
+            ) : (
+              <h2 className="mb-6 text-2xl font-bold sm:text-3xl">
+                {categories.find((c) => c._id === selectedCategory)?.name || "项目"}
+              </h2>
+            )}
+            <div className="blog-card-grid grid grid-cols-1 gap-4 sm:gap-6">
+              {overviewLoading && [0, 1, 2].map((index) => (
+                <div key={index} className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 sm:p-6">
+                  <Skeleton className="h-6 w-2/3" />
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                  <Skeleton className="h-36 w-full rounded-lg sm:h-48" />
+                  <Skeleton className="h-3 w-4/5" />
+                </div>
+              ))}
               {filteredProjects.map((project) => (
                 <div
                   key={project._id}
-                  className="p-4 sm:p-6 border border-gray-200 rounded-xl hover:border-gray-300 transition-colors flex flex-col"
+                  className="blog-glass-card min-w-0 p-4 sm:p-6 border border-gray-200 rounded-xl hover:border-gray-300 transition-colors flex flex-col"
                 >
-                  <div className="flex justify-between items-start mb-4">
-                    <div>
-                      <h3 className="text-xl sm:text-2xl font-semibold mb-2">
+                  <div className="flex justify-between items-start gap-2 mb-4">
+                    <div className="min-w-0">
+                      <h3 className="break-words text-xl sm:text-2xl font-semibold mb-2">
                         {project.title}
                       </h3>
                       <span
@@ -317,7 +344,7 @@ export default function ProjectBrowser() {
                         {project.status.replace("-", " ")}
                       </span>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex shrink-0 gap-2">
                       {project.github && (
                         <>
                           <Link

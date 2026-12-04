@@ -113,7 +113,7 @@ export default function ShareButton({ title, description = '', url }: ShareButto
 
             {/* 分享菜单 */}
             {isOpen && (
-                <div className="absolute right-0 top-full mt-2 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-2 z-50">
+                <div className="blog-glass-float absolute right-0 top-full mt-2 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-2 z-50">
                     {/* 原生分享（移动端优先显示） */}
                     {canNativeShare && (
                         <>

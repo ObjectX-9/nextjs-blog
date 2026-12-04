@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { GenerationArchive, GenerationEntry, GenerationEntryInput, GenerationKind, GenerationSection } from "@/app/ai-practice/generation";
+import { randomUUID } from "node:crypto";
+import { materialCategories, uncategorizedGeneration, type GenerationArchive, type GenerationCategory, type GenerationEntry, type GenerationEntryInput, type GenerationKind, type GenerationSection, type MaterialSubcategory } from "@/app/ai-practice/generation";
 import { getDb } from "@/lib/mongodb";
 import { seedPublicContentMedia } from "@/lib/public-content-media";
 
@@ -15,11 +16,14 @@ export type ContentField = {
 type ContentEntry =
   | { role: "note-topic"; id: string; sourceName: string }
   | { role: "note"; id: string; topicId: string }
-  | { role: "generation"; id: string; kind: GenerationKind; archive?: GenerationArchive }
+  | { role: "generation"; id: string; kind: GenerationKind; categoryId?: string; subcategoryId?: string; archive?: GenerationArchive }
   | { role: "product-screen"; id: string };
 
 export type ContentGroup = { title: string; fields: ContentField[]; entry?: ContentEntry };
 type ContentSchema = Omit<ContentGroup, "fields"> & { fields: Omit<ContentField, "value">[] };
+
+// Material categories use UUIDs. Earlier project imports used MongoDB ObjectIds.
+const materialSubcategoryId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const field = (key: string, label: string, value: string, options?: Pick<ContentField, "type" | "optional">): ContentField =>
   ({ key, label, value, ...options });
@@ -78,6 +82,13 @@ const contentSeeds = {
   },
   image: () => generationGroups("image"),
   video: () => generationGroups("video"),
+  materials: async (): Promise<ContentGroup[]> => [{
+    title: "AI 物料",
+    fields: [
+      field("title", "页面标题", "AI 物料"),
+      field("description", "页面说明", "收录可预览的设计参考，并附上可直接复制使用的 Prompt。", { type: "textarea" }),
+    ],
+  }],
   "fitness-cat": async (): Promise<ContentGroup[]> => [
     {
       title: "健身猫展示",
@@ -150,7 +161,12 @@ async function generationGroups(id: string): Promise<ContentGroup[]> {
 function generationGroup(id: string, entry: GenerationEntryInput, archive?: GenerationArchive): ContentGroup {
   return {
     title: entry.title,
-    entry: { role: "generation", id, kind: entry.kind, ...(archive && { archive }) },
+    entry: {
+      role: "generation", id, kind: entry.kind,
+      ...(entry.categoryId && { categoryId: entry.categoryId }),
+      ...(entry.subcategoryId && { subcategoryId: entry.subcategoryId }),
+      ...(archive && { archive }),
+    },
     fields: [
       field(`${id}-title`, "标题", entry.title),
       field(`${id}-summary`, "摘要", entry.summary, { type: "textarea" }),
@@ -165,9 +181,10 @@ function generationGroup(id: string, entry: GenerationEntryInput, archive?: Gene
 export function getGenerationEntries(groups: ContentSchema[], values: Record<string, string>): GenerationEntry[] {
   return groups.flatMap(({ entry }) => {
     if (entry?.role !== "generation") return [];
-    const { id, kind, archive } = entry;
+    const { id, kind, categoryId, subcategoryId, archive } = entry;
     return [{
-      id, kind, archive,
+      id, kind, categoryId, archive,
+      subcategoryId: subcategoryId && materialSubcategoryId.test(subcategoryId) ? subcategoryId : undefined,
       title: values[`${id}-title`] ?? "",
       summary: values[`${id}-summary`] ?? "",
       image: values[`${id}-image`] ?? "",
@@ -185,10 +202,16 @@ export function isContentSection(section: string): section is ContentSection {
 }
 
 export function isGenerationSection(section: string): section is GenerationSection {
-  return section === "image" || section === "video";
+  return section === "image" || section === "video" || section === "materials";
 }
 
-type ContentRecord = { _id: ContentSection; groups?: ContentSchema[]; values: Record<string, string> };
+type ContentRecord = {
+  _id: ContentSection;
+  groups?: ContentSchema[];
+  values: Record<string, string>;
+  generationCategories?: GenerationCategory[];
+  materialSubcategories?: MaterialSubcategory[];
+};
 
 async function contentCollection() {
   return (await getDb()).collection<ContentRecord>("publicContent");
@@ -212,7 +235,10 @@ async function seedSection(section: ContentSection) {
 export async function getPublicContent(section: ContentSection) {
   const collection = await contentCollection();
   let record = await collection.findOne({ _id: section });
-  if (record?.groups) return { groups: record.groups, values: record.values };
+  if (record?.groups) return {
+    groups: record.groups, values: record.values,
+    generationCategories: record.generationCategories ?? [], materialSubcategories: record.materialSubcategories,
+  };
 
   const { defaults, media, schema } = await seedSection(section);
   const assetUrls = new Map(media);
@@ -221,6 +247,9 @@ export async function getPublicContent(section: ContentSection) {
   // Match the legacy values so an overlapping edit is carried into the migration.
   while (!record?.groups) {
     const values = { ...defaults, ...record?.values };
+    const categories = section === "materials" && !record?.generationCategories
+      ? { generationCategories: [...materialCategories] }
+      : {};
     for (const [key, value] of Object.entries(values)) {
       const type = fieldTypes.get(key);
       if (type === "markdown") {
@@ -232,14 +261,65 @@ export async function getPublicContent(section: ContentSection) {
     if (record) {
       await collection.updateOne(
         { _id: section, groups: { $exists: false }, values: record.values },
-        { $set: { groups: schema, values } },
+        { $set: { groups: schema, values, ...categories } },
       );
     } else {
-      await collection.updateOne({ _id: section }, { $setOnInsert: { groups: schema, values } }, { upsert: true });
+      await collection.updateOne({ _id: section }, { $setOnInsert: { groups: schema, values, ...categories } }, { upsert: true });
     }
     record = await collection.findOne({ _id: section });
   }
-  return { groups: record.groups, values: record.values };
+  return {
+    groups: record.groups, values: record.values,
+    generationCategories: record.generationCategories ?? [], materialSubcategories: record.materialSubcategories,
+  };
+}
+
+export async function getMaterialsContent() {
+  const { materialSubcategories = [], ...content } = await getPublicContent("materials");
+  return {
+    ...content,
+    materialSubcategories: materialSubcategories.filter(({ id }) => materialSubcategoryId.test(id)),
+  };
+}
+
+export async function saveMaterialSubcategory(parentId: string, name: string, id?: string) {
+  const collection = await contentCollection();
+  const category = { id: id ?? randomUUID(), parentId, name };
+  const noDuplicate = {
+    materialSubcategories: { $not: { $elemMatch: { parentId, name, id: { $regex: materialSubcategoryId, $ne: category.id } } } },
+  };
+  const collation = { locale: "en", strength: 2 };
+  const result = id
+    ? await collection.updateOne(
+        { _id: "materials", $and: [noDuplicate, { materialSubcategories: { $elemMatch: { id, parentId } } }] },
+        { $set: { "materialSubcategories.$[category].name": name } },
+        { collation, arrayFilters: [{ "category.id": id, "category.parentId": parentId }] },
+      )
+    : await collection.updateOne({ _id: "materials", ...noDuplicate }, { $push: { materialSubcategories: category } }, { collation });
+  return result.matchedCount ? category : null;
+}
+
+export async function deleteMaterialSubcategory(parentId: string, id: string) {
+  const result = await (await contentCollection()).updateOne(
+    {
+      _id: "materials",
+      materialSubcategories: { $elemMatch: { id, parentId } },
+      "groups.entry.subcategoryId": { $ne: id },
+    },
+    { $pull: { materialSubcategories: { id, parentId } } },
+  );
+  return result.modifiedCount > 0;
+}
+
+export async function addGenerationCategory(section: GenerationSection, name: string) {
+  await getPublicContent(section);
+  const category = { id: randomUUID(), name };
+  const result = await (await contentCollection()).updateOne(
+    { _id: section, "generationCategories.name": { $ne: name } },
+    { $push: { generationCategories: category } },
+    { collation: { locale: "en", strength: 2 } },
+  );
+  return result.modifiedCount ? category : null;
 }
 
 export async function getContentGroups(section: ContentSection): Promise<ContentGroup[]> {
@@ -259,37 +339,48 @@ export async function saveContentValues(section: ContentSection, values: Record<
   await (await contentCollection()).updateOne({ _id: section }, { $set: changes });
 }
 
-function generationEntryMatch(id: string, archiveId?: string) {
-  return { entry: { $exists: true }, "entry.role": "generation", "entry.id": id, "entry.archive.id": archiveId ?? { $exists: false } };
+function generationEntryMatch(id: string, archiveId?: string, previousCategory?: Pick<GenerationEntry, "categoryId">) {
+  return {
+    entry: { $exists: true },
+    "entry.role": "generation",
+    "entry.id": id,
+    "entry.archive.id": archiveId ?? { $exists: false },
+    ...(previousCategory && { "entry.categoryId": previousCategory.categoryId ?? { $exists: false } }),
+  };
 }
 
 export async function saveGenerationEntry(section: GenerationSection, id: string, entry: GenerationEntryInput, options: {
   create: boolean;
   previousArchiveId?: string;
+  previousCategory?: Pick<GenerationEntry, "categoryId">;
   archive?: GenerationArchive;
 }) {
-  const { create, previousArchiveId, archive } = options;
+  const { create, previousArchiveId, previousCategory, archive } = options;
   const { fields, ...group } = generationGroup(id, entry, archive);
   const schema = { ...group, fields: fields.map(({ value, ...definition }) => definition) };
   const values = Object.fromEntries(fields.map(({ key, value }) => [`values.${key}`, value]));
   const collection = await contentCollection();
-  const match = generationEntryMatch(id, previousArchiveId);
+  const match = generationEntryMatch(id, previousArchiveId, previousCategory);
+  const subcategoryMatch = section === "materials" && entry.subcategoryId
+    ? { materialSubcategories: { $elemMatch: { id: entry.subcategoryId, parentId: entry.categoryId ?? uncategorizedGeneration.id } } }
+    : {};
 
   const result = create
     ? await collection.updateOne(
-        { _id: section, groups: { $not: { $elemMatch: { "entry.id": id } } } },
+        { _id: section, ...subcategoryMatch, groups: { $not: { $elemMatch: { "entry.id": id } } } },
         { $push: { groups: schema }, $set: values },
       )
     : await collection.updateOne(
-        { _id: section, groups: { $elemMatch: match } },
-        { $set: { ...values, "groups.$": schema } },
+        { _id: section, ...subcategoryMatch, groups: { $elemMatch: match } },
+        { $set: { ...values, "groups.$[group]": schema } },
+        { arrayFilters: [Object.fromEntries(Object.entries(match).map(([key, value]) => [`group.${key}`, value]))] },
       );
   return result.matchedCount > 0;
 }
 
-export async function deleteGenerationEntry(section: GenerationSection, id: string, archiveId?: string) {
+export async function deleteGenerationEntry(section: GenerationSection, id: string, archiveId?: string, previousCategory?: Pick<GenerationEntry, "categoryId">) {
   const collection = await contentCollection();
-  const match = generationEntryMatch(id, archiveId);
+  const match = generationEntryMatch(id, archiveId, previousCategory);
   const values = Object.fromEntries(["title", "summary", "image", "download", "href", "content"].map((key) =>
     [`values.${id}-${key}`, "" as const],
   ));

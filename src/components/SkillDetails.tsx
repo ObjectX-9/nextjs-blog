@@ -16,18 +16,18 @@ export default async function SkillDetails({ id, href }: { id: string; href: str
     categoryId: { $in: collection.categories.map(({ id }) => id) },
     hidden: { $ne: true },
   }, {
-    projection: { title: 1, description: 1, readme: 1, readmePath: 1 },
+    projection: { title: 1, description: 1, readme: 1, readmePath: 1, archiveVersion: 1 },
   });
   if (!skill) notFound();
 
   const { readme } = skill;
   const readmeDirectory = posix.dirname(skill.readmePath);
-  const imageBasePath = workSkillAssetUrl(id, readmeDirectory === "." ? "" : `${readmeDirectory}/`);
+  const imageBasePath = workSkillAssetUrl(id, readmeDirectory === "." ? "" : `${readmeDirectory}/`, skill.archiveVersion);
   const downloadUrl = `/api/work-skills/${id}/download`;
 
   return (
     <main className="custom-scrollbar-thin h-screen min-w-0 flex-1 overflow-y-auto bg-white">
-      <article className="mx-auto max-w-4xl px-4 pb-24 pt-8 sm:px-6 sm:pt-16">
+      <article className="blog-reading-column mx-auto max-w-4xl px-4 pb-24 pt-8 sm:px-6 sm:pt-16">
         <Link href={collection.href} className="mb-6 inline-flex items-center gap-2 text-sm text-gray-600 hover:text-black">
           <ArrowLeft size={16} aria-hidden="true" />
           返回{collection.title}
@@ -47,7 +47,7 @@ export default async function SkillDetails({ id, href }: { id: string; href: str
             </Button>
           </div>
         </header>
-        <MarkdownRenderer key={id} content={readme} imageBasePath={imageBasePath} />
+        <MarkdownRenderer key={skill.archiveVersion ?? id} content={readme} imageBasePath={imageBasePath} />
       </article>
     </main>
   );

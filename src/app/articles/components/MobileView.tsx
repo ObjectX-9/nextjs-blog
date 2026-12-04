@@ -1,6 +1,5 @@
-import type { ArticleListItem } from '@/app/model/article';
-import type { ReactNode } from 'react';
-import type { BrowserCategory } from './ArticleBrowser';
+import { Fragment } from 'react';
+import type { BrowserArticle, BrowserCategory } from './ArticleBrowser';
 import { ArticleSkeleton } from './Skeletons';
 import Link from 'next/link';
 import { RssIcon } from '@/components/icons/RssIcon';
@@ -13,16 +12,16 @@ interface TouchableButtonElement extends HTMLButtonElement {
 }
 
 interface MobileViewProps {
-  supplement?: ReactNode;
+  notesTitle?: string;
   title?: string;
   currentView: 'categories' | 'articles';
   categories: BrowserCategory[];
   selectedCategory: string | null;
   loading: boolean;
-  filteredArticles: ArticleListItem[];
+  filteredArticles: BrowserArticle[];
   handleCategorySelect: (categoryId: string) => void;
   handleBack: () => void;
-  handleArticleClick: (article: ArticleListItem) => void;
+  handleArticleClick: (article: BrowserArticle) => void;
 }
 
 export const MobileView = (props: MobileViewProps) => {
@@ -35,7 +34,7 @@ export const MobileView = (props: MobileViewProps) => {
     handleCategorySelect,
     handleBack,
     handleArticleClick,
-    supplement,
+    notesTitle,
     title,
   } = props;
   const activeCategory = categories.find(({ categoryId }) => categoryId === selectedCategory);
@@ -202,14 +201,17 @@ export const MobileView = (props: MobileViewProps) => {
 
           <div className="flex-1 overflow-y-auto custom-scrollbar-thin">
             <div className="divide-y divide-gray-100">
-              {loading ? (
+              {loading && (
                 <div className="p-4">
                   <ArticleSkeleton />
                 </div>
-              ) : filteredArticles.length > 0 ? (
-                filteredArticles.map((article) => (
+              )}
+              {filteredArticles.map((article) => (
+                <Fragment key={article._id}>
+                  {notesTitle && 'href' in article && article._id === activeCategory?.notes?.[0]?._id && (
+                    <h3 className="px-4 py-3 text-sm font-medium text-gray-600">{notesTitle}</h3>
+                  )}
                   <button
-                    key={`${article._id}-${article.categoryId}`}
                     onClick={() => handleArticleClick(article)}
                     className="w-full text-left p-4 bg-white hover:bg-gray-50 active:bg-gray-100 transition-colors duration-150 touch-manipulation"
                     style={{ WebkitTapHighlightColor: 'transparent' }}
@@ -223,27 +225,30 @@ export const MobileView = (props: MobileViewProps) => {
                           {article.summary}
                         </p>
                       )}
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-gray-400">
-                          {new Date(article.createdAt).toLocaleDateString('zh-CN', {
-                            year: 'numeric',
-                            month: 'numeric',
-                            day: 'numeric'
-                          })}
-                        </span>
-                        <div className="flex items-center space-x-3 text-xs text-gray-400">
-                          <div className="flex items-center justify-center w-8">
-                            <LikeButton articleId={article._id?.toString() || ""} initialLikes={article.likes || 0} />
-                          </div>
-                          <div className="flex items-center justify-center w-8">
-                            <ViewCounter initialViews={article.views || 0} />
+                      {!('href' in article) && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs text-gray-400">
+                            {new Date(article.createdAt).toLocaleDateString('zh-CN', {
+                              year: 'numeric',
+                              month: 'numeric',
+                              day: 'numeric'
+                            })}
+                          </span>
+                          <div className="flex items-center space-x-3 text-xs text-gray-400">
+                            <div className="flex items-center justify-center w-8">
+                              <LikeButton articleId={article._id?.toString() || ""} initialLikes={article.likes || 0} />
+                            </div>
+                            <div className="flex items-center justify-center w-8">
+                              <ViewCounter initialViews={article.views || 0} />
+                            </div>
                           </div>
                         </div>
-                      </div>
+                      )}
                     </div>
                   </button>
-                ))
-              ) : !supplement && (
+                </Fragment>
+              ))}
+              {!loading && !filteredArticles.length && (
                 <div className="flex flex-col items-center justify-center h-64 text-gray-500">
                   <svg className="w-12 h-12 mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
@@ -252,7 +257,6 @@ export const MobileView = (props: MobileViewProps) => {
                 </div>
               )}
             </div>
-            {supplement}
           </div>
         </div>
       </div>

@@ -27,7 +27,7 @@
   background: hsl(var(--muted));
   padding: 0.125rem 0.5rem;
   color: hsl(var(--muted-foreground));
-  font-size: 0.75rem;
+  font-size: var(--admin-font-small);
   font-weight: 500;
 }
 
@@ -51,7 +51,7 @@
 .site-settings-metric-label {
   display: block;
   margin-bottom: 0.375rem;
-  font-size: 0.8125rem;
+  font-size: var(--admin-font-caption);
   font-weight: 500;
   color: hsl(var(--muted-foreground));
 }
@@ -99,7 +99,7 @@
 
 .site-settings-section-title {
   margin-bottom: 0.875rem;
-  font-size: 0.9375rem;
+  font-size: calc(var(--admin-font-body) + 0.0625rem);
   font-weight: 600;
 }
 
