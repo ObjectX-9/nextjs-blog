@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { getDb } from "@/lib/mongodb";
+import { skillArchiveDownload } from "@/lib/work-skill-archive";
 import { getSkillCollections, publicWorkSkillArchive, skillRequiresPurchase, workSkillId, workSkillsCollection } from "@/lib/work-skills";
 import { buyerOwnsSkill, currentSkillBuyerContext } from "@/lib/skill-orders";
 
@@ -34,16 +35,5 @@ export async function GET(request: Request, { params }: { params: { id: string }
   }, { projection: { filename: 1, archive: 1 } });
   if (!skill) return new Response(null, { status: 404 });
 
-  const filename = encodeURIComponent(Buffer.from(skill.filename).toString("utf8")).replace(/[!'()*]/g, (character) =>
-    `%${character.charCodeAt(0).toString(16).toUpperCase()}`
-  );
-  return new Response(new Uint8Array(skill.archive.value()), {
-    headers: {
-      "Content-Type": "application/zip",
-      "Content-Disposition": `attachment; filename="skill.zip"; filename*=UTF-8''${filename}`,
-      "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "private, no-store",
-      "Referrer-Policy": "no-referrer",
-    },
-  });
+  return skillArchiveDownload(skill.filename, skill.archive.value());
 }

@@ -1,40 +1,35 @@
-import { randomBytes } from "node:crypto";
 import { skillPurchaseEmail } from "@/lib/skill-email-templates";
 import { sendSkillEmail, skillEmailEnabled } from "@/lib/skill-email";
-import { skillOrderHash, skillOrdersCollection } from "@/lib/skill-orders";
+import { skillOrdersCollection } from "@/lib/skill-orders";
 import { skillPriceAmount } from "@/lib/skill-price";
+import { createSkillReceiptDownload, skillReceiptDownloadEnabled } from "@/lib/skill-receipt-download";
 import { skillStoreOrigin } from "@/lib/skill-zpay";
 
-export const skillReceiptEmailEnabled = skillEmailEnabled;
+export function skillReceiptEmailEnabled() {
+  return skillEmailEnabled() && skillReceiptDownloadEnabled();
+}
 
-export async function sendSkillReceipt(orderId: string, legacyEmail?: string) {
+export async function sendSkillReceipt(orderId: string, recoveryEmail?: string) {
   if (!skillEmailEnabled()) return;
 
-  const orders = await skillOrdersCollection();
   const now = new Date();
+  const receiptDownload = createSkillReceiptDownload(orderId, now);
+  if (!receiptDownload) return;
+  const orders = await skillOrdersCollection();
   const order = await orders.findOneAndUpdate({
     _id: orderId,
     status: "paid",
-    ...(legacyEmail
-      ? { email: legacyEmail, buyerId: { $exists: false } }
+    ...(recoveryEmail
+      ? { email: recoveryEmail }
       : { receiptSentAt: { $exists: false } }),
     $or: [{ receiptAttemptedAt: { $exists: false } }, { receiptAttemptedAt: { $lt: new Date(now.getTime() - 60_000) } }],
   }, { $set: { receiptAttemptedAt: now } }, { returnDocument: "after" });
   if (!order) return;
 
   const origin = skillStoreOrigin();
-  let downloadUrl = new URL(`/vertical-skills/orders/${orderId}/download`, origin).href;
-  let recoveryUrl: string | undefined;
-  if (!order.buyerId) {
-    const token = randomBytes(32).toString("hex");
-    const link = new URL("/api/skill-orders/claim", origin);
-    link.search = new URLSearchParams({ order: orderId, token }).toString();
-    await orders.updateOne({ _id: orderId, receiptAttemptedAt: now }, {
-      $set: { receiptHash: skillOrderHash(token), receiptExpiresAt: new Date(now.getTime() + 60 * 60_000) },
-    });
-    downloadUrl = link.href;
-    recoveryUrl = new URL("/vertical-skills/orders", origin).href;
-  }
+  const downloadUrl = new URL(`/vertical-skills/orders/${orderId}/download`, origin);
+  downloadUrl.searchParams.set("token", receiptDownload.token);
+  const recoveryUrl = new URL("/vertical-skills/orders?receipt=recover#recover-receipt", origin);
 
   await sendSkillEmail(order.email, skillPurchaseEmail({
     product: order.title,
@@ -43,7 +38,10 @@ export async function sendSkillReceipt(orderId: string, legacyEmail?: string) {
     createdAt: order.createdAt,
     paidAt: order.paidAt,
     tradeNo: order.tradeNo,
-    orderId, downloadUrl, recoveryUrl,
+    orderId,
+    downloadUrl: downloadUrl.href,
+    downloadExpiresAt: receiptDownload.expiresAt,
+    recoveryUrl: recoveryUrl.href,
   }));
   await orders.updateOne({ _id: orderId, receiptAttemptedAt: now }, { $set: { receiptSentAt: new Date() } });
 }

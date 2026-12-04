@@ -16,6 +16,21 @@ const imageTypes: Record<string, string> = {
 
 export const MAX_ARCHIVE_BYTES = 8 * 1024 * 1024;
 
+export function skillArchiveDownload(filename: string, bytes: Uint8Array) {
+  const name = encodeURIComponent(filename).replace(/[!'()*]/g, (character) =>
+    `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "Content-Type": "application/zip",
+      "Content-Disposition": `attachment; filename="skill.zip"; filename*=UTF-8''${name}`,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+}
+
 function isArchivePath(path: string) {
   return path.split("/").every((part) => part !== "." && part !== ".." &&
     /^[\p{L}\p{M}\p{N}_. ()-]+$/u.test(part)) && !path.startsWith("-");

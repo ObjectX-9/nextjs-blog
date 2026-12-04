@@ -114,7 +114,7 @@ function receiptTime(value?: Date) {
   return value instanceof Date && Number.isFinite(value.getTime()) ? `${receiptDate.format(value)}（北京时间）` : "";
 }
 
-export function skillPurchaseEmail({ product, amount, orderId, email, createdAt, paidAt, tradeNo, downloadUrl, recoveryUrl }: {
+export function skillPurchaseEmail({ product, amount, orderId, email, createdAt, paidAt, tradeNo, downloadUrl, downloadExpiresAt, recoveryUrl }: {
   product: string;
   amount: string;
   orderId: string;
@@ -123,11 +123,13 @@ export function skillPurchaseEmail({ product, amount, orderId, email, createdAt,
   paidAt?: Date;
   tradeNo?: string;
   downloadUrl: string;
+  downloadExpiresAt?: Date;
   recoveryUrl?: string;
 }) {
   const subject = "ObjectX 垂类 Skills · 购买成功，可下载 ZIP";
-  const instruction = recoveryUrl ? "领取下载权限的链接在 1 小时内有效。" : "已登录即可下载 ZIP。换设备时请先用这个邮箱验证登录。";
-  const action = recoveryUrl ? "领取下载权限" : "下载 ZIP";
+  const expiry = receiptTime(downloadExpiresAt);
+  const instruction = expiry ? `点击下方按钮直接下载 ZIP。链接有效至 ${expiry}。` : "已登录即可下载 ZIP。换设备时请先用这个邮箱验证登录。";
+  const action = "下载 ZIP";
   const details = [
     { label: "支付方式", value: "支付宝网页支付" },
     { label: "付款确认时间", value: receiptTime(paidAt) },

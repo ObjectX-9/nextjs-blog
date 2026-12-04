@@ -13,7 +13,7 @@ export const metadata = { referrer: "no-referrer" as const, robots: { index: fal
 
 const labels = { pending: "待确认付款", paid: "已付款", refund_pending: "退款待确认", refunded: "已退款" };
 
-export default async function SkillOrdersPage({ searchParams }: { searchParams: { claim?: string } }) {
+export default async function SkillOrdersPage({ searchParams }: { searchParams: { claim?: string; receipt?: string } }) {
   const buyer = await currentSkillBuyerContext();
   const orders = await listBuyerSkillOrders(buyer);
   return (
@@ -44,8 +44,8 @@ export default async function SkillOrdersPage({ searchParams }: { searchParams: 
           </ul>
         ) : <p className="rounded-xl border border-gray-200 p-5 text-sm text-gray-600">{buyer.account ? "此邮箱暂无订单。" : "暂无可查看的订单。"}</p>}
         {skillReceiptEmailEnabled() && (
-          <details>
-            <summary className="cursor-pointer text-sm text-gray-600">找回旧版购买凭证</summary>
+          <details id="recover-receipt" open={searchParams.claim === "expired" || searchParams.receipt === "recover"}>
+            <summary className="cursor-pointer text-sm text-gray-600">重新发送购买凭证</summary>
             <div className="mt-3"><SkillOrderRecovery /></div>
           </details>
         )}
