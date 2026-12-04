@@ -163,7 +163,8 @@ export default function Bookmarks() {
     isSearchMode,
     showSearchBox,
     toggleSearchBox,
-    loading: !isSearchMode && loadingCategory !== null && loadingCategory === selectedCategory && !categoryBookmarks,
+    loading: !isSearchMode && selectedCategory !== null && !categoryBookmarks
+      && (loadingCategory === selectedCategory || failedCategory !== selectedCategory),
     loadError: !isSearchMode && failedCategory !== null && failedCategory === selectedCategory
       ? categoryBookmarks ? "分类更新失败，当前显示上次加载的内容。" : "分类书签暂时无法加载，请稍后刷新重试。"
       : undefined,

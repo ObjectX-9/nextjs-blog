@@ -37,9 +37,10 @@ export const BilibiliPlayer: React.FC<BilibiliVideoProps> = ({
           />
         )}
       </div>
-      <div className="flex items-center space-x-2 mt-2 text-xs sm:text-sm text-gray-500 px-2 sm:px-0">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 mt-2 text-xs sm:text-sm text-gray-500 px-2 sm:px-0">
         <svg
-          className="w-4 h-4 sm:w-5 sm:h-5"
+          aria-hidden="true"
+          className="w-4 h-4 shrink-0 sm:w-5 sm:h-5"
           viewBox="0 0 1024 1024"
           version="1.1"
           xmlns="http://www.w3.org/2000/svg"
@@ -49,9 +50,9 @@ export const BilibiliPlayer: React.FC<BilibiliVideoProps> = ({
             fill="#00AEEC"
           />
         </svg>
-        <span>BV号: {bvid}</span>
+        <span className="max-w-full [overflow-wrap:anywhere]">BV号: {bvid}</span>
         {title && (
-          <span className="truncate">
+          <span title={title} className="min-w-0 max-w-full truncate">
             标题: {title}
           </span>
         )}

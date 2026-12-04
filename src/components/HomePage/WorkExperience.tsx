@@ -30,7 +30,7 @@ export const WorkExperience = memo(function WorkExperience({ experiences, calcul
           experience.endDate
         );
         return (
-          <div key={experience._id} className="mb-6 bg-white rounded-lg hover:bg-gray-50 transition-colors duration-200">
+          <div key={experience._id} className="mb-6 bg-white rounded-lg hover:bg-gray-50 transition-colors duration-200 motion-reduce:transition-none">
             <div className="flex flex-wrap items-center justify-between mb-3">
               <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <a

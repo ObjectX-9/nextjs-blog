@@ -27,9 +27,21 @@ export const WebControlInfo = () => {
       setRunningTime(`${days}天${hours}时${minutes}分`);
     };
 
-    calculateRunningTime();
-    const timer = setInterval(calculateRunningTime, 60000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const refreshWhenVisible = () => {
+      clearInterval(timer);
+      timer = undefined;
+      if (document.hidden) return;
+      calculateRunningTime();
+      timer = setInterval(calculateRunningTime, 60000);
+    };
+
+    refreshWhenVisible();
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, [siteCreatedAt]);
 
   return (

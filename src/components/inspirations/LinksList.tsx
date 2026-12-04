@@ -28,9 +28,10 @@ export const LinksList: React.FC<LinksListProps> = ({
         <a
           key={index}
           href={link.url}
+          title={link.title}
           target="_blank"
           rel="noopener noreferrer"
-          className={`inline-flex items-center ${isMobile ? 'space-x-1 text-xs px-2 py-0.5' : 'space-x-1.5 text-sm px-2 py-1'} text-blue-600 hover:text-blue-800 transition-colors bg-blue-50 rounded-full`}
+          className={`inline-flex min-w-0 max-w-full items-center ${isMobile ? 'space-x-1 text-xs px-2 py-0.5' : 'space-x-1.5 text-sm px-2 py-1'} text-blue-600 hover:text-blue-800 transition-colors bg-blue-50 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 motion-reduce:transition-none`}
           onClick={(e) => {
             e.stopPropagation();
           }}
@@ -41,12 +42,12 @@ export const LinksList: React.FC<LinksListProps> = ({
               alt="Link icon"
               width={isMobile ? 12 : 14}
               height={isMobile ? 12 : 14}
-              className="rounded"
+              className="shrink-0 rounded"
             />
           ) : (
-            <LinkIcon size={isMobile ? 12 : 14} />
+            <LinkIcon size={isMobile ? 12 : 14} className="shrink-0" />
           )}
-          <span className={`truncate ${isMobile ? 'max-w-[160px]' : 'max-w-[200px]'}`}>
+          <span className={`min-w-0 truncate ${isMobile ? 'max-w-[160px]' : 'max-w-[200px]'}`}>
             {link.title}
           </span>
         </a>

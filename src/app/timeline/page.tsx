@@ -76,7 +76,7 @@ export default function Timeline() {
       <main className="min-w-0 flex-1 h-dvh overflow-hidden">
         <div className="h-full overflow-y-auto overscroll-contain custom-scrollbar-thin px-4 sm:px-4 py-8 sm:py-16">
           <div className="w-full max-w-3xl mx-auto">
-            <div className="text-red-500">Error: {error}</div>
+            <p role="alert" className="text-sm text-gray-600">时间笔记暂时无法加载，请稍后刷新重试。</p>
           </div>
         </div>
       </main>
@@ -93,6 +93,9 @@ export default function Timeline() {
           <div className="mb-4 sm:mb-6 last:mb-0 text-sm sm:text-base">
             记录了生活中的重要时刻
           </div>
+          {timelineEvents.length === 0 && (
+            <p role="status" className="py-10 text-center text-sm text-gray-500">暂无时间笔记</p>
+          )}
           {years.map((year) => (
             <div key={year} className="relative">
               <div className="text-xl sm:text-2xl font-medium tabular-nums mb-6 sm:mb-8">

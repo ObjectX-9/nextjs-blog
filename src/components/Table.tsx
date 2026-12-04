@@ -19,6 +19,7 @@ export type ItemType = {
 interface TableProps {
   items: ItemType[];
   caption?: string | React.ReactNode;
+  scrollLabel?: string;
   footer?: string | React.ReactNode;
   onRowClick?: (item: ItemType) => void;
   fields: {
@@ -31,7 +32,7 @@ interface TableProps {
 }
 
 export const Table = memo<TableProps>((props) => {
-  const { items = [], fields = [], caption, footer, onRowClick } = props;
+  const { items = [], fields = [], caption, footer, onRowClick, scrollLabel } = props;
 
   const handleRowClick = (e: React.MouseEvent<HTMLTableRowElement>, item: ItemType) => {
     // 如果点击的是按钮或链接，不触发行点击
@@ -42,7 +43,7 @@ export const Table = memo<TableProps>((props) => {
   };
 
   return (
-    <TableComponent>
+    <TableComponent scrollLabel={scrollLabel}>
       {caption && <TableCaption className="mt-8 mb-3">{caption}</TableCaption>}
       <TableHeader>
         <TableRow>

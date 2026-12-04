@@ -10,17 +10,20 @@ export const useInspirationView = ({ inspirationId, onView }: UseInspirationView
     const hasViewedRef = useRef(false);
 
     const handleMouseEnter = useCallback(() => {
-        if (hasViewedRef.current) return;
+        if (!inspirationId || hasViewedRef.current || viewTimeoutRef.current !== undefined) return;
 
         viewTimeoutRef.current = setTimeout(() => {
-            onView(inspirationId);
+            viewTimeoutRef.current = undefined;
+            if (document.visibilityState === 'hidden') return;
             hasViewedRef.current = true;
+            onView(inspirationId);
         }, 1000); // 1秒后触发浏览量增加
     }, [inspirationId, onView]);
 
     const handleMouseLeave = useCallback(() => {
         if (viewTimeoutRef.current) {
             clearTimeout(viewTimeoutRef.current);
+            viewTimeoutRef.current = undefined;
         }
     }, []);
 

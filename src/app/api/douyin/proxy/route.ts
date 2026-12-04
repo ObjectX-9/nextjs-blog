@@ -12,6 +12,7 @@ export async function GET(request: NextRequest) {
 
     try {
         const response = await fetch(url, {
+            signal: request.signal,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
                 'Referer': 'https://www.douyin.com/',
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
             headers,
         });
     } catch (error) {
-        console.error('代理视频失败:', error);
+        if (!request.signal.aborted) console.error('代理视频失败:', error);
         return NextResponse.json({ error: '代理失败' }, { status: 500 });
     }
 }

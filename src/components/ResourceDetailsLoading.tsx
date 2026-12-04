@@ -3,7 +3,7 @@ import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 
 export default function ResourceDetailsLoading() {
   return (
-    <main className="h-screen min-w-0 flex-1 overflow-y-auto bg-white">
+    <main className="h-dvh min-w-0 flex-1 overflow-y-auto bg-white">
       <article className="blog-reading-column mx-auto max-w-4xl px-4 pb-24 pt-8 sm:px-6 sm:pt-16">
         <SkeletonStatus>正在加载详情</SkeletonStatus>
         <Skeleton className="mb-6 h-4 w-32" />

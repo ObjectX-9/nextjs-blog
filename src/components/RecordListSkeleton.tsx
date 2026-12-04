@@ -7,7 +7,7 @@ export default function RecordListSkeleton({ title, description, travel = false 
   travel?: boolean;
 }) {
   return (
-    <main className="h-screen min-w-0 flex-1 overflow-y-auto px-4 py-8 sm:py-16">
+    <main className="h-dvh min-w-0 flex-1 overflow-y-auto px-4 py-8 sm:py-16">
       <div className="mx-auto w-full max-w-4xl">
         <PageHeader title={title} description={description} />
         <SkeletonStatus>正在加载记录</SkeletonStatus>

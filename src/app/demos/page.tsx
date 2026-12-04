@@ -73,7 +73,7 @@ const recordInteraction = (type: 'like' | 'view', demoId: string): void => {
 };
 
 type DemoCategoryWithCount = IDemoCategory & { count: number };
-type DemoList = { categoryId: string; items: IDemo[]; loading: boolean };
+type DemoList = { categoryId: string; items: IDemo[]; loading: boolean; failed?: boolean };
 const EMPTY_DEMOS: IDemo[] = [];
 
 function DemoPreview({ src, title }: { src?: string; title: string }) {
@@ -81,7 +81,7 @@ function DemoPreview({ src, title }: { src?: string; title: string }) {
   const [failedSrc, setFailedSrc] = useState<string>();
 
   return (
-    <div ref={ref} className="aspect-video bg-gray-100 p-4">
+    <div ref={ref} className="pointer-events-none aspect-video bg-gray-100 p-4">
       {src && nearViewport && (failedSrc === src ? (
         <p role="status" className="flex h-full items-center justify-center text-center text-sm text-gray-600">
           预览图暂时无法加载
@@ -111,6 +111,7 @@ export default function Demos() {
   const viewedDemos = useRef(new Set<string>());
   const pendingViews = useRef(new Set<string>());
   const [overviewPending, setOverviewPending] = useState(true);
+  const [overviewFailed, setOverviewFailed] = useState(false);
   const overviewDemos = useRef<{ categoryId: string; items: IDemo[] } | null>(null);
   const showDemos = !isMobile || showMobileList;
   const currentList = demoList?.categoryId === selectedCategory ? demoList : null;
@@ -181,9 +182,13 @@ export default function Demos() {
           overviewDemos.current = initialDemos;
         }
         applyCategories(items);
+        setOverviewFailed(false);
         setCache(CACHE_KEYS.CATEGORIES, items);
       } catch (error) {
-        if (!controller.signal.aborted) console.error('Error fetching categories:', error);
+        if (!controller.signal.aborted) {
+          console.error('Error fetching categories:', error);
+          setOverviewFailed(true);
+        }
       } finally {
         requesting = false;
         if (initial && !controller.signal.aborted) setOverviewPending(false);
@@ -288,7 +293,12 @@ export default function Demos() {
         setDemoList({ categoryId: selectedCategory, items, loading: false });
         setCache(cacheKey, items);
       } catch (error) {
-        if (!controller.signal.aborted) console.error('Error fetching demos:', error);
+        if (!controller.signal.aborted) {
+          console.error('Error fetching demos:', error);
+          setDemoList((previous) => previous?.categoryId === selectedCategory
+            ? { ...previous, loading: false, failed: true }
+            : previous);
+        }
       } finally {
         requesting = false;
         if (!controller.signal.aborted) {
@@ -320,11 +330,29 @@ export default function Demos() {
     };
   }, [selectedCategory, overviewPending, showDemos]);
 
+  const categoryFeedback = (overviewFailed || (!overviewPending && categories.length === 0)) && (
+    <p role={overviewFailed ? "alert" : "status"} className="mb-3 rounded-lg border border-gray-200 p-3 text-sm text-gray-600">
+      {overviewFailed
+        ? categories.length ? "分类更新失败，当前显示已缓存的分类。" : "分类暂时无法加载，请稍后刷新重试。"
+        : "暂无演示分类"}
+    </p>
+  );
+
+  const demoFeedback = currentList?.failed ? (
+    <p role="alert" className="col-span-full rounded-lg border border-gray-200 p-4 text-sm text-gray-600">
+      {demos.length ? "列表更新失败，当前显示上次加载的演示。" : "演示暂时无法加载，请稍后刷新重试。"}
+    </p>
+  ) : !overviewPending && !loadingDemos && selectedCategory && demos.length === 0 ? (
+    <p role="status" className="col-span-full py-10 text-center text-sm text-gray-500">
+      此分类暂无演示
+    </p>
+  ) : null;
+
   const renderCategoryPlaceholders = () => overviewPending && categories.length === 0 && (
     <>
       <SkeletonStatus>正在加载演示分类</SkeletonStatus>
       {[0, 1, 2, 3].map((index) => (
-        <div key={index} className="mb-2 flex h-10 items-center gap-3 rounded-lg border border-zinc-100 px-3">
+        <div key={index} className="mb-2 flex h-11 items-center gap-3 rounded-lg border border-zinc-100 px-3">
           <Skeleton className="h-4 w-24" />
           <Skeleton className="ml-auto h-3 w-10" />
         </div>
@@ -334,25 +362,28 @@ export default function Demos() {
 
   // Web layout
   const renderWebLayout = () => (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-dvh">
       {/* Sidebar */}
       <aside className="blog-section-sidebar h-dvh w-64 shrink-0 overflow-y-auto overscroll-contain border-r bg-white">
         <nav className="p-4">
           {renderCategoryPlaceholders()}
+          {categoryFeedback}
           {categories.map((category) => (
             <button
               key={category._id?.toString()}
+              type="button"
+              aria-pressed={selectedCategory === category._id?.toString()}
               onClick={() =>
                 setSelectedCategory(category._id?.toString() || null)
               }
-              className={`w-full text-left p-2 rounded-lg mb-2 ${selectedCategory === category._id?.toString()
+              className={`min-h-11 w-full text-left p-2 rounded-lg mb-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500 ${selectedCategory === category._id?.toString()
                 ? "bg-black text-white"
                 : "hover:bg-gray-100"
                 }`}
             >
-              <div className="flex justify-between items-center">
-                <span>{category.name}</span>
-                <span className="text-sm opacity-60">
+              <div className="flex justify-between items-center gap-3">
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{category.name}</span>
+                <span className="shrink-0 whitespace-nowrap text-sm tabular-nums opacity-60">
                   {category.count} 个Demo
                 </span>
               </div>
@@ -365,11 +396,12 @@ export default function Demos() {
         {overviewPending && !selectedCategory ? (
           <Skeleton className="mb-6 h-7 w-28" />
         ) : (
-          <h2 className="text-2xl font-bold mb-6">
+          <h2 className="text-2xl font-bold mb-6 [overflow-wrap:anywhere]">
             {categories.find((cat) => cat._id?.toString() === selectedCategory)?.name}
           </h2>
         )}
         <div className="blog-card-grid grid grid-cols-2 gap-6 w-full overflow-auto-y">
+          {demoFeedback}
           {(overviewPending || loadingDemos) && !demos.length && (
             <>
               <SkeletonStatus>正在加载演示</SkeletonStatus>
@@ -379,16 +411,16 @@ export default function Demos() {
           {demos.map((demo) => (
             <div
               key={demo._id?.toString()}
-              className="blog-glass-card block border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition-shadow w-full cursor-pointer"
+              className="blog-glass-card relative block border border-gray-200 rounded-lg overflow-hidden hover:shadow-lg transition-shadow motion-reduce:transition-none w-full cursor-pointer"
               onClick={(e) => {
                 if (demo._id) handleView(demo._id.toString());
-                if (demo.url) {
-                  window.open(demo.url, '_blank');
-                }
               }}
             >
+              {demo.url && (
+                <Link href={demo.url} prefetch={false} target="_blank" rel="noopener noreferrer" aria-label={demo.name} title={demo.name} className="absolute inset-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500" />
+              )}
               <DemoPreview src={demo.gifUrl} title={demo.name} />
-              <div className="p-4 [overflow-wrap:anywhere]">
+              <div className="pointer-events-none p-4 [overflow-wrap:anywhere]">
                 <h3 className="font-medium mb-2">{demo.name}</h3>
                 <p className="text-sm text-gray-600 mb-2">
                   {demo.description}
@@ -403,7 +435,7 @@ export default function Demos() {
                     </span>
                   ))}
                 </div>
-                <div className="flex items-center gap-4 mt-3 text-sm text-gray-500">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-sm text-gray-500 tabular-nums">
                   <span className="flex items-center gap-1">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -412,15 +444,18 @@ export default function Demos() {
                     {demo.views || 0}
                   </span>
                   <button
+                    type="button"
+                    aria-pressed={Boolean(demo._id && likedDemos.has(demo._id.toString()))}
+                    aria-label={`点赞 ${demo.name}，共 ${demo.likes || 0} 次`}
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
                       if (demo._id) handleLike(demo._id.toString());
                     }}
-                    className={`flex items-center gap-1 ${
+                    className={`pointer-events-auto relative z-10 flex min-h-6 min-w-6 items-center gap-1 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 ${
                       demo._id && likedDemos.has(demo._id.toString())
-                        ? 'text-red-500' 
-                        : 'hover:text-red-500'
+                        ? 'text-red-600' 
+                        : 'hover:text-red-600'
                     }`}
                   >
                     <svg className="w-4 h-4" fill={demo._id && likedDemos.has(demo._id.toString()) ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24">
@@ -449,21 +484,23 @@ export default function Demos() {
       {showMobileList ? (
         <div className="flex h-dvh flex-col bg-white">
           <div className="sticky top-0 bg-white border-b">
-            <div className="px-4 py-3">
+            <div className="px-4 py-1">
               <button
+                type="button"
                 onClick={() => setShowMobileList(false)}
-                className="text-sm text-gray-500"
+                className="inline-flex min-h-11 min-w-11 items-center rounded-sm text-sm text-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
               >
                 返回分类
               </button>
             </div>
             <div className="px-4 pb-3">
-              <h2 className="text-xl font-bold">
+              <h2 className="text-xl font-bold [overflow-wrap:anywhere]">
                 {categories.find((cat) => cat._id?.toString() === selectedCategory)?.name}
               </h2>
             </div>
           </div>
           <div className="min-h-0 flex-1 p-4 pb-24 space-y-4 overflow-y-auto overscroll-contain">
+            {demoFeedback}
             {loadingDemos && (
               <>
                 <SkeletonStatus>正在加载演示</SkeletonStatus>
@@ -473,16 +510,16 @@ export default function Demos() {
             {demos.map((demo) => (
               <div
                 key={demo._id?.toString()}
-                className="blog-glass-card block border border-gray-200 rounded-lg overflow-hidden cursor-pointer"
+                className="blog-glass-card relative block border border-gray-200 rounded-lg overflow-hidden cursor-pointer"
                 onClick={(e) => {
                   if (demo._id) handleView(demo._id.toString());
-                  if (demo.url) {
-                    window.open(demo.url, '_blank');
-                  }
                 }}
               >
+                {demo.url && (
+                  <Link href={demo.url} prefetch={false} target="_blank" rel="noopener noreferrer" aria-label={demo.name} title={demo.name} className="absolute inset-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500" />
+                )}
                 <DemoPreview src={demo.gifUrl} title={demo.name} />
-                <div className="p-4 [overflow-wrap:anywhere]">
+                <div className="pointer-events-none p-4 [overflow-wrap:anywhere]">
                   <h3 className="font-medium mb-2">{demo.name}</h3>
                   <p className="text-sm text-gray-600 mb-2">
                     {demo.description}
@@ -497,7 +534,7 @@ export default function Demos() {
                       </span>
                     ))}
                   </div>
-                  <div className="flex items-center gap-4 mt-3 text-sm text-gray-500">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3 text-sm text-gray-500 tabular-nums">
                     <span className="flex items-center gap-1">
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -506,15 +543,18 @@ export default function Demos() {
                       {demo.views || 0}
                     </span>
                     <button
+                      type="button"
+                      aria-pressed={Boolean(demo._id && likedDemos.has(demo._id.toString()))}
+                      aria-label={`点赞 ${demo.name}，共 ${demo.likes || 0} 次`}
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         if (demo._id) handleLike(demo._id.toString());
                       }}
-                      className={`flex items-center gap-1 ${
+                      className={`pointer-events-auto relative z-10 flex min-h-6 min-w-6 items-center gap-1 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 ${
                         demo._id && likedDemos.has(demo._id.toString())
-                          ? 'text-red-500' 
-                          : 'hover:text-red-500'
+                          ? 'text-red-600' 
+                          : 'hover:text-red-600'
                       }`}
                     >
                       <svg className="w-4 h-4" fill={demo._id && likedDemos.has(demo._id.toString()) ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24">
@@ -539,18 +579,21 @@ export default function Demos() {
           <h1 className="text-2xl font-bold mb-6">Demos</h1>
           <div className="space-y-2">
             {renderCategoryPlaceholders()}
+            {categoryFeedback}
             {categories.map((category) => (
               <button
                 key={category._id?.toString()}
+                type="button"
+                aria-pressed={selectedCategory === category._id?.toString()}
                 onClick={() => {
                   setSelectedCategory(category._id?.toString() || null);
                   setShowMobileList(true);
                 }}
-                className="w-full p-3 rounded-lg border border-gray-200 text-left"
+                className="min-h-11 w-full p-3 rounded-lg border border-gray-200 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
               >
-                <div className="flex justify-between items-center">
-                  <span>{category.name}</span>
-                  <span className="text-sm text-gray-500">
+                <div className="flex justify-between items-center gap-3">
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{category.name}</span>
+                  <span className="shrink-0 whitespace-nowrap text-sm text-gray-500 tabular-nums">
                     {category.count} 个Demo
                   </span>
                 </div>
@@ -563,7 +606,7 @@ export default function Demos() {
   );
 
   return (
-    <div className="min-h-screen bg-white flex-1">
+    <div className="min-h-dvh bg-white flex-1">
       {isMobile ? renderMobileLayout() : renderWebLayout()}
     </div>
   );

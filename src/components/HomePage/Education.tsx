@@ -19,18 +19,18 @@ export const Education = () => {
       {education?.map((edu: Education, index: number) => (
         <div
           key={`${edu.school}-${index}`}
-          className="group flex items-center space-x-2 py-2 hover:bg-gray-50 rounded-lg transition-colors duration-200"
+          className="group flex flex-wrap items-center gap-x-2 gap-y-1 py-2 hover:bg-gray-50 rounded-lg transition-colors duration-200 motion-reduce:transition-none"
         >
-          <div className="flex-1">
+          <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
             <p className="text-gray-600 flex items-center flex-wrap gap-2">
               <span>{edu.school}</span>
-              <span className="text-gray-300">|</span>
+              <span aria-hidden="true" className="text-gray-300">|</span>
               <span>{edu.major}</span>
-              <span className="text-gray-300">|</span>
+              <span aria-hidden="true" className="text-gray-300">|</span>
               <span>{edu.degree}</span>
               {edu.certifications?.length ? (
                 <>
-                  <span className="text-gray-300">|</span>
+                  <span aria-hidden="true" className="text-gray-300">|</span>
                   {edu.certifications.map((cert, i) => (
                     <span key={cert} className="text-gray-600">
                       {cert}
@@ -40,7 +40,7 @@ export const Education = () => {
               ) : null}
             </p>
           </div>
-          <div className="text-gray-600 text-sm whitespace-nowrap">
+          <div className="shrink-0 text-gray-600 text-sm whitespace-nowrap tabular-nums">
             {new Date(edu.startDate).getFullYear()} -{" "}
             {new Date(edu.endDate).getFullYear()}
           </div>

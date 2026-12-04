@@ -3,7 +3,7 @@ import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 
 export default function InspirationSkeleton({ itemCount = 3 }: { itemCount?: number }) {
   return (
-    <main className="h-screen min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:py-16">
+    <main className="h-dvh min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:py-16">
       <div className="mx-auto w-full max-w-3xl">
         <PageHeader title="灵感笔记" description="记录生活中的灵感和想法" />
         <SkeletonStatus>正在加载灵感笔记</SkeletonStatus>

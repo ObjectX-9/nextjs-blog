@@ -143,6 +143,7 @@ export default function Album() {
             <input
               type="search"
               aria-label="搜索标题或地点"
+              aria-busy={searchPending || loading}
               placeholder="搜索标题或地点"
               value={query}
               maxLength={200}
@@ -193,7 +194,7 @@ export default function Album() {
             )}
           </>
         ) : (
-          <div className="grid justify-items-center gap-3 py-24 text-center text-stone-600">
+          <div role="status" className="grid justify-items-center gap-3 py-24 text-center text-stone-600">
             <ImageOff size={26} strokeWidth={1.5} aria-hidden="true" />
             <p className="text-sm">{keyword ? "没有找到匹配的照片" : "相册暂时没有照片"}</p>
           </div>

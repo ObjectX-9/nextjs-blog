@@ -182,6 +182,11 @@ export function WebBookmarksView({
                 </div>
                 <div className="blog-card-grid grid grid-cols-2 gap-6 w-full">
                     {loadError && <p role="alert" className="col-span-full rounded-lg border border-gray-200 p-4 text-sm text-gray-600">{loadError}</p>}
+                    {!loading && !loadError && bookmarks.length === 0 && (
+                        <p role="status" className="col-span-full py-10 text-center text-sm text-gray-500">
+                            {isSearchMode ? "没有找到匹配的书签" : "此分类暂无书签"}
+                        </p>
+                    )}
                     {loading && (
                         <>
                             <SkeletonStatus>正在加载书签</SkeletonStatus>

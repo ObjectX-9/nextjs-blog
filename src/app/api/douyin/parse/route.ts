@@ -17,12 +17,16 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: '请提供抖音视频链接' }, { status: 400 });
         }
 
-        const videoInfo = await parseDouyinVideo(url, request.signal);
+        const signal = AbortSignal.any([request.signal, AbortSignal.timeout(20_000)]);
+        const videoInfo = await parseDouyinVideo(url, signal);
         return NextResponse.json(videoInfo);
     } catch (error) {
         if (!request.signal.aborted) console.error('解析抖音视频失败:', error);
+        const message = error instanceof Error && error.name === 'TimeoutError'
+            ? '视频解析超时，请稍后重试'
+            : error instanceof Error ? error.message : '解析失败';
         return NextResponse.json(
-            { error: error instanceof Error ? error.message : '解析失败' },
+            { error: message },
             { status: 500 }
         );
     }

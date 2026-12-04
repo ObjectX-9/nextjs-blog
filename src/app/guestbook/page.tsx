@@ -86,13 +86,13 @@ export default function GuestbookPage() {
                                 <p className="text-xs text-gray-500">
                                     也可以在{' '}
                                     {juejinLink && (
-                                        <Link href={juejinLink} target="_blank" className="text-gray-900 hover:underline font-medium">
+                                        <Link href={juejinLink} target="_blank" className="inline-flex min-h-6 items-center rounded-sm align-middle text-gray-900 hover:underline font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500">
                                             掘金
                                         </Link>
                                     )}
                                     {juejinLink && githubLink && ' / '}
                                     {githubLink && (
-                                        <Link href={githubLink} target="_blank" className="text-gray-900 hover:underline font-medium">
+                                        <Link href={githubLink} target="_blank" className="inline-flex min-h-6 items-center rounded-sm align-middle text-gray-900 hover:underline font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500">
                                             GitHub
                                         </Link>
                                     )}

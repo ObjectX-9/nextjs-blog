@@ -34,6 +34,7 @@ export default function HomePageClient({ }: HomePageClientProps) {
   const [workExperiences, setWorkExperiences] = useState<IWorkExperience[]>([]);
   const [articles, setArticles] = useState<ArticleListItem[]>([]);
   const [initialArticlesLoading, setInitialArticlesLoading] = useState(true);
+  const [initialArticlesFailed, setInitialArticlesFailed] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -68,6 +69,9 @@ export default function HomePageClient({ }: HomePageClientProps) {
     if (isLoadMore) {
       setLoadMoreFailed(false);
       setIsLoadingMore(true);
+    } else {
+      setInitialArticlesFailed(false);
+      setInitialArticlesLoading(true);
     }
 
     try {
@@ -93,6 +97,7 @@ export default function HomePageClient({ }: HomePageClientProps) {
     } catch (error) {
       if (!signal.aborted) {
         if (isLoadMore) setLoadMoreFailed(true);
+        else setInitialArticlesFailed(true);
         console.error('获取文章失败:', error);
       }
     } finally {
@@ -154,7 +159,7 @@ export default function HomePageClient({ }: HomePageClientProps) {
   return (
     <main
       ref={scrollContainerRef}
-      className="flex h-screen w-full box-border flex-col overflow-y-auto custom-scrollbar-thin
+      className="flex h-dvh w-full box-border flex-col overflow-y-auto custom-scrollbar-thin
  py-8 px-8"
     >
       <HomeHeader />
@@ -194,6 +199,15 @@ export default function HomePageClient({ }: HomePageClientProps) {
       />
 
       {/* 加载更多指示器 */}
+      {initialArticlesFailed && (
+        <div className="blog-home-column mx-auto mt-4 mb-8 flex w-full max-w-3xl flex-wrap items-center justify-center gap-3 text-sm text-gray-600">
+          <p role="alert">技术文章暂时无法加载。</p>
+          <button type="button" className="min-h-11 rounded-sm px-2 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500" onClick={() => void fetchArticles()}>重试</button>
+        </div>
+      )}
+      {!initialArticlesLoading && !initialArticlesFailed && articles.length === 0 && (
+        <p role="status" className="mt-4 mb-8 text-center text-sm text-gray-500">暂无技术文章</p>
+      )}
       {initialArticlesLoading && (
         <div className="blog-home-column mx-auto mb-8 w-full max-w-3xl">
           <SkeletonStatus>正在加载技术文章</SkeletonStatus>
@@ -204,22 +218,22 @@ export default function HomePageClient({ }: HomePageClientProps) {
         <div className="blog-home-column w-full max-w-3xl my-0 mx-auto mt-4 mb-8 flex justify-center">
           <div className="flex items-center space-x-2 text-gray-500">
             <LoadingSpinner className="w-5 h-5" />
-            <span>加载更多文章中...</span>
+            <span role="status">加载更多文章中...</span>
           </div>
         </div>
       )}
 
       {loadMoreFailed && (
-        <div className="mt-4 flex items-center justify-center gap-3 text-sm text-gray-600">
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-sm text-gray-600">
           <p role="alert">更多文章加载失败。</p>
-          <button type="button" className="min-h-11 px-2 underline" onClick={loadMoreArticles}>重试</button>
+          <button type="button" className="min-h-11 rounded-sm px-2 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500" onClick={loadMoreArticles}>重试</button>
         </div>
       )}
 
       {/* 没有更多内容提示 */}
       {!hasMore && articles.length > 0 && (
         <div className="blog-home-column w-full max-w-3xl my-0 mx-auto mt-4 mb-8 flex justify-center">
-          <div className="text-gray-500 text-sm">
+          <div role="status" className="text-gray-500 text-sm tabular-nums">
             已显示所有文章 (共 {articles.length} 篇)
           </div>
         </div>

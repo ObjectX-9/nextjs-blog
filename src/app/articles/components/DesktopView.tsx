@@ -21,6 +21,8 @@ interface DesktopViewProps {
    * 是否加载中
    */
   loading: boolean;
+  loadError?: string;
+  categoryError?: string;
   /**
    * 当前选中的分类的文章列表
    */
@@ -40,6 +42,8 @@ export const DesktopView = (props: DesktopViewProps) => {
     categories,
     selectedCategory,
     loading,
+    loadError,
+    categoryError,
     filteredArticles,
     handleCategorySelect,
     handleArticleClick,
@@ -52,18 +56,21 @@ export const DesktopView = (props: DesktopViewProps) => {
       <div className="blog-article-index shrink-0 border-r bg-white">
         <div className="sticky top-0 h-dvh overflow-y-auto overscroll-contain custom-scrollbar-thin">
           <nav className="p-4">
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-bold">{title ?? '技术文档'}</h2>
+            <div className="flex justify-between items-center gap-3 mb-4">
+              <h2 className="min-w-0 flex-1 text-lg font-bold [overflow-wrap:anywhere]">{title ?? '技术文档'}</h2>
               {!title && <Link
                 href="/api/rss?type=articles"
                 prefetch={false}
                 target="_blank"
-                className="text-orange-500 hover:text-orange-600"
+                aria-label="订阅全部文章"
+                className="grid size-6 shrink-0 place-items-center rounded-sm text-orange-500 hover:text-orange-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                 title="订阅全部文章"
               >
                 <RssIcon className="w-4 h-4" isSelected={false} />
               </Link>}
             </div>
+            {categoryError && <p role="alert" className="mb-4 rounded-lg border border-gray-200 p-3 text-sm text-gray-600">{categoryError}</p>}
+            {!categoryError && categories.length === 0 && <p role="status" className="py-8 text-center text-sm text-gray-500">暂无分类</p>}
             {categories.map((category) => (
               <div key={category.categoryId} className="relative group mt-2">
               <button
@@ -110,7 +117,8 @@ export const DesktopView = (props: DesktopViewProps) => {
                   href={`/api/rss?type=articles&categoryId=${category.sourceId}`}
                   prefetch={false}
                   target="_blank"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 grid size-6 place-items-center rounded-sm text-orange-500 hover:text-orange-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-400"
+                  aria-label={`订阅 ${category.categoryName} 分类`}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 grid size-6 place-items-center rounded-sm text-orange-500 hover:text-orange-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                   title={`订阅 ${category.categoryName} 分类`}
                 >
                   <RssIcon className="w-3 h-3" isSelected={true} />
@@ -125,7 +133,7 @@ export const DesktopView = (props: DesktopViewProps) => {
       <div className="min-w-0 flex-1 border-r bg-white">
         <div className="sticky top-0 h-dvh overflow-y-auto overscroll-contain custom-scrollbar-thin">
           <nav className="blog-content-gutter p-4 md:px-8">
-            <div className="flex justify-between items-center mb-4">
+            <div className="flex justify-between items-center gap-3 mb-4">
               <h2 className="min-w-0 flex-1 text-lg font-bold [overflow-wrap:anywhere]">
                 {activeCategory?.categoryName || '所有文章'}
               </h2>
@@ -134,7 +142,8 @@ export const DesktopView = (props: DesktopViewProps) => {
                   href={`/api/rss?type=articles&categoryId=${activeCategory.sourceId}`}
                   prefetch={false}
                   target="_blank"
-                  className="text-black hover:text-orange-600"
+                  aria-label="订阅当前分类"
+                  className="grid size-6 shrink-0 place-items-center rounded-sm text-black hover:text-orange-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                   title="订阅当前分类"
                 >
                   <RssIcon className="w-4 h-4" isSelected={false} />
@@ -143,6 +152,7 @@ export const DesktopView = (props: DesktopViewProps) => {
             </div>
 
             {loading && <ArticleSkeletonDesktop />}
+            {loadError && <p role="alert" className="mb-4 rounded-lg border border-gray-200 p-4 text-sm text-gray-600">{loadError}</p>}
             {filteredArticles.map((article) => (
               <Fragment key={article._id}>
                 {notesTitle && 'href' in article && article._id === activeCategory?.notes?.[0]?._id && (
@@ -181,7 +191,7 @@ export const DesktopView = (props: DesktopViewProps) => {
                 </div>
               </Fragment>
             ))}
-            {!loading && !filteredArticles.length && (
+            {!loading && !loadError && !filteredArticles.length && (
               <div className="flex items-center justify-center h-32 text-gray-500">
                 暂无文章
               </div>

@@ -7,7 +7,7 @@ export default function AuthorIntro() {
   const description = useSiteStore(({ site }) => site?.author?.description)
 
   return (
-    <p className="text-gray-600 mt-4">
+    <p className="text-gray-600 mt-4 [overflow-wrap:anywhere]">
       你好 👋，我是{" "}
       <span className="bg-[#e8f5e9] px-2 py-0.5 rounded">
         {name || 'ObjectX'}

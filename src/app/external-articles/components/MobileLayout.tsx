@@ -10,6 +10,7 @@ interface MobileLayoutProps {
     articles: IExternalArticle[];
     selectedCategory: string | null;
     loading: boolean;
+    loadError?: string;
     showMobileList: boolean;
     onCategorySelect: (categoryId: string) => void;
     onShowMobileList: (show: boolean) => void;
@@ -21,6 +22,7 @@ export default function MobileLayout({
     articles,
     selectedCategory,
     loading,
+    loadError,
     showMobileList,
     onCategorySelect,
     onShowMobileList,
@@ -31,10 +33,11 @@ export default function MobileLayout({
             {showMobileList ? (
                 <div className="flex h-dvh flex-col bg-white">
                     <div className="sticky top-0 bg-white border-b">
-                        <div className="px-4 py-3">
+                        <div className="px-4 py-1">
                             <button
+                                type="button"
                                 onClick={() => onShowMobileList(false)}
-                                className="text-sm text-gray-500"
+                                className="inline-flex min-h-11 min-w-11 items-center rounded-sm text-sm text-gray-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
                             >
                                 返回分类
                             </button>
@@ -47,6 +50,10 @@ export default function MobileLayout({
                     </div>
                     <div className="min-h-0 flex-1 p-4 pb-24 space-y-4 overflow-y-auto overscroll-contain">
                         {loading && <ExternalArticleSkeleton mobile />}
+                        {loadError && <p role="alert" className="rounded-lg border border-gray-200 p-4 text-sm text-gray-600">{loadError}</p>}
+                        {!loading && !loadError && articles.length === 0 && (
+                            <p role="status" className="py-10 text-center text-sm text-gray-500">该分类下暂无外部文章</p>
+                        )}
                         {articles.map((article) => (
                             <a
                                 key={article._id}
@@ -60,10 +67,10 @@ export default function MobileLayout({
                                     {article.title}
                                 </h3>
                                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-500 mt-2">
-                                    <span className="bg-gray-100 px-2 py-1 rounded text-xs">
+                                    <span className="max-w-full bg-gray-100 px-2 py-1 rounded text-xs">
                                         {getCategoryName(article.categoryId)}
                                     </span>
-                                    <span>
+                                    <span className="shrink-0 whitespace-nowrap tabular-nums">
                                         收录于 {new Date(article.createdAt!).toLocaleDateString()}
                                     </span>
                                 </div>
@@ -86,18 +93,23 @@ export default function MobileLayout({
                                 ))}
                             </>
                         )}
+                        {!loading && categories.length === 0 && (
+                            <p role="status" className="py-8 text-center text-sm text-gray-500">暂无分类</p>
+                        )}
                         {categories.map((category) => (
                             <button
                                 key={category.categoryId}
+                                type="button"
+                                aria-pressed={selectedCategory === category.categoryId}
                                 onClick={() => {
                                     onCategorySelect(category.categoryId);
                                     onShowMobileList(true);
                                 }}
-                                className="w-full p-3 rounded-lg border border-gray-200 text-left"
+                                className="min-h-11 w-full p-3 rounded-lg border border-gray-200 text-left focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
                             >
-                                <div className="flex justify-between items-center">
-                                    <span>{category.categoryName}</span>
-                                    <span className="text-sm text-gray-500">
+                                <div className="flex justify-between items-center gap-3">
+                                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{category.categoryName}</span>
+                                    <span className="shrink-0 whitespace-nowrap text-sm text-gray-500 tabular-nums">
                                         {category.count || 0} 篇文章
                                     </span>
                                 </div>

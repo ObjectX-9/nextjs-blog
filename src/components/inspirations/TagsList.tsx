@@ -19,7 +19,7 @@ export const TagsList: React.FC<TagsListProps> = ({
       {tags.map((tag) => (
         <span
           key={tag}
-          className={`${isMobile ? 'px-2 py-0.5' : 'px-2 py-1'} bg-blue-50 text-blue-600 rounded-full text-xs`}
+          className={`${isMobile ? 'px-2 py-0.5' : 'px-2 py-1'} max-w-full bg-blue-50 text-blue-600 rounded-full text-xs [overflow-wrap:anywhere]`}
         >
           #{tag}
         </span>

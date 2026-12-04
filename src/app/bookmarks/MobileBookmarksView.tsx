@@ -148,6 +148,11 @@ export function MobileBookmarksView({
                     </div>
                     <div ref={mobileContentRef} className="min-h-0 flex-1 p-4 pb-24 space-y-4 overflow-y-auto custom-scrollbar-thin">
                         {loadError && <p role="alert" className="rounded-lg border border-gray-200 p-4 text-sm text-gray-600">{loadError}</p>}
+                        {!loading && !loadError && bookmarks.length === 0 && (
+                            <p role="status" className="py-10 text-center text-sm text-gray-500">
+                                {isSearchMode ? "没有找到匹配的书签" : "此分类暂无书签"}
+                            </p>
+                        )}
                         {loading && (
                             <>
                                 <SkeletonStatus>正在加载书签</SkeletonStatus>

@@ -10,7 +10,7 @@ import { preloadAdminFirstPage } from "../admin/first-page-data";
 
 import "../admin/admin.css";
 
-const fieldClass = "admin-field h-10 w-full border px-3 text-base disabled:opacity-60 sm:text-sm";
+const fieldClass = "admin-field h-11 w-full border px-3 text-base disabled:opacity-60 sm:text-sm";
 
 export default function LoginPage() {
   const [username, setUsername] = useState("");
@@ -94,7 +94,7 @@ export default function LoginPage() {
     <main className="admin-theme h-dvh overflow-auto bg-background text-foreground">
       <div className="grid min-h-full place-items-center px-5 py-8">
         <div className="w-full max-w-sm">
-          <Link href="/" className="mb-5 inline-flex items-center gap-2 rounded text-muted-foreground hover:text-foreground">
+          <Link href="/" className="mb-5 inline-flex min-h-11 items-center gap-2 rounded text-muted-foreground hover:text-foreground">
             <ArrowLeft size={16} aria-hidden /> 返回博客
           </Link>
           <div className="rounded-2xl border border-border bg-card p-6 sm:p-8">
@@ -112,6 +112,8 @@ export default function LoginPage() {
                   onChange={(e) => setUsername(e.target.value)}
                   disabled={formDisabled}
                   autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
                 />
               </div>
               <div className="space-y-2">
@@ -136,7 +138,7 @@ export default function LoginPage() {
               {loginAttempts > 0 && (
                 <p className="text-xs text-muted-foreground">剩余尝试次数 {5 - loginAttempts}</p>
               )}
-              <Button type="submit" className="admin-action h-10 w-full gap-2" aria-busy={isLoading} disabled={formDisabled}>
+              <Button type="submit" className="admin-action h-11 w-full gap-2" aria-busy={isLoading} disabled={formDisabled}>
                 {isLoading && <LoadingSpinner className="h-4 w-4" />}
                 {isLoading ? "登录中…" : loginAttempts >= 5 ? "请稍后再试" : "登录"}
               </Button>

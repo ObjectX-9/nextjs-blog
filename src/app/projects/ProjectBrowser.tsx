@@ -73,7 +73,9 @@ export default function ProjectBrowser() {
     {}
   );
   const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewFailed, setOverviewFailed] = useState(false);
   const [projects, setProjects] = useState<PublicProject[]>([]);
+  const [failedCovers, setFailedCovers] = useState(() => new Set<string>());
   const [categories, setCategories] = useState<PublicProjectCategory[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pendingGithubStats = useRef(new Map<string, {
@@ -110,6 +112,7 @@ export default function ProjectBrowser() {
         .catch((error) => {
           if (active) {
             console.error("Error fetching project data:", error);
+            setOverviewFailed(true);
             setOverviewLoading(false);
           }
         });
@@ -320,6 +323,16 @@ export default function ProjectBrowser() {
               </h2>
             )}
             <div className="blog-card-grid grid grid-cols-1 gap-4 sm:gap-6">
+              {!overviewLoading && overviewFailed && (
+                <p role="alert" className="col-span-full rounded-lg border border-gray-200 p-4 text-sm text-gray-600">
+                  项目暂时无法加载，请稍后刷新重试。
+                </p>
+              )}
+              {!overviewLoading && !overviewFailed && filteredProjects.length === 0 && (
+                <p role="status" className="col-span-full py-10 text-center text-sm text-gray-500">
+                  {selectedCategory ? "此分类暂无项目" : "暂无项目"}
+                </p>
+              )}
               {overviewLoading && [0, 1, 2].map((index) => (
                 <div key={index} className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 sm:p-6">
                   <Skeleton className="h-6 w-2/3" />
@@ -384,13 +397,14 @@ export default function ProjectBrowser() {
                       background: projectGradients[project.title],
                     }}
                   >
-                    {project.imageUrl ? (
+                    {project.imageUrl && !failedCovers.has(project.imageUrl) ? (
                       <Image
                         src={project.imageUrl}
                         alt={project.title}
                         fill
                         className="object-contain"
                         sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+                        onError={() => setFailedCovers((previous) => new Set(previous).add(project.imageUrl!))}
                       />
                     ) : project.url && (
                       <SiteScreenshot

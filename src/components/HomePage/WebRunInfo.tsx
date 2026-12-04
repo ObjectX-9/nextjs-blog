@@ -2,7 +2,7 @@
 
 import { useSiteStore } from "@/store/site";
 import { useShallow } from "zustand/react/shallow";
-import { useEffect, useState, useRef, useMemo, useCallback, memo } from "react";
+import { useEffect, useLayoutEffect, useState, useRef, useMemo, useCallback, memo } from "react";
 import { Heart, Eye, QrCode, X, Users } from "lucide-react";
 import Image from "next/image";
 import React from "react";
@@ -20,20 +20,44 @@ const ImagePreview = memo(({
   src,
   alt,
   onClose,
+  lockBody = true,
 }: {
   src: string;
   alt: string;
   onClose: () => void;
+  lockBody?: boolean;
 }) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previousOverflow = document.body.style.overflow;
+    dialog.showModal();
+    if (lockBody) document.body.style.overflow = "hidden";
+    return () => {
+      dialog.close();
+      if (lockBody) document.body.style.overflow = previousOverflow;
+    };
+  }, [lockBody]);
+
   return (
-    <div
-      className="fixed inset-0 bg-black/60 flex items-center justify-center z-[200]"
+    <dialog
+      ref={dialogRef}
+      aria-label={alt}
+      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 p-4 bg-black/60 flex items-center justify-center z-[200] backdrop:bg-transparent"
       onClick={onClose}
+      onCancel={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
     >
-      <div className="relative max-w-[90vw] max-h-[90vh]">
+      <div className="relative max-w-[90vw] max-h-[90dvh]">
         <button
+          type="button"
+          aria-label="关闭图片预览"
           onClick={onClose}
-          className="absolute -top-10 right-0 text-white hover:text-gray-300"
+          className="fixed top-4 right-4 z-10 grid size-11 place-items-center rounded-full bg-black/50 text-white hover:text-gray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         >
           <X className="w-6 h-6" />
         </button>
@@ -42,11 +66,12 @@ const ImagePreview = memo(({
           alt={alt}
           width={500}
           height={500}
-          className="max-w-full max-h-[90vh] object-contain"
+          className="max-w-full max-h-[90dvh] object-contain"
+          sizes="(min-width: 556px) 500px, 90vw"
           onClick={(e) => e.stopPropagation()}
         />
       </div>
-    </div>
+    </dialog>
   );
 });
 
@@ -76,8 +101,10 @@ const QrcodePopover = memo(({
         <div className="flex gap-6">
           {site?.qrcode && (
             <div className="text-center" key="wechat">
-              <div
-                className="relative w-20 h-20 cursor-pointer hover:opacity-80 transition-opacity"
+              <button
+                type="button"
+                aria-label="查看微信二维码大图"
+                className="relative w-20 h-20 rounded-lg cursor-pointer hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                 onClick={() => handleImageClick(site.qrcode, "微信二维码")}
               >
                 <Image
@@ -92,14 +119,16 @@ const QrcodePopover = memo(({
                     target.style.display = "none";
                   }}
                 />
-              </div>
+              </button>
               <div className="text-xs text-gray-500 mt-2">微信</div>
             </div>
           )}
           {site?.appreciationCode && (
             <div className="text-center" key="appreciation">
-              <div
-                className="relative w-20 h-20 cursor-pointer hover:opacity-80 transition-opacity"
+              <button
+                type="button"
+                aria-label="查看赞赏码大图"
+                className="relative w-20 h-20 rounded-lg cursor-pointer hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                 onClick={() =>
                   handleImageClick(site.appreciationCode, "赞赏码")
                 }
@@ -116,14 +145,16 @@ const QrcodePopover = memo(({
                     target.style.display = "none";
                   }}
                 />
-              </div>
+              </button>
               <div className="text-xs text-gray-500 mt-2">赞赏</div>
             </div>
           )}
           {site?.wechatGroup && (
             <div className="text-center" key="group">
-              <div
-                className="relative w-20 h-20 cursor-pointer hover:opacity-80 transition-opacity"
+              <button
+                type="button"
+                aria-label="查看公众号二维码大图"
+                className="relative w-20 h-20 rounded-lg cursor-pointer hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                 onClick={() => handleImageClick(site.wechatGroup, "微信公众号")}
               >
                 <Image
@@ -138,7 +169,7 @@ const QrcodePopover = memo(({
                     target.style.display = "none";
                   }}
                 />
-              </div>
+              </button>
               <div className="text-xs text-gray-500 mt-2">公众号</div>
             </div>
           )}
@@ -159,6 +190,19 @@ QrcodePopover.displayName = 'QrcodePopover';
 
 // 移动端二维码展示组件
 const QrcodeModal = memo(({ site, onClose }: { site: any; onClose: () => void }) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const previousOverflow = document.body.style.overflow;
+    dialog.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
   const [previewImage, setPreviewImage] = useState<{
     src: string;
     alt: string;
@@ -181,25 +225,35 @@ const QrcodeModal = memo(({ site, onClose }: { site: any; onClose: () => void })
   }, []);
 
   return (
-    <div
-      className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
+    <dialog
+      ref={dialogRef}
+      aria-label="关注我"
+      className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 p-4 bg-black/60 flex items-center justify-center z-50 backdrop:bg-transparent"
       onClick={handleModalClick}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
     >
       <div
-        className="relative bg-white rounded-xl w-[90%] max-w-md p-6"
+        className="relative bg-white rounded-xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain p-6 pt-16"
         onClick={(e) => e.stopPropagation()}
       >
-        <div
-          className="absolute top-2 right-2 w-8 h-8 flex items-center justify-center rounded-full bg-gray-100 cursor-pointer"
+        <button
+          type="button"
+          aria-label="关闭二维码弹窗"
+          className="absolute top-2 right-2 grid size-11 place-items-center rounded-full bg-gray-100 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
           onClick={handleCloseClick}
         >
           <span className="text-gray-500 text-lg">&times;</span>
-        </div>
+        </button>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           {site?.qrcode && (
             <div className="text-center" key="wechat">
-              <div
-                className="relative w-28 h-28 mx-auto cursor-pointer hover:opacity-80 transition-opacity"
+              <button
+                type="button"
+                aria-label="查看微信二维码大图"
+                className="relative w-28 h-28 mx-auto rounded-lg cursor-pointer hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                 onClick={() => handleImageClick(site.qrcode, "微信二维码")}
               >
                 <Image
@@ -214,14 +268,16 @@ const QrcodeModal = memo(({ site, onClose }: { site: any; onClose: () => void })
                     target.style.display = "none";
                   }}
                 />
-              </div>
+              </button>
               <div className="text-xs text-gray-500 mt-2">微信</div>
             </div>
           )}
           {site?.appreciationCode && (
             <div className="text-center" key="appreciation">
-              <div
-                className="relative w-28 h-28 mx-auto cursor-pointer hover:opacity-80 transition-opacity"
+              <button
+                type="button"
+                aria-label="查看赞赏码大图"
+                className="relative w-28 h-28 mx-auto rounded-lg cursor-pointer hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                 onClick={() =>
                   handleImageClick(site.appreciationCode, "赞赏码")
                 }
@@ -238,14 +294,16 @@ const QrcodeModal = memo(({ site, onClose }: { site: any; onClose: () => void })
                     target.style.display = "none";
                   }}
                 />
-              </div>
+              </button>
               <div className="text-xs text-gray-500 mt-2">赞赏</div>
             </div>
           )}
           {site?.wechatGroup && (
             <div className="text-center" key="group">
-              <div
-                className="relative w-28 h-28 mx-auto cursor-pointer hover:opacity-80 transition-opacity"
+              <button
+                type="button"
+                aria-label="查看公众号二维码大图"
+                className="relative w-28 h-28 mx-auto rounded-lg cursor-pointer hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                 onClick={() => handleImageClick(site.wechatGroup, "微信公众号")}
               >
                 <Image
@@ -260,7 +318,7 @@ const QrcodeModal = memo(({ site, onClose }: { site: any; onClose: () => void })
                     target.style.display = "none";
                   }}
                 />
-              </div>
+              </button>
               <div className="text-xs text-gray-500 mt-2">公众号</div>
             </div>
           )}
@@ -271,9 +329,10 @@ const QrcodeModal = memo(({ site, onClose }: { site: any; onClose: () => void })
           src={previewImage.src}
           alt={previewImage.alt}
           onClose={() => setPreviewImage(null)}
+          lockBody={false}
         />
       )}
-    </div>
+    </dialog>
   );
 });
 
@@ -445,10 +504,9 @@ export const WebRunInfo = () => {
   }, []);
 
   // 处理二维码点击
-  const handleQrcodeClick = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation(); // 阻止事件冒泡
-    if (isMobile) setState(prev => ({ ...prev, showQrcode: true }));
-  }, [isMobile]);
+  const handleQrcodeClick = useCallback(() => {
+    setState(prev => ({ ...prev, showQrcode: !prev.showQrcode }));
+  }, []);
 
   // 点击外部关闭二维码
   useEffect(() => {
@@ -516,12 +574,13 @@ export const WebRunInfo = () => {
           ref={qrcodeRef}
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
-          onClick={handleQrcodeClick}
           style={{ zIndex: 9 }}
         >
           <StatIndicator
             icon={<QrCode />}
             label="关注我"
+            onClick={handleQrcodeClick}
+            expanded={state.showQrcode}
             value={qrcodeCount}
             bgColor="bg-purple-500/20 hover:bg-purple-500/30"
             iconColor="text-purple-500"

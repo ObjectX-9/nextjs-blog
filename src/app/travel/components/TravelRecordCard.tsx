@@ -10,6 +10,8 @@ interface TravelRecordCardProps {
 
 export function TravelRecordCard({ record }: TravelRecordCardProps) {
     const [expandedImages, setExpandedImages] = useState<number | null>(null);
+    const [previewResult, setPreviewResult] = useState<{ url?: string; failed: boolean }>();
+    const previewSrc = record.images?.[expandedImages ?? -1]?.url;
     const imageModalRef = useRef<HTMLDialogElement>(null);
     const imageModalOpen = expandedImages !== null && Boolean(record.images?.[expandedImages]);
 
@@ -41,6 +43,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
 
     const closeImageModal = () => {
         setExpandedImages(null);
+        setPreviewResult(undefined);
     };
 
     const renderStars = (rating: number) => {
@@ -261,7 +264,7 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                     }}
                     onClick={closeImageModal}
                 >
-                    <div className="relative max-w-4xl max-h-full">
+                    <div className="relative min-w-0 max-w-4xl max-h-full overflow-y-auto overscroll-contain custom-scrollbar-thin">
                         <button
                             onClick={closeImageModal}
                             aria-label="关闭图片预览"
@@ -269,16 +272,23 @@ export function TravelRecordCard({ record }: TravelRecordCardProps) {
                         >
                             ✕
                         </button>
-                        <Image
+                        {previewResult?.url !== previewSrc && (
+                            <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center px-4 text-center text-sm text-white/80">正在加载图片</p>
+                        )}
+                        {previewResult?.url === previewSrc && previewResult?.failed ? (
+                            <p role="status" className="grid min-h-48 w-[800px] max-w-full place-items-center p-6 text-center text-sm text-white/80">图片暂时无法加载</p>
+                        ) : <Image
                             src={record.images[expandedImages].url}
                             alt={record.images[expandedImages].caption || record.title}
                             width={800}
                             height={600}
-                            className="max-w-full max-h-[80vh] object-contain rounded-lg"
+                            className="max-w-full max-h-[80dvh] object-contain rounded-lg"
                             sizes="(min-width: 832px) 800px, calc(100vw - 32px)"
-                        />
+                            onLoad={() => setPreviewResult({ url: previewSrc, failed: false })}
+                            onError={() => setPreviewResult({ url: previewSrc, failed: true })}
+                        />}
                         {record.images[expandedImages].caption && (
-                            <p className="text-white text-center mt-4 text-sm">
+                            <p onClick={(event) => event.stopPropagation()} className="text-white text-center mt-4 text-sm [overflow-wrap:anywhere]">
                                 {record.images[expandedImages].caption}
                             </p>
                         )}

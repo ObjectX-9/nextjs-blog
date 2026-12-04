@@ -9,11 +9,10 @@ import PageHeader from "@/components/PageHeader";
 const LoadingSpinner = memo(() => (
     <div className="text-center text-gray-500 py-4">
         <div
-            className="animate-spin inline-block w-5 h-5 border-[3px] border-current border-t-transparent text-blue-600 rounded-full"
+            className="motion-safe:animate-spin inline-block w-5 h-5 border-[3px] border-current border-t-transparent text-blue-600 rounded-full"
             role="status"
-            aria-label="loading"
         >
-            <span className="sr-only">Loading...</span>
+            <span className="sr-only">正在加载更多灵感笔记</span>
         </div>
     </div>
 ));
@@ -36,10 +35,11 @@ NoMoreData.displayName = 'NoMoreData';
 
 const ErrorRetry = memo(({ error, onRetry }: { error: string; onRetry: () => void }) => (
     <div className="text-center text-red-500 py-4">
-        <p>{error}</p>
+        <p role="alert">{error}</p>
         <button
+            type="button"
             onClick={onRetry}
-            className="mt-2 px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors"
+            className="mt-2 min-h-11 min-w-11 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 motion-reduce:transition-none"
         >
             重试
         </button>
@@ -75,7 +75,7 @@ export const WebInspirationsView = memo(({ data }: { data: ReturnType<typeof use
     }
 
     return (
-        <main className="flex-1 h-screen overflow-hidden">
+        <main className="flex-1 h-dvh overflow-hidden">
             <div
                 ref={scrollContainerRef}
                 className="h-full overflow-y-auto custom-scrollbar-thin px-4 py-16"
@@ -101,13 +101,13 @@ export const WebInspirationsView = memo(({ data }: { data: ReturnType<typeof use
                         ))}
                     </div>
 
-                    {inspirations.length === 0 && <EmptyState />}
+                    {!error && inspirations.length === 0 && <EmptyState />}
 
                     {error && <ErrorRetry error={error} onRetry={retry} />}
 
                     {isLoadingMore && <LoadingSpinner />}
 
-                    {!hasMore && inspirations.length > 0 && <NoMoreData />}
+                    {!error && !isLoadingMore && !hasMore && inspirations.length > 0 && <NoMoreData />}
                     <div ref={scrollEndRef} aria-hidden="true" className="h-px" />
                 </div>
             </div>

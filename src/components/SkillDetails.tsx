@@ -29,8 +29,8 @@ export default async function SkillDetails({ id, href }: { id: string; href: str
   return (
     <main className="custom-scrollbar-thin h-dvh min-w-0 flex-1 overflow-y-auto overscroll-contain bg-white">
       <article className="blog-reading-column mx-auto max-w-4xl px-4 pb-24 pt-8 sm:px-6 sm:pt-16">
-        <Link href={collection.href} className="mb-6 inline-flex items-center gap-2 rounded-sm text-sm text-gray-600 hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500">
-          <ArrowLeft size={16} aria-hidden="true" />
+        <Link href={collection.href} className="mb-6 inline-flex max-w-full items-center gap-2 rounded-sm text-sm text-gray-600 [overflow-wrap:anywhere] hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500">
+          <ArrowLeft size={16} className="shrink-0" aria-hidden="true" />
           返回{collection.title}
         </Link>
         <header className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b border-gray-200 pb-6">

@@ -4,7 +4,7 @@ import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 import type { Friend } from "@/config/friends";
 import Image from "next/image";
 import Link from "next/link";
-import { memo, useState, useEffect, type CSSProperties } from "react";
+import { memo, useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import "./styles.css";
 import ShareButton from "@/components/ShareButton";
 import { useDeviceDetection } from "@/hooks/useDeviceDetection";
@@ -65,16 +65,21 @@ function sameFriendCards(previous: FriendWithId[], next: FriendWithId[]) {
 }
 
 // Mobile card view component
-const MobileCard = ({ friend }: { friend: FriendWithId }) => (
+const MobileCard = memo(function MobileCard({ friend }: { friend: FriendWithId }) {
+  const [failedAvatar, setFailedAvatar] = useState<string>();
+  return (
   <div className="bg-white rounded-lg shadow-sm hover:shadow-md transition-shadow duration-300 overflow-hidden flex items-center p-3 gap-4">
-    <Link href={friend.link} target="_blank" className="relative h-16 w-16 flex-shrink-0 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700">
-      <Image
+    <Link href={friend.link} target="_blank" aria-label={friend.name} className="relative h-16 w-16 flex-shrink-0 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700">
+      {!friend.avatar || failedAvatar === friend.avatar ? (
+        <span aria-hidden="true" className="absolute inset-0 grid place-items-center rounded-full bg-gray-100 text-xl font-medium text-gray-600">{Array.from(friend.name)[0] || "友"}</span>
+      ) : <Image
         src={friend.avatar}
         alt={friend.name}
         fill
         sizes="64px"
         className="object-cover rounded-full"
-      />
+        onError={() => setFailedAvatar(friend.avatar)}
+      />}
     </Link>
     <div className="flex-grow min-w-0">
       <h3 className="font-medium text-base mb-0.5 truncate">{friend.name}</h3>
@@ -94,7 +99,8 @@ const MobileCard = ({ friend }: { friend: FriendWithId }) => (
       </Link>
     </div>
   </div>
-);
+  );
+});
 
 interface FriendHoverProps {
   friend: FriendWithId;
@@ -103,6 +109,7 @@ interface FriendHoverProps {
 }
 
 const FriendAvatar = memo(function FriendAvatar({ friend, hovered, onHover }: FriendHoverProps) {
+  const [failedAvatar, setFailedAvatar] = useState<string>();
   const anchor = `--${friend.name.toLowerCase().replace(/\s+/g, "-")}`;
   return (
     <li
@@ -113,15 +120,18 @@ const FriendAvatar = memo(function FriendAvatar({ friend, hovered, onHover }: Fr
       onFocus={() => onHover(friend.name)}
       onBlur={() => onHover(null)}
     >
-      <Link href={friend.link} target="_blank" className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-700">
-        <Image
+      <Link href={friend.link} target="_blank" aria-label={friend.name} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-700">
+        {!friend.avatar || failedAvatar === friend.avatar ? (
+          <span aria-hidden="true" className="absolute inset-0 grid place-items-center bg-gray-100 text-2xl font-medium text-gray-600">{Array.from(friend.name)[0] || "友"}</span>
+        ) : <Image
           src={friend.avatar}
           alt={friend.name}
           fill
           sizes="(min-width: 1488px) 144px, (min-width: 1280px) 132px, (min-width: 1024px) 112px, 112px"
           className={`object-cover transition-transform duration-300 ${hovered ? "scale-125 brightness-75" : ""}`}
           style={{ "--is": `${anchor}-avatar` } as CSSProperties}
-        />
+          onError={() => setFailedAvatar(friend.avatar)}
+        />}
       </Link>
     </li>
   );
@@ -288,6 +298,7 @@ const updateSubmitRecord = () => {
 export default function Friends() {
   const isMobile = useDeviceDetection(768);
   const [showAddForm, setShowAddForm] = useState(false);
+  const addFormDialogRef = useRef<HTMLDialogElement>(null);
   const [newFriend, setNewFriend] = useState<Friend>(initialNewFriend);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [friends, setFriends] = useState<FriendWithId[]>([]);
@@ -350,6 +361,18 @@ export default function Friends() {
     };
   }, []);
 
+  useLayoutEffect(() => {
+    const dialog = addFormDialogRef.current;
+    if (!showAddForm || !dialog) return;
+    const previousOverflow = document.body.style.overflow;
+    dialog.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showAddForm]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
@@ -390,13 +413,13 @@ export default function Friends() {
 
   if (loading) {
     return (
-      <div className="h-screen w-full overflow-y-auto custom-scrollbar-thin">
-        <section className="speakers px-8 py-8">
-          <div className="mb-6 flex items-center justify-between gap-3">
+      <div className="h-dvh w-full overflow-y-auto custom-scrollbar-thin">
+        <section className="speakers px-4 py-8 sm:px-8">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <h1 className="text-2xl font-bold">🔗 友情链接</h1>
             <div className="flex items-center gap-2">
-              <Skeleton className="size-9 rounded-lg" />
-              <Skeleton className="h-9 w-20 rounded-lg" />
+              <Skeleton className="size-11 rounded-lg" />
+              <Skeleton className="h-11 w-20 rounded-lg" />
             </div>
           </div>
           <p className="mb-6">友情链接，记录生活中的朋友们。</p>
@@ -432,27 +455,28 @@ export default function Friends() {
   // Error state
   if (error) {
     return (
-      <div className="h-screen w-full overflow-y-auto custom-scrollbar-thin">
-        <section className="speakers py-8 px-8">
+      <div className="h-dvh w-full overflow-y-auto custom-scrollbar-thin">
+        <section className="speakers py-8 px-4 sm:px-8">
           <div className="flex justify-between items-center mb-6">
             <h1 className="text-2xl font-bold">🔗 友情链接</h1>
           </div>
-          <div className="text-red-500">Error: {error}</div>
+          <p role="alert" className="text-sm text-gray-600">友链暂时无法加载，请稍后刷新重试。</p>
         </section>
       </div>
     );
   }
 
   return (
-    <div className="h-screen w-full overflow-y-auto custom-scrollbar-thin">
-      <section className="speakers py-8 px-8">
-        <div className="flex justify-between items-center mb-6">
+    <div className="h-dvh w-full overflow-y-auto custom-scrollbar-thin">
+      <section className="speakers py-8 px-4 sm:px-8">
+        <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
           <h1 className="text-2xl font-bold">🔗 友情链接</h1>
           <div className="flex items-center gap-2">
             <ShareButton title="友情链接" />
             <button
+              type="button"
               onClick={() => setShowAddForm(true)}
-              className="px-4 py-2 bg-gray-900 text-white rounded-lg hover:bg-gray-800 transition-colors"
+              className="min-h-11 px-4 py-2 bg-gray-900 text-white rounded-lg hover:bg-gray-800 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700 motion-reduce:transition-none"
             >
               提交友链
             </button>
@@ -461,9 +485,17 @@ export default function Friends() {
         <div className="mb-6 last:mb-0">友情链接，记录生活中的朋友们。</div>
 
         {showAddForm && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-lg p-6 w-full max-w-md">
-              <h2 className="text-xl font-bold mb-4">提交友链</h2>
+          <dialog
+            ref={addFormDialogRef}
+            aria-labelledby="friend-submission-title"
+            className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 backdrop:bg-transparent"
+            onCancel={(event) => {
+              event.preventDefault();
+              setShowAddForm(false);
+            }}
+          >
+            <div className="bg-white rounded-lg p-6 w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain">
+              <h2 id="friend-submission-title" className="text-xl font-bold mb-4">提交友链</h2>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
                   <input
@@ -472,7 +504,8 @@ export default function Friends() {
                     onChange={(e) =>
                       setNewFriend({ ...newFriend, avatar: e.target.value })
                     }
-                    className="w-full p-2 border rounded"
+                    className="min-h-11 w-full p-2 border rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
+                    aria-label="头像 URL"
                     placeholder="头像URL"
                     required
                   />
@@ -484,7 +517,8 @@ export default function Friends() {
                     onChange={(e) =>
                       setNewFriend({ ...newFriend, name: e.target.value })
                     }
-                    className="w-full p-2 border rounded"
+                    className="min-h-11 w-full p-2 border rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
+                    aria-label="名字"
                     placeholder="名字"
                     required
                   />
@@ -496,7 +530,8 @@ export default function Friends() {
                     onChange={(e) =>
                       setNewFriend({ ...newFriend, title: e.target.value })
                     }
-                    className="w-full p-2 border rounded"
+                    className="min-h-11 w-full p-2 border rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
+                    aria-label="标题"
                     placeholder="标题"
                     required
                   />
@@ -508,7 +543,8 @@ export default function Friends() {
                     onChange={(e) =>
                       setNewFriend({ ...newFriend, description: e.target.value })
                     }
-                    className="w-full p-2 border rounded"
+                    className="min-h-11 w-full p-2 border rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
+                    aria-label="描述"
                     placeholder="描述"
                     required
                   />
@@ -520,7 +556,8 @@ export default function Friends() {
                     onChange={(e) =>
                       setNewFriend({ ...newFriend, link: e.target.value })
                     }
-                    className="w-full p-2 border rounded"
+                    className="min-h-11 w-full p-2 border rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
+                    aria-label="链接"
                     placeholder="链接"
                     required
                   />
@@ -532,7 +569,8 @@ export default function Friends() {
                     onChange={(e) =>
                       setNewFriend({ ...newFriend, position: e.target.value })
                     }
-                    className="w-full p-2 border rounded"
+                    className="min-h-11 w-full p-2 border rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
+                    aria-label="职位（可选）"
                     placeholder="职位（可选）"
                   />
                 </div>
@@ -543,7 +581,8 @@ export default function Friends() {
                     onChange={(e) =>
                       setNewFriend({ ...newFriend, location: e.target.value })
                     }
-                    className="w-full p-2 border rounded"
+                    className="min-h-11 w-full p-2 border rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
+                    aria-label="地点（可选）"
                     placeholder="地点（可选）"
                   />
                 </div>
@@ -551,24 +590,26 @@ export default function Friends() {
                   <button
                     type="button"
                     onClick={() => setShowAddForm(false)}
-                    className="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300 transition-colors"
+                    className="min-h-11 px-4 py-2 bg-gray-200 rounded hover:bg-gray-300 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                   >
                     取消
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="px-4 py-2 bg-gray-900 text-white rounded hover:bg-gray-800 transition-colors disabled:bg-gray-300"
+                    className="min-h-11 px-4 py-2 bg-gray-900 text-white rounded hover:bg-gray-800 transition-colors disabled:bg-gray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700 motion-reduce:transition-none"
                   >
                     {isSubmitting ? "提交中..." : "提交"}
                   </button>
                 </div>
               </form>
             </div>
-          </div>
+          </dialog>
         )}
 
-        {isMobile ? (
+        {friends.length === 0 ? (
+          <p role="status" className="py-10 text-center text-sm text-gray-500">暂无友情链接</p>
+        ) : isMobile ? (
           <div className="grid grid-cols-1 gap-6">
             {friends.map((friend, index) => (
               <MobileCard

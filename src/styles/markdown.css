@@ -227,6 +227,12 @@
   vertical-align: top;
 }
 
+.markdown-content table:focus-visible,
+.markdown-content .toastui-editor-contents pre:focus-visible {
+  outline: 2px solid #6b7280;
+  outline-offset: 2px;
+}
+
 .markdown-content th {
   font-weight: 600;
   background-color: #f6f8fa;

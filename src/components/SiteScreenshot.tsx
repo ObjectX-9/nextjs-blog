@@ -27,14 +27,16 @@ function startQueuedScreenshots() {
 
         request.started = true;
         running += 1;
+        const timeout = setTimeout(() => request.controller.abort(), 10_000);
         void fetch(`/api/screenshot?url=${encodeURIComponent(url)}`, { signal: request.controller.signal })
             .then((response) => response.ok ? response.json() : null)
             .catch(() => null)
             .then((data) => {
+                clearTimeout(timeout);
                 running -= 1;
                 if (pending.get(url) === request) pending.delete(url);
                 startQueuedScreenshots();
-                if (request.controller.signal.aborted) return;
+                if (!request.listeners.size) return;
                 if (typeof data?.screenshot === "string" && data.screenshot) {
                     for (const listener of request.listeners) listener(data.screenshot);
                     return;

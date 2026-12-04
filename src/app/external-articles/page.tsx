@@ -18,7 +18,9 @@ export default function ExternalArticlesPage() {
     const [articlesByCategory, setArticlesByCategory] = useState(() => new Map<string, IExternalArticle[]>());
     const [showMobileList, setShowMobileList] = useState(false);
     const [loading, setLoading] = useState(true);
+    const [overviewFailed, setOverviewFailed] = useState(false);
     const [loadingCategory, setLoadingCategory] = useState<string | null>(null);
+    const [failedCategory, setFailedCategory] = useState<string | null>(null);
     const categoryNames = useMemo(() => new Map(
         categories.map(({ categoryId, categoryName }) => [categoryId, categoryName]),
     ), [categories]);
@@ -44,7 +46,10 @@ export default function ExternalArticlesPage() {
                     setSelectedCategory((previous) => previous ?? first ?? null);
                 })
                 .catch((error) => {
-                    if (!signal.aborted) console.error('获取外部文章分类失败:', error);
+                    if (!signal.aborted) {
+                        console.error('获取外部文章分类失败:', error);
+                        setOverviewFailed(true);
+                    }
                 })
                 .finally(() => {
                     if (!signal.aborted) setLoading(false);
@@ -56,12 +61,17 @@ export default function ExternalArticlesPage() {
 
     const categoryArticles = selectedCategory ? articlesByCategory.get(selectedCategory) : undefined;
     const articles = categoryArticles ?? EMPTY_ARTICLES;
+    const listLoading = selectedCategory !== null && categoryArticles === undefined
+        && (loadingCategory === selectedCategory || failedCategory !== selectedCategory);
+    const loadError = failedCategory !== null && failedCategory === selectedCategory
+        ? '文章暂时无法加载，请稍后刷新重试。' : undefined;
     const showArticles = !isMobile || showMobileList;
     useEffect(() => {
         if (!showArticles || !selectedCategory || categoryArticles !== undefined) return;
 
         const controller = new AbortController();
         setLoadingCategory(selectedCategory);
+        setFailedCategory(null);
         externalArticlesService.getExternalArticleItems({
             categoryId: selectedCategory,
             page: 1,
@@ -76,6 +86,7 @@ export default function ExternalArticlesPage() {
             .catch((error) => {
                 if (controller.signal.aborted) return;
                 console.error('获取外部文章失败:', error);
+                setFailedCategory(selectedCategory);
             })
             .finally(() => {
                 if (!controller.signal.aborted) setLoadingCategory(null);
@@ -87,14 +98,23 @@ export default function ExternalArticlesPage() {
     // 获取分类名称
     const getCategoryName = (categoryId: string) => categoryNames.get(categoryId) || '未知分类';
 
+    if (!loading && overviewFailed) {
+        return (
+            <div role="alert" className="flex h-dvh min-w-0 flex-1 items-center justify-center bg-white px-4 text-center text-gray-500">
+                文章分类暂时无法加载，请稍后刷新重试。
+            </div>
+        );
+    }
+
     return (
-        <div className="min-h-screen bg-white flex-1">
+        <div className="min-h-dvh bg-white flex-1">
             {isMobile ? (
                 <MobileLayout
                     categories={categories}
                     articles={articles}
                     selectedCategory={selectedCategory}
-                    loading={loadingCategory !== null && loadingCategory === selectedCategory && categoryArticles === undefined}
+                    loading={loading || listLoading}
+                    loadError={loadError}
                     showMobileList={showMobileList}
                     onCategorySelect={setSelectedCategory}
                     onShowMobileList={setShowMobileList}
@@ -106,6 +126,8 @@ export default function ExternalArticlesPage() {
                     articles={articles}
                     selectedCategory={selectedCategory}
                     loading={loading}
+                    listLoading={listLoading}
+                    loadError={loadError}
                     onCategorySelect={setSelectedCategory}
                     getCategoryName={getCategoryName}
                 />

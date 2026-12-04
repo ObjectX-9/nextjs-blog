@@ -59,6 +59,7 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
   const [categories, setCategories] = useState<BrowserCategory[]>([]);
   const [cacheArticles, setCacheArticles] = useState<Record<string, ArticleListItem[]>>({});
   const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesFailed, setCategoriesFailed] = useState(false);
   const [failedCategory, setFailedCategory] = useState<string | null>(null);
   const showArticles = !isMobileView || currentView === 'articles';
   const activeCategory = categories.find(({ categoryId }) => categoryId === selectedCategory);
@@ -75,6 +76,7 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
     const { signal } = controller;
     queueMicrotask(() => {
       if (signal.aborted) return;
+      setCategoriesFailed(false);
       const requestedCategoryId = new URLSearchParams(window.location.search).get('category') ?? undefined;
       const startsOnMobile = window.matchMedia(MOBILE_QUERY).matches;
       const initialData = collection || (startsOnMobile && !requestedCategoryId)
@@ -83,7 +85,10 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
 
       initialData
         .catch((error) => {
-          if (!signal.aborted) console.error('加载文章分类失败:', error);
+          if (!signal.aborted) {
+            console.error('加载文章分类失败:', error);
+            setCategoriesFailed(true);
+          }
           return { categories: [], articles: null };
         })
         .then(({ categories: items, articles }) => {
@@ -154,6 +159,10 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
   }
 
   const filteredArticles = [...(curSelectArticles ?? []), ...(activeCategory?.notes ?? [])];
+  const categoryError = categoriesFailed ? '分类暂时无法加载，请稍后刷新重试。' : undefined;
+  const loadError = sourceId && sourceId === failedCategory
+    ? '分类文章暂时无法加载，请稍后刷新重试。'
+    : filteredArticles.length === 0 ? categoryError : undefined;
 
   const renderMobileView = () => (
     <MobileView
@@ -161,6 +170,8 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
       categories={categories}
       selectedCategory={selectedCategory}
       loading={loading}
+      loadError={loadError}
+      categoryError={categoryError}
       filteredArticles={filteredArticles}
       handleCategorySelect={handleCategorySelect}
       handleBack={handleBack}
@@ -175,6 +186,8 @@ export default function ArticleBrowser({ collection }: { collection?: ArticleCol
       categories={categories}
       selectedCategory={selectedCategory}
       loading={loading}
+      loadError={loadError}
+      categoryError={categoryError}
       filteredArticles={filteredArticles}
       handleCategorySelect={handleCategorySelect}
       handleArticleClick={handleArticleClick}

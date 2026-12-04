@@ -21,6 +21,7 @@ export const ImagePreview = ({
     onClose
 }: ImagePreviewProps) => {
     const [failedSrc, setFailedSrc] = useState<string>();
+    const [loadedSrc, setLoadedSrc] = useState<string>();
     const dialogRef = useRef<HTMLDialogElement>(null);
 
     useLayoutEffect(() => {
@@ -47,7 +48,7 @@ export const ImagePreview = ({
             }}
             onClick={onClose}
         >
-            <div className="relative w-full h-full max-w-4xl max-h-[90vh] flex items-center justify-center p-4">
+            <div className="relative w-full h-full max-w-4xl max-h-[90dvh] flex items-center justify-center p-4">
                 {/* 关闭按钮 */}
                 <button
                     className="absolute top-4 right-4 grid size-11 place-items-center text-white bg-black bg-opacity-50 rounded-full z-10 hover:bg-opacity-70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black motion-reduce:transition-none"
@@ -72,6 +73,11 @@ export const ImagePreview = ({
 
                 {/* 图片容器 */}
                 <div className="relative w-full h-full">
+                    {failedSrc !== src && loadedSrc !== src && (
+                        <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center px-4 text-center text-sm text-white/80">
+                            正在加载图片
+                        </p>
+                    )}
                     {failedSrc === src ? (
                         <p role="status" className="grid h-full place-items-center px-4 text-center text-sm text-white/80">
                             图片暂时无法加载
@@ -83,7 +89,10 @@ export const ImagePreview = ({
                         sizes="(min-width: 896px) 864px, calc(100vw - 32px)"
                         className="object-contain"
                         onClick={(e) => e.stopPropagation()}
-                        onLoad={() => setFailedSrc(undefined)}
+                        onLoad={() => {
+                            setLoadedSrc(src);
+                            setFailedSrc(undefined);
+                        }}
                         onError={() => setFailedSrc(src)}
                         priority
                     />}
@@ -92,7 +101,13 @@ export const ImagePreview = ({
                 {/* 图片信息 */}
                 {alt && (
                     <div className="absolute bottom-4 left-4 right-4 text-center">
-                        <div className="bg-black bg-opacity-50 text-white px-4 py-2 rounded-lg text-sm [overflow-wrap:anywhere]">
+                        <div
+                            role="region"
+                            aria-label="图片说明"
+                            tabIndex={0}
+                            onClick={(event) => event.stopPropagation()}
+                            className="max-h-[30dvh] overflow-y-auto overscroll-contain bg-black bg-opacity-50 text-white px-4 py-2 rounded-lg text-sm [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                        >
                             {alt}
                         </div>
                     </div>

@@ -91,6 +91,7 @@
 
 .links {
   width: 60%;
+  min-width: 0;
   list-style: none;
   padding: 0;
 }
@@ -98,6 +99,7 @@
 .links li {
   position: relative;
   line-height: 1.8;
+  overflow-wrap: anywhere;
 }
 
 .links a {

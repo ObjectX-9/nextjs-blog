@@ -52,10 +52,10 @@ export default function Travel() {
 
     if (error) {
         return (
-            <main className="flex-1 h-screen overflow-hidden">
+            <main className="flex-1 h-dvh overflow-hidden">
                 <div className="h-full overflow-y-auto custom-scrollbar-thin px-4 sm:px-4 py-8 sm:py-16">
                     <div className="w-full max-w-4xl mx-auto">
-                        <div className="text-red-500">Error: {error}</div>
+                        <p role="alert" className="text-sm text-gray-600">旅行记录暂时无法加载，请稍后刷新重试。</p>
                     </div>
                 </div>
             </main>
@@ -63,7 +63,7 @@ export default function Travel() {
     }
 
     return (
-        <main className="flex-1 h-screen overflow-hidden">
+        <main className="flex-1 h-dvh overflow-hidden">
             <div className="h-full overflow-y-auto custom-scrollbar-thin px-4 sm:px-4 py-8 sm:py-16">
                 <div className="w-full max-w-4xl mx-auto">
                     <PageHeader
@@ -97,8 +97,8 @@ export default function Travel() {
                     })}
 
                     {travelRecords.length === 0 && (
-                        <div className="text-center text-gray-500 mt-16">
-                            <div className="text-6xl mb-4">✈️</div>
+                        <div role="status" className="text-center text-gray-500 mt-16">
+                            <div aria-hidden="true" className="text-6xl mb-4">✈️</div>
                             <div className="text-lg mb-2">还没有旅行记录</div>
                             <div className="text-sm">开始记录你的旅行足迹吧！</div>
                         </div>

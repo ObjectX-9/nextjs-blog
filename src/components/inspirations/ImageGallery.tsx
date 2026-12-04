@@ -9,13 +9,14 @@ interface ImageGalleryProps {
 /**
  * 图片预览组件，支持桌面端和移动端
  */
-export const ImageGallery: React.FC<ImageGalleryProps> = ({
+export const ImageGallery = React.memo(function ImageGallery({
   images,
   isMobile = false
-}) => {
+}: ImageGalleryProps) {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState(() => new Set<string>());
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [loadedPreview, setLoadedPreview] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const previewOpen = Boolean(previewImage && images?.length);
 
@@ -35,6 +36,7 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
 
   const handleImageClick = (img: string) => {
     setPreviewFailed(false);
+    setLoadedPreview(null);
     setPreviewImage(img);
   };
 
@@ -106,7 +108,7 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
           }}
           onClick={closePreview}
         >
-          <div className="relative w-full h-full max-w-4xl max-h-[90vh] flex items-center justify-center p-4">
+          <div className="relative w-full h-full max-w-4xl max-h-[90dvh] flex items-center justify-center p-4">
             <button
               aria-label="关闭图片预览"
               className="absolute top-4 right-4 grid size-11 place-items-center text-white bg-black bg-opacity-50 rounded-full z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
@@ -118,6 +120,11 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
               </svg>
             </button>
             <div className="relative w-full h-full">
+              {!previewFailed && loadedPreview !== previewImage && (
+                <p role="status" className="pointer-events-none absolute inset-0 grid place-items-center px-4 text-center text-sm text-white/80">
+                  正在加载图片
+                </p>
+              )}
               {previewFailed ? (
                 <p role="status" className="grid h-full place-items-center px-4 text-center text-sm text-white/80">
                   图片暂时无法加载
@@ -131,6 +138,7 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
                   sizes="(min-width: 896px) 864px, calc(100vw - 32px)"
                   className="object-contain"
                   onClick={(e) => e.stopPropagation()}
+                  onLoad={() => setLoadedPreview(previewImage)}
                   onError={() => setPreviewFailed(true)}
                 />
               )}
@@ -140,6 +148,6 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
       )}
     </>
   );
-};
+});
 
 export default ImageGallery;

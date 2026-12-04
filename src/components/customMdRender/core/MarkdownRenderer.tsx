@@ -28,6 +28,11 @@ import 'prismjs/components/prism-sql';
 import { ImagePreview, useImagePreview } from '../components/ImagePreview';
 
 const getHtmlRenderers = (imageBasePath?: string): CustomHTMLRenderer => ({
+  table: (_node, context) => {
+    const token = context.origin?.() ?? null;
+    if (!token || Array.isArray(token) || token.type !== 'openTag') return token;
+    return { ...token, attributes: { ...token.attributes, tabindex: '0' } };
+  },
   image: (_node, context) => {
     const token = context.origin?.() ?? null;
     if (!token || Array.isArray(token) || token.type !== 'openTag') return token;
@@ -101,6 +106,12 @@ export const MarkdownRenderer = ({
       renderedContent.current = content;
     }
   }, [content]);
+
+  useEffect(() => {
+    viewerElementRef.current?.querySelectorAll('pre').forEach((block) => {
+      block.tabIndex = 0;
+    });
+  }, [content, imageBasePath]);
 
   return (
     <>

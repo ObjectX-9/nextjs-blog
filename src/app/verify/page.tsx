@@ -19,6 +19,7 @@ export default function VerifyPage() {
   const [remainingTime, setRemainingTime] = useState<string>("");
   const [isMobile, setIsMobile] = useState(false);
   const [showCopyTip, setShowCopyTip] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [captchaInfo, setCaptchaInfo] = useState<CaptchaInfo | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +27,7 @@ export default function VerifyPage() {
   const hasInitialized = useRef(false);
   const lastRefreshTime = useRef<number>(0);
   const cooldownInterval = useRef<NodeJS.Timeout | null>(null);
+  const copyTipTimer = useRef<NodeJS.Timeout>();
 
   // 从localStorage获取上次刷新时间
   useEffect(() => {
@@ -154,6 +156,7 @@ export default function VerifyPage() {
 
     // 组件卸载时清理定时器
     return () => {
+      clearTimeout(copyTipTimer.current);
       if (cooldownInterval.current) {
         clearInterval(cooldownInterval.current);
       }
@@ -176,10 +179,15 @@ export default function VerifyPage() {
 
     try {
       await navigator.clipboard.writeText(captchaInfo.code);
+      setCopyFailed(false);
       setShowCopyTip(true);
-      setTimeout(() => setShowCopyTip(false), 2000);
+      clearTimeout(copyTipTimer.current);
+      copyTipTimer.current = setTimeout(() => setShowCopyTip(false), 2000);
     } catch (err) {
       console.error("复制失败:", err);
+      clearTimeout(copyTipTimer.current);
+      setShowCopyTip(false);
+      setCopyFailed(true);
     }
   };
 
@@ -224,8 +232,8 @@ export default function VerifyPage() {
   const renderContent = () => {
     if (isLoading) {
       return (
-        <div className="text-center py-12">
-          <div className="inline-flex items-center justify-center w-10 h-10 border-3 border-gray-300 border-t-gray-600 rounded-full animate-spin mb-4"></div>
+        <div role="status" className="text-center py-12">
+          <div aria-hidden="true" className="inline-flex items-center justify-center w-10 h-10 border-[3px] border-gray-300 border-t-gray-600 rounded-full motion-safe:animate-spin mb-4"></div>
           <div className="text-gray-600 text-sm font-medium">正在生成验证码...</div>
         </div>
       );
@@ -240,11 +248,12 @@ export default function VerifyPage() {
             </svg>
           </div>
           <div className="text-gray-900 font-medium mb-2">获取失败</div>
-          <div className="text-gray-500 text-sm mb-6">{error}</div>
+          <div role="alert" className="text-gray-500 text-sm mb-6 [overflow-wrap:anywhere]">{error}</div>
           <button
+            type="button"
             onClick={() => fetchCaptchaInfo(true)} // 错误时强制刷新
             disabled={refreshCooldown > 0}
-            className={`inline-flex items-center px-5 py-2.5 text-sm font-medium text-white bg-gray-700 rounded hover:bg-gray-800 focus:ring-2 focus:ring-gray-300 transition-all shadow-md hover:shadow-lg ${refreshCooldown > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
+            className={`inline-flex min-h-11 items-center px-5 py-2.5 text-sm font-medium text-white bg-gray-700 rounded hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700 transition-[background-color,box-shadow] shadow-md hover:shadow-lg motion-reduce:transition-none ${refreshCooldown > 0 ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
             <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -299,44 +308,47 @@ export default function VerifyPage() {
         {/* 验证码显示 */}
         <div className="text-center">
           <div className="text-sm text-gray-600 font-medium mb-4 uppercase tracking-wide">您的验证码</div>
-          <div
+          <button
+            type="button"
+            aria-label={`复制验证码 ${captchaInfo.code}`}
             onClick={handleCopy}
-            className="relative group p-8 bg-white hover:bg-gray-50 border border-gray-200 rounded cursor-pointer transition-all duration-300 select-all shadow-sm hover:shadow-md"
+            className="relative group w-full p-8 bg-white hover:bg-gray-50 border border-gray-200 rounded cursor-pointer transition-[background-color,box-shadow] duration-300 select-all shadow-sm hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700 motion-reduce:transition-none"
           >
-            <div className="text-2xl sm:text-3xl md:text-4xl font-mono font-bold tracking-[0.3em] text-gray-800 mb-3 break-all">
+            <span className="block text-2xl sm:text-3xl md:text-4xl font-mono font-bold tracking-[0.3em] text-gray-800 mb-3 break-all">
               {captchaInfo?.code || "加载中..."}
-            </div>
-            <div className="text-xs text-gray-500 flex items-center justify-center font-medium">
-              <svg className="w-3.5 h-3.5 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            </span>
+            <span className="text-xs text-gray-500 flex items-center justify-center font-medium">
+              <svg aria-hidden="true" className="w-3.5 h-3.5 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
               </svg>
               点击复制
-            </div>
+            </span>
 
             {/* 复制成功提示 */}
             {showCopyTip && (
-              <div className="absolute inset-0 flex items-center justify-center bg-gray-800/90 rounded transform transition-all duration-300 scale-100">
-                <div className="text-white text-sm font-medium flex items-center">
-                  <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <span role="status" className="absolute inset-0 flex items-center justify-center bg-gray-800/90 rounded">
+                <span className="text-white text-sm font-medium flex items-center">
+                  <svg aria-hidden="true" className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                   </svg>
                   已复制到剪贴板
-                </div>
-              </div>
+                </span>
+              </span>
             )}
-          </div>
+          </button>
+          {copyFailed && <p role="alert" className="mt-3 text-sm text-red-600">复制失败，请重试。</p>}
         </div>
 
         {/* 倒计时显示 */}
         <div className="bg-white border border-gray-200 rounded p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center text-gray-600">
-              <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center text-gray-600">
+              <svg aria-hidden="true" className="w-5 h-5 mr-2 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
               <span className="text-sm font-medium">有效期</span>
             </div>
-            <div className="font-mono font-medium text-gray-800">
+            <div className="min-w-0 font-mono font-medium text-gray-800 tabular-nums [overflow-wrap:anywhere]">
               {remainingTime}
             </div>
           </div>
@@ -345,9 +357,10 @@ export default function VerifyPage() {
         {/* 刷新按钮 */}
         <div className="text-center">
           <button
+            type="button"
             onClick={() => fetchCaptchaInfo()}
             disabled={refreshCooldown > 0 || isLoading}
-            className={`inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-50 focus:ring-2 focus:ring-gray-200 transition-colors ${(refreshCooldown > 0 || isLoading) ? 'opacity-50 cursor-not-allowed' : ''}`}
+            className={`inline-flex min-h-11 items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-700 transition-colors motion-reduce:transition-none ${(refreshCooldown > 0 || isLoading) ? 'opacity-50 cursor-not-allowed' : ''}`}
           >
             <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -360,9 +373,9 @@ export default function VerifyPage() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-gray-100 flex flex-col items-center justify-center p-0">
+    <div className="min-h-dvh w-full bg-gray-100 flex flex-col items-center justify-center p-0">
       {/* 内容区域 - 占满整个屏幕 */}
-      <div className="w-full h-full min-h-screen flex flex-col items-center justify-center p-4 md:p-8">
+      <div className="w-full h-full min-h-dvh flex flex-col items-center justify-center p-4 md:p-8">
         <div className="w-full max-w-lg">
           {/* 主卡片 */}
           <div className="bg-white shadow-md border border-gray-200 rounded overflow-hidden">
