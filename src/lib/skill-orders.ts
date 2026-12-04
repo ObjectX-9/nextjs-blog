@@ -4,6 +4,7 @@ import type { NextResponse } from "next/server";
 import type { Filter } from "mongodb";
 import { currentSkillAccount, type SkillAccount } from "@/lib/skill-buyer-auth";
 import { getDb } from "@/lib/mongodb";
+import { skillOrdersCollection } from "@/lib/skill-order-store";
 import { getSkillCollection, workSkillId, workSkillsCollection } from "@/lib/work-skills";
 import { queryPaidSkillOrder, refundSkillZpayOrder, skillZpayConfig } from "@/lib/skill-zpay";
 
@@ -70,9 +71,7 @@ export async function currentSkillBuyerContext() {
 
 type SkillBuyerContext = { account: SkillAccount | null; guest: string | null };
 
-export async function skillOrdersCollection() {
-  return (await getDb()).collection<SkillOrder>("skillOrders");
-}
+export { skillOrdersCollection } from "@/lib/skill-order-store";
 
 async function skillOrderClaims() {
   return (await getDb()).collection<{ _id: string; buyerHash: string; orderId: string }>("skillOrderClaims");

@@ -1,6 +1,7 @@
 import { skillPurchaseEmail } from "@/lib/skill-email-templates";
 import { sendSkillEmail, skillEmailEnabled } from "@/lib/skill-email";
-import { skillOrdersCollection, type SkillOrder } from "@/lib/skill-orders";
+import { skillOrdersCollection } from "@/lib/skill-order-store";
+import type { SkillOrder } from "@/lib/skill-orders";
 import { skillPriceAmount } from "@/lib/skill-price";
 import { createSkillReceiptDownload, skillReceiptDownloadEnabled } from "@/lib/skill-receipt-download";
 import { skillStoreOrigin } from "@/lib/skill-zpay";
