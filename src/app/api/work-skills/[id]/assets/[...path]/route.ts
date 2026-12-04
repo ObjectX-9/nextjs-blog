@@ -1,5 +1,7 @@
 import { getArchiveImageType, readArchiveImage } from "@/lib/work-skill-archive";
-import { getSkillCollections, workSkillId, workSkillsCollection } from "@/lib/work-skills";
+import { getSkillCollections, publicWorkSkillArchive, workSkillId, workSkillsCollection } from "@/lib/work-skills";
+
+export const dynamic = "force-dynamic";
 
 const imageCache = new Map<string, ArrayBuffer>();
 const pendingImages = new Map<string, Promise<ArrayBuffer | null>>();
@@ -14,7 +16,7 @@ function loadArchive(id: ReturnType<typeof workSkillId>, archiveVersion?: string
 
   const request = workSkillsCollection().then(async (collection) => {
     const skill = await collection.findOne(
-      { _id: id, hidden: { $ne: true }, archiveVersion: archiveVersion ?? { $exists: false } },
+      { ...publicWorkSkillArchive, _id: id, archiveVersion: archiveVersion ?? { $exists: false } },
       { projection: { archive: 1 } },
     );
     const bytes = skill?.archive.value();
@@ -50,10 +52,12 @@ export async function GET(_request: Request, { params }: { params: { id: string;
   const id = workSkillId(params.id);
   if (typeof id === "string") await getSkillCollections();
   const skill = await (await workSkillsCollection()).findOne(
-    { _id: id, hidden: { $ne: true }, ...(requestedVersion ? { archiveVersion: requestedVersion } : {}) },
+    { ...publicWorkSkillArchive, _id: id, ...(requestedVersion ? { archiveVersion: requestedVersion } : {}) },
     { projection: { archiveVersion: 1 } },
   );
-  if (!skill) return new Response(null, { status: 404 });
+  if (!skill) {
+    return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
 
   const key = `${id}/${skill.archiveVersion ?? ""}/${path}`;
   const image = imageCache.get(key) ?? await loadImage(id, path, key, skill.archiveVersion);
@@ -71,7 +75,7 @@ export async function GET(_request: Request, { params }: { params: { id: string;
   return new Response(image, {
     headers: {
       "Content-Type": contentType,
-      "Cache-Control": skill.archiveVersion && !requestedVersion ? "public, no-cache" : "public, max-age=86400",
+      "Cache-Control": "public, no-cache",
       "X-Content-Type-Options": "nosniff",
     },
   });

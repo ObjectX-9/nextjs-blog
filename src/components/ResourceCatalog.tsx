@@ -6,10 +6,12 @@ import Link from "next/link";
 import { ArrowLeft, ChevronRight, Download, FileText, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import CopyPromptButton from "@/components/CopyPromptButton";
+import SkillProductCover from "@/components/SkillProductCover";
 import MediaCardSkeleton from "@/components/MediaCardSkeleton";
 import { Skeleton, SkeletonStatus } from "@/components/ui/skeleton";
 
 const coverSizes = "(min-width: 2300px) 22vw, (min-width: 1740px) 26vw, (min-width: 1280px) calc(50vw - 317px), (min-width: 1024px) calc(100vw - 562px), calc(100vw - 34px)";
+const productActionClass = "h-9 gap-1 rounded-full px-1.5 shadow-none [&>svg]:hidden [&>svg]:size-3.5 [&>svg]:shrink-0 min-[420px]:[&>svg]:block";
 
 export interface CatalogCategory {
   id: string;
@@ -25,6 +27,7 @@ export interface CatalogCategory {
     promptLabel?: string;
     optimizeCover?: boolean;
     coverBackground?: string;
+    product?: { category?: string; price?: string; purchasePending?: boolean };
   }[];
 }
 
@@ -37,11 +40,13 @@ interface ResourceCatalogProps {
   additionalCategories?: CatalogCategory[];
   framedCovers?: boolean;
   loading?: boolean;
+  ordersHref?: string;
+  productCatalog?: boolean;
 }
 
 export default function ResourceCatalog({
   title, description, allLabel, searchPlaceholder, categories: resourceCategories,
-  additionalCategories = [], framedCovers = false, loading = false,
+  additionalCategories = [], framedCovers = false, loading = false, ordersHref, productCatalog = false,
 }: ResourceCatalogProps) {
   const [categoryId, setCategoryId] = useState("all");
   const [showMobileList, setShowMobileList] = useState(false);
@@ -61,6 +66,14 @@ export default function ResourceCatalog({
       )
     : category.items, [category.items, searchTerm]);
 
+  const gridClass = productCatalog
+    ? "grid max-w-[84rem] grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4 xl:gap-6"
+    : "blog-card-grid grid gap-4 xl:grid-cols-2 xl:gap-6";
+
+  function markCoverFailed(url: string) {
+    setFailedCovers((previous) => new Set(previous).add(url));
+  }
+
   const selectCategory = (id: string) => {
     setCategoryId(id);
     setQuery("");
@@ -73,6 +86,7 @@ export default function ResourceCatalog({
       <aside className={`${showMobileList ? "hidden lg:block" : "block"} blog-section-sidebar custom-scrollbar-thin w-full shrink-0 overflow-y-auto p-4 pb-24 lg:w-64 lg:border-r lg:border-gray-200 lg:pb-4`}>
         <h1 className="mb-1 text-2xl font-bold lg:text-lg">{title}</h1>
         <p className="mb-6 text-sm text-gray-600">{description}</p>
+        {ordersHref && <Link href={ordersHref} className="mb-5 inline-flex min-h-9 items-center text-sm font-medium underline underline-offset-4">我的订单</Link>}
         <nav aria-label="内容分类" className="space-y-2">
           <h2 className="mb-2 text-sm font-medium text-gray-600">{additionalCategories.length ? "类型" : "分类"}</h2>
           {categories.map(({ id, name, items }, index) => (
@@ -115,12 +129,49 @@ export default function ResourceCatalog({
         </div>
 
         {loading ? (
-          <div className="blog-card-grid grid gap-4 xl:grid-cols-2 xl:gap-6">
+          <div className={gridClass}>
             {[0, 1, 2].map((index) => <MediaCardSkeleton key={index} />)}
           </div>
         ) : items.length ? (
-          <div className="blog-card-grid grid gap-4 xl:grid-cols-2 xl:gap-6">
-            {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, promptLabel, optimizeCover, coverBackground }) => (
+          <div className={gridClass}>
+            {items.map(({ id, title, description, href, imageUrl, downloadUrl, promptText, promptLabel, optimizeCover, coverBackground, product }) => product ? (
+              <article key={id} className="flex min-w-0 flex-col rounded-3xl border border-zinc-200 bg-white p-3 shadow-sm transition-shadow hover:shadow-md motion-reduce:transition-none">
+                <Link href={href} prefetch={false} aria-labelledby={`skill-product-${id}`}
+                  className="group block flex-1 rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+                  <SkillProductCover src={imageUrl && !failedCovers.has(imageUrl) ? imageUrl : undefined}
+                    bare background={coverBackground} sizes="(min-width: 1024px) 430px, calc(100vw - 56px)"
+                    onError={imageUrl ? () => markCoverFailed(imageUrl) : undefined} />
+                  <div className="px-2 pb-4 pt-4">
+                    {product.category && <p className="mb-1.5 text-xs font-medium text-zinc-600">{product.category}</p>}
+                    <h3 id={`skill-product-${id}`} className="text-[1.0625rem] font-semibold leading-snug tracking-tight text-zinc-950 [overflow-wrap:anywhere] group-hover:underline group-hover:underline-offset-4">
+                      {title}
+                    </h3>
+                    <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-zinc-600 [overflow-wrap:anywhere]">{description}</p>
+                  </div>
+                </Link>
+                <div className={`mx-2 border-t border-zinc-100 pb-1 pt-3 ${promptText || downloadUrl ? "space-y-2.5" : "flex items-center justify-between gap-3"}`}>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-lg font-semibold leading-none tracking-tight text-zinc-950 tabular-nums">
+                      {product.purchasePending ? "暂未开放" : product.price ?? "免费"}
+                    </span>
+                    {!product.purchasePending && product.price && <span className="text-xs text-zinc-600">单件买断</span>}
+                  </div>
+                  <div className={promptText || downloadUrl ? "flex gap-1.5 [&>*]:grow" : undefined}>
+                    <Button asChild size="sm" className={productActionClass}>
+                      <Link href={href} prefetch={false} aria-label={`查看 ${title} 的产品详情`}>产品详情 <ChevronRight size={14} aria-hidden="true" /></Link>
+                    </Button>
+                    {promptText && <CopyPromptButton text={promptText} label={promptLabel} className={productActionClass} />}
+                    {downloadUrl && (
+                      <Button asChild variant="outline" size="sm" className={productActionClass}>
+                        <a href={downloadUrl} download aria-label={`下载 ${title} ZIP`}>
+                          <Download size={16} aria-hidden="true" /> 下载 ZIP
+                        </a>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            ) : (
               <article key={id} className="blog-glass-card flex min-w-0 flex-col overflow-hidden rounded-lg border border-gray-200 transition-shadow hover:shadow-lg motion-reduce:transition-none">
                 <Link href={href} prefetch={false} className="block flex-1 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2">
                   <div
@@ -137,7 +188,7 @@ export default function ResourceCatalog({
                           height={framedCovers ? 0 : undefined}
                           unoptimized={!optimizeCover}
                           sizes={coverSizes}
-                          onError={() => setFailedCovers((previous) => new Set(previous).add(imageUrl))}
+                          onError={() => markCoverFailed(imageUrl)}
                           className={framedCovers
                             ? "h-auto max-h-full w-auto max-w-full flex-none rounded-2xl shadow-md"
                             : coverBackground ? "object-contain p-[6%]" : "object-cover"}

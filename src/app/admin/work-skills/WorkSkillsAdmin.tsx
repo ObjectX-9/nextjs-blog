@@ -10,10 +10,13 @@ import { FolderPlus, Upload } from "lucide-react";
 import { Button as AppButton } from "@/components/ui/button";
 import CopyPromptButton from "@/components/CopyPromptButton";
 import { getCatalogSkills, skillCoverBackgrounds, type CatalogSkill } from "@/app/business/work-skills";
-import type { SkillCategory, SkillCollection } from "@/lib/work-skills";
+import type { SkillBestPractices, SkillCategory, SkillCollection, SkillSaleMode } from "@/lib/work-skills";
 import { request } from "@/utils/request";
 import { skillAgentCommand } from "@/lib/skill-agent-command";
+import { parseSkillPrice, skillPriceAmount } from "@/lib/skill-price";
 import CreateCategoryDialog from "@/app/admin/components/CreateCategoryDialog";
+import { getSkillDemoVideoUrls, parseSkillDemoVideo } from "@/lib/skill-product-media";
+import SkillProductContentFields from "./SkillProductContentFields";
 
 export default function WorkSkillsAdmin({ skillCollections: initialCollections }: { skillCollections: SkillCollection[] }) {
   const [skillCollections, setSkillCollections] = useState(initialCollections);
@@ -29,6 +32,12 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
   const [loadRevision, setLoadRevision] = useState(0);
   const [editing, setEditing] = useState<CatalogSkill | null>();
   const [categoryId, setCategoryId] = useState("");
+  const [sale, setSale] = useState<SkillSaleMode>("pending");
+  const [price, setPrice] = useState("");
+  const [publicPreview, setPublicPreview] = useState("");
+  const [bestPractices, setBestPractices] = useState<SkillBestPractices>({ image: "", video: "" });
+  const [demoVideoUrls, setDemoVideoUrls] = useState<string[]>([]);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [zipFile, setZipFile] = useState<RcFile>();
   const [coverFile, setCoverFile] = useState<RcFile>();
   const [draft, setDraft] = useState({ title: "", description: "" });
@@ -65,6 +74,12 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
   function openForm(skill: CatalogSkill | null) {
     previewRequest.current?.abort();
     setCategoryId(skill?.categoryId ?? skillCollections[0]?.categories[0]?.id ?? "");
+    setSale(!skill || skill.purchasePending ? "pending" : skill.priceFen ? "paid" : "free");
+    setPrice(skill?.priceFen ? skillPriceAmount(skill.priceFen) : "");
+    setPublicPreview(skill?.publicPreview?.trim() || skill?.description || "");
+    setBestPractices(skill?.bestPractices ?? { image: "", video: "" });
+    setDemoVideoUrls(skill ? getSkillDemoVideoUrls(skill) : []);
+    setUploadingMedia(false);
     setZipFile(undefined);
     setCoverFile(undefined);
     setDraft({ title: skill?.title ?? "", description: skill?.description ?? "" });
@@ -133,7 +148,7 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || parsingZip || editing === undefined) return;
+    if (busy || parsingZip || uploadingMedia || editing === undefined) return;
 
     const data = new FormData(event.currentTarget);
     const collection = getCollection(categoryId);
@@ -142,6 +157,39 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
       return;
     }
     data.set("categoryId", categoryId);
+    const isVerticalSkill = collection.href === "/vertical-skills";
+    const eligibleForSale = isVerticalSkill && !editing?.bundled;
+    const paid = sale === "paid";
+    if (!eligibleForSale && (paid || (editing?.purchasePending && sale === "pending"))) {
+      setError("单件买断和暂未开放仅用于垂类 Skills。移动到当前集合前，请明确选择免费下载。");
+      return;
+    }
+    if (paid && !parseSkillPrice(price)) {
+      setError("请输入大于 0、最多两位小数的人民币价格。");
+      return;
+    }
+    if (eligibleForSale || editing?.priceFen || editing?.purchasePending) {
+      data.set("sale", sale);
+    }
+    if (paid) data.set("price", price);
+    if (isVerticalSkill) {
+      const introduction = publicPreview.trim();
+      if (!introduction) {
+        setError("请填写产品详情介绍。");
+        return;
+      }
+      const videos = demoVideoUrls.map((url) => url.trim()).filter(Boolean);
+      const invalidVideo = demoVideoUrls.findIndex((url) => url.trim() && !parseSkillDemoVideo(url));
+      if (invalidVideo >= 0) {
+        setError(`第 ${invalidVideo + 1} 个视频地址无效，请填写 B 站视频地址或 HTTPS 的 MP4、WebM 直链。`);
+        return;
+      }
+      data.set("publicPreview", introduction);
+      data.set("bestPracticeImage", bestPractices.image);
+      data.set("bestPracticeVideo", bestPractices.video);
+      data.set("demoVideoUrls", videos[0] ?? "");
+      for (const video of videos.slice(1)) data.append("demoVideoUrls", video);
+    }
     if (!editing && !zipFile) {
       setError("请先选择 ZIP 文件。");
       return;
@@ -173,9 +221,10 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
 
   function confirmDelete(skill: CatalogSkill) {
     modal.confirm({
-      title: `删除「${skill.title}」？`,
-      content: skill.bundled ? "此条目将从公开目录移除。" : "条目及上传的 ZIP 将被删除。",
-      okText: "删除",
+      title: `${skill.publishedForSale ? "下架" : "删除"}「${skill.title}」？`,
+      content: skill.publishedForSale ? "商品将从目录移除，已有订单仍可访问已购 ZIP。"
+        : skill.bundled ? "此条目将从公开目录移除。" : "条目及上传的 ZIP 将被删除。",
+      okText: skill.publishedForSale ? "下架" : "删除",
       okType: "danger",
       cancelText: "取消",
       async onOk() {
@@ -200,12 +249,15 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
   const collections = editing?.bundled
     ? skillCollections.filter((collection) => collection === getCollection(editing.categoryId))
     : skillCollections;
+  const isVerticalSkill = getCollection(categoryId)?.href === "/vertical-skills";
+  const canSell = isVerticalSkill && !editing?.bundled;
 
   return (
     <div className="min-w-0 space-y-5">
       <div className="admin-page-heading">
         <h1>Skills 管理</h1>
         <div className="flex flex-wrap gap-2">
+          <AppButton asChild variant="outline" className="admin-action"><Link href="/admin/work-skills/orders">商品订单</Link></AppButton>
           <AppButton type="button" variant="outline" className="admin-action gap-2" disabled={busy || !collections.length}
             onClick={() => { setCategoryNotice(""); setAddingCategory(true); }}>
             <FolderPlus size={16} aria-hidden /> 新增分类
@@ -242,15 +294,17 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
                 <div className="flex flex-1 flex-col gap-4 p-4 sm:p-5">
                   <div className="min-w-0 space-y-1 break-words">
                     <Link href={`${collection?.href ?? "/work-skills"}/${skill.id}`} className="font-semibold hover:underline">{skill.title}</Link>
-                    <p className="text-sm text-muted-foreground">{collection?.title} · {category?.name ?? skill.categoryId}</p>
+                    <p className="text-sm text-muted-foreground">{collection?.title} · {category?.name ?? skill.categoryId}
+                      {collection?.href === "/vertical-skills" && (skill.purchasePending ? " · 暂未开放" : skill.priceFen ? ` · ¥${skillPriceAmount(skill.priceFen)}` : " · 免费")}
+                    </p>
                   </div>
                   <p className="flex-1 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">{skill.description}</p>
                   <div className="grid grid-cols-3 gap-2 [&>button]:h-auto [&>button]:min-h-8 [&>button]:gap-1.5 [&>button]:whitespace-normal [&>button]:px-2 [&>button]:py-1 [&_svg]:shrink-0">
-                    <CopyPromptButton text={skillAgentCommand(skill.id, skill.title)} label="复制执行指令" />
+                    <CopyPromptButton text={skillAgentCommand(skill.id, skill.title, Boolean(skill.priceFen || skill.purchasePending))} label="复制执行指令" />
                     <AppButton type="button" variant="outline" size="sm" disabled={busy} onClick={() => openForm(skill)}>编辑</AppButton>
                     <AppButton type="button" variant="outline" size="sm" disabled={busy}
                       className="border-destructive/40 text-destructive hover:bg-destructive/5 hover:text-destructive"
-                      onClick={() => confirmDelete(skill)}>删除</AppButton>
+                      onClick={() => confirmDelete(skill)}>{skill.publishedForSale ? "下架" : "删除"}</AppButton>
                   </div>
                 </div>
               </li>
@@ -334,10 +388,32 @@ export default function WorkSkillsAdmin({ skillCollections: initialCollections }
                 <span>简介</span>
                 <Input.TextArea required name="description" value={draft.description} onChange={(event) => updateDraft("description", event.target.value)} rows={3} maxLength={300} />
               </label>
+              {isVerticalSkill && (
+                <SkillProductContentFields introduction={publicPreview} onIntroductionChange={setPublicPreview}
+                  bestPractices={bestPractices} onBestPracticesChange={setBestPractices}
+                  videoUrls={demoVideoUrls} onVideoUrlsChange={setDemoVideoUrls} onUploadingChange={setUploadingMedia} disabled={busy} />
+              )}
+              {(canSell || sale === "paid" || Boolean(editing?.priceFen || editing?.purchasePending)) && (
+                <div className="space-y-3 rounded-lg border border-border p-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1 text-sm font-medium">
+                      <label htmlFor="skill-sale-mode">销售方式</label>
+                      <Select<SkillSaleMode> id="skill-sale-mode" className="w-full" value={sale} onChange={setSale}
+                        options={[{ value: "pending", label: "暂未开放" }, { value: "free", label: "免费下载" }, { value: "paid", label: "单件买断" }]} />
+                    </div>
+                    {sale === "paid" && (
+                      <label className="block space-y-1 text-sm font-medium">
+                        <span>价格（元）</span>
+                        <Input required inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} placeholder="例如 19.90" />
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
               {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
               <div className="flex justify-end gap-2 border-t border-border pt-4">
                 <Button onClick={closeForm}>取消</Button>
-                <Button type="primary" htmlType="submit" loading={busy} disabled={parsingZip}>{editing ? "保存修改" : "上传 ZIP"}</Button>
+                <Button type="primary" htmlType="submit" loading={busy} disabled={parsingZip || uploadingMedia}>{editing ? "保存修改" : "上传 ZIP"}</Button>
               </div>
             </fieldset>
           </form>
