@@ -87,19 +87,17 @@ export function skillLoginEmail(code: string, expiresInMinutes: number) {
     text: `你的登录验证码是 ${code}，${expiresInMinutes} 分钟内有效。\n\n${safety}`,
     html: ticket({
       subject,
-      preheader: `登录验证码 ${expiresInMinutes} 分钟内有效。`,
+      preheader: `请在 ObjectX 输入验证码，${expiresInMinutes} 分钟内有效。`,
       badge: "登录凭证",
-      heading: "确认这次登录",
-      intro: "在 ObjectX 垂类 Skills 页面输入下方验证码。",
-      content: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+      heading: "邮箱登录验证码",
+      intro: "回到 ObjectX 垂类 Skills 页面，输入下方 6 位验证码。",
+      content: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f5f5f4"
+        style="width:100%;background-color:#f5f5f4;border-radius:12px;border-collapse:separate;">
         <tr>
-          <td valign="middle" style="padding-right:10px;">
-            <p style="margin:0;color:#bdbdbd;font-family:${sans};font-size:12px;line-height:20px;">验证码</p>
-            <p class="code" style="margin:2px 0 0;color:#fafafa;font-family:${mono};font-size:38px;line-height:1.25;font-weight:700;letter-spacing:4px;white-space:nowrap;">${escapeHtml(code)}</p>
-          </td>
-          <td width="28%" valign="middle" style="padding-left:12px;border-left:1px solid #454545;white-space:nowrap;">
-            <p style="margin:0;color:#bdbdbd;font-family:${sans};font-size:11px;line-height:19px;">有效期</p>
-            <p style="margin:3px 0 0;color:#ffffff;font-family:${sans};font-size:16px;line-height:24px;font-weight:700;">${expiresInMinutes} 分钟</p>
+          <td align="center" style="padding:18px 12px 16px;">
+            <p style="margin:0;color:#454545;font-family:${sans};font-size:12px;line-height:20px;font-weight:600;letter-spacing:1px;">一次性验证码</p>
+            <p class="code" dir="ltr" style="margin:3px 0 9px;color:#171717;font-family:${mono};font-size:40px;line-height:1.25;font-weight:700;letter-spacing:5px;white-space:nowrap;">${escapeHtml(code)}</p>
+            <span style="display:inline-block;padding:3px 10px;border:1px solid #d9d9d8;border-radius:14px;color:#404040;font-family:${sans};font-size:12px;line-height:18px;">${expiresInMinutes} 分钟内有效</span>
           </td>
         </tr>
       </table>`,
