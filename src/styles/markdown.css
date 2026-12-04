@@ -207,10 +207,14 @@
 /* 表格样式 */
 .markdown-content table {
   width: 100%;
+  max-width: 100%;
   border-collapse: collapse;
   margin: 1em 0;
   display: block;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #9ca3af transparent;
   border: 1px solid #dfe2e5;
   font-size: 0.9em;
 }
@@ -220,6 +224,7 @@
   border: 1px solid #dfe2e5;
   padding: 0.6em 1em;
   text-align: left;
+  vertical-align: top;
 }
 
 .markdown-content th {

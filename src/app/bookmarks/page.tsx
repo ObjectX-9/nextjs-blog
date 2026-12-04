@@ -23,8 +23,10 @@ export default function Bookmarks() {
     Record<string, number>
   >({});
   const [isLoading, setIsLoading] = useState(true);
+  const [overviewFailed, setOverviewFailed] = useState(false);
   const [showMobileList, setShowMobileList] = useState(false);
   const [loadingCategory, setLoadingCategory] = useState<string | null>(null);
+  const [failedCategory, setFailedCategory] = useState<string | null>(null);
 
   // 搜索相关状态
   const [searchResults, setSearchResults] = useState<IBookmark[]>([]);
@@ -50,6 +52,7 @@ export default function Bookmarks() {
   }, []);
 
   useLayoutEffect(() => {
+    setOverviewFailed(false);
     const applyOverview = ({ categories: stats, bookmarks }: BookmarkOverview) => {
       setCategories(stats.map(({ categoryId, categoryName }) => ({
         _id: categoryId,
@@ -84,7 +87,10 @@ export default function Bookmarks() {
           if (!signal.aborted) applyOverview(overview);
         })
         .catch((error) => {
-          if (!signal.aborted) console.error("Failed to load bookmarks:", error);
+          if (!signal.aborted) {
+            console.error("Failed to load bookmarks:", error);
+            setOverviewFailed(true);
+          }
         })
         .finally(() => {
           if (!signal.aborted) setIsLoading(false);
@@ -102,12 +108,16 @@ export default function Bookmarks() {
     const controller = new AbortController();
     const { signal } = controller;
     setLoadingCategory(selectedCategory);
+    setFailedCategory(null);
     bookmarksBusiness.getBookmarks({ categoryId: selectedCategory }, signal)
       .then((bookmarks) => {
         if (!signal.aborted) saveCategoryBookmarks(selectedCategory, bookmarks);
       })
       .catch((error) => {
-        if (!signal.aborted) console.error("Failed to load bookmarks:", error);
+        if (!signal.aborted) {
+          console.error("Failed to load bookmarks:", error);
+          setFailedCategory(selectedCategory);
+        }
       })
       .finally(() => {
         if (!signal.aborted) setLoadingCategory(null);
@@ -123,7 +133,7 @@ export default function Bookmarks() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-white flex-1">
+      <div className="min-h-dvh bg-white flex-1">
         <div className="lg:hidden">
           <BookmarksSkeleton isMobile={true} />
         </div>
@@ -134,21 +144,32 @@ export default function Bookmarks() {
     );
   }
 
+  if (overviewFailed) {
+    return (
+      <div role="alert" className="flex h-dvh min-w-0 flex-1 items-center justify-center bg-white px-4 text-center text-gray-500">
+        书签暂时无法加载，请稍后刷新重试。
+      </div>
+    );
+  }
+
   const viewProps = {
     categories,
     selectedCategory,
     setSelectedCategory,
     bookmarks: displayBookmarks,
     categoryBookmarkCounts,
-    searchBox: <SearchBox onSearchResults={handleSearchResults} />,
+    searchBox: <SearchBox onSearchResults={handleSearchResults} initialQuery={searchQuery} />,
     displayTitle,
     isSearchMode,
     showSearchBox,
     toggleSearchBox,
     loading: !isSearchMode && loadingCategory !== null && loadingCategory === selectedCategory && !categoryBookmarks,
+    loadError: !isSearchMode && failedCategory !== null && failedCategory === selectedCategory
+      ? categoryBookmarks ? "分类更新失败，当前显示上次加载的内容。" : "分类书签暂时无法加载，请稍后刷新重试。"
+      : undefined,
   };
   return (
-    <div className="min-h-screen bg-white flex-1">
+    <div className="min-h-dvh bg-white flex-1">
       {isMobile ? (
         <MobileBookmarksView
           {...viewProps}

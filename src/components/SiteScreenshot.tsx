@@ -119,6 +119,11 @@ export default function SiteScreenshot({ url, title, sizes, className, unoptimiz
                     className="rounded-lg object-contain"
                     onError={() => {
                         clearCache(`project_screenshots_${url}`);
+                        retryAfter.set(url, Date.now() + SCREENSHOT_RETRY_DELAY);
+                        if (retryAfter.size > FAILED_SCREENSHOT_LIMIT) {
+                            const oldest = retryAfter.keys().next().value;
+                            if (oldest !== undefined) retryAfter.delete(oldest);
+                        }
                         setImage(undefined);
                     }}
                 />

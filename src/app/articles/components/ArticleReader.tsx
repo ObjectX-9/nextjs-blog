@@ -2,6 +2,7 @@
 
 import ReadingSkeleton from "@/components/ReadingSkeleton";
 import { useState, useEffect, useMemo, useRef } from "react";
+import { isAxiosError } from "axios";
 import type { Article } from "@/app/model/article";
 import "@/styles/markdown.css";
 import { useRouter } from "next/navigation";
@@ -34,6 +35,7 @@ type ArticleReaderProps =
 export default function ArticleReader({ id, note }: ArticleReaderProps) {
   const [fetchedArticle, setArticle] = useState<Article | null>(null);
   const [loading, setLoading] = useState(!note);
+  const [articleFailed, setArticleFailed] = useState(false);
   const article = note ?? fetchedArticle;
   const [showToc, setShowToc] = useState(true);
   const [showSidebar, setShowSidebar] = useState(false);
@@ -91,6 +93,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
     queueMicrotask(() => {
       if (signal.aborted) return;
       setLoading(true);
+      setArticleFailed(false);
       setArticle(null);
       scrollState.current = { top: 0, headerVisible: true };
       setIsHeaderVisible(true);
@@ -106,7 +109,10 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
           }, 500);
         })
         .catch((error) => {
-          if (!signal.aborted) console.error("获取文章失败:", error);
+          if (!signal.aborted) {
+            console.error("获取文章失败:", error);
+            setArticleFailed(!isAxiosError(error) || error.response?.status !== 404);
+          }
         })
         .finally(() => {
           if (!signal.aborted) setLoading(false);
@@ -219,11 +225,12 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
 
     return (
       <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-        <div className="bg-white rounded-lg w-[400px] relative">
+        <div className="bg-white rounded-lg w-[400px] max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain relative [overflow-wrap:anywhere]">
           {/* 关闭按钮 */}
           <button
             onClick={handleBack}
-            className="absolute right-2 top-2 text-gray-400 hover:text-gray-600"
+            aria-label={note?.backLabel ?? "返回上一页"}
+            className="absolute right-2 top-2 grid size-11 place-items-center rounded-md text-gray-500 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
           >
             <svg
               className="w-6 h-6"
@@ -240,7 +247,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
             </svg>
           </button>
 
-          <div className="p-8">
+          <div className="px-6 pb-6 pt-14 sm:px-8 sm:pb-8">
             {/* 标题部分 */}
             <div className="text-center mb-6">
               <h2 className="text-lg font-normal mb-2">
@@ -257,7 +264,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
             {/* 二维码部分 */}
             <div className="bg-gray-50 p-4 rounded-lg mb-6">
               {site && site.wechatGroup ? (
-                <div className="relative w-[200px] h-[200px] mx-auto">
+                <div className="relative w-[200px] max-w-full aspect-square mx-auto">
                   <Image
                     src={site.wechatGroup}
                     alt="微信群二维码"
@@ -269,28 +276,32 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
                   />
                 </div>
               ) : (
-                <div className="w-[200px] h-[200px] mx-auto flex items-center justify-center text-gray-400">
+                <div className="w-[200px] max-w-full aspect-square mx-auto flex items-center justify-center text-gray-400">
                   加载中...
                 </div>
               )}
             </div>
 
             {/* 验证码输入部分 */}
-            <div className="flex gap-2">
+            <form className="flex gap-2" onSubmit={(event) => {
+              event.preventDefault();
+              void handleVerification();
+            }}>
               <input
                 type="text"
                 value={verificationCode}
                 onChange={(e) => setVerificationCode(e.target.value)}
                 placeholder="请输入验证码"
-                className="flex-1 px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
+                aria-label="文章验证码"
+                className="min-w-0 flex-1 px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
               <button
-                onClick={handleVerification}
-                className="px-6 py-2 bg-black text-white rounded hover:bg-[#ff7875] transition-colors"
+                type="submit"
+                className="shrink-0 px-6 py-2 bg-black text-white rounded hover:bg-[#ff7875] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
               >
                 提交
               </button>
-            </div>
+            </form>
 
             {verificationError && (
               <p className="text-[#ff4d4f] text-sm mt-2 text-center">
@@ -324,7 +335,8 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
         {/* 返回按钮 */}
         <button
           onClick={handleBack}
-          className="fixed top-4 left-4 z-50 p-2 bg-white rounded-lg shadow-lg"
+          aria-label={note?.backLabel ?? "返回上一页"}
+          className="fixed top-4 left-4 z-50 grid size-11 place-items-center bg-white rounded-lg shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
         >
           <svg
             className="w-6 h-6"
@@ -343,7 +355,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
 
         {/* 固定在顶部的标题和目录 */}
         <div
-          className={`blog-glass-float fixed top-0 left-0 right-0 bg-white z-10 transition-transform duration-300 ${isHeaderVisible ? "translate-y-0" : "-translate-y-full"
+          className={`blog-glass-float fixed top-0 left-0 right-0 bg-white z-10 transition-transform duration-300 has-[:focus-visible]:translate-y-0 motion-reduce:transition-none ${isHeaderVisible ? "translate-y-0" : "-translate-y-full"
             }`}
         >
           <div className="p-4 border-b">
@@ -362,7 +374,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
               className="flex items-center rounded-sm text-gray-600 hover:text-black mb-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
             >
               <svg
-                className={`w-4 h-4 mr-2 transition-transform ${showToc ? "rotate-0" : "-rotate-90"
+                className={`w-4 h-4 mr-2 transition-transform motion-reduce:transition-none ${showToc ? "rotate-0" : "-rotate-90"
                   }`}
                 fill="none"
                 stroke="currentColor"
@@ -392,6 +404,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
                         <button
                           key={index}
                           type="button"
+                          tabIndex={showToc ? 0 : -1}
                           className="block min-h-9 w-full rounded-sm text-left text-gray-700 hover:text-black [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
                           style={{ paddingLeft: `${(level - 1) * 1}rem` }}
                           onClick={() => {
@@ -445,7 +458,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
     if (!article) return null;
     return (
       // 桌面端样式
-      <div className="relative min-h-screen w-full">
+      <div className="relative min-h-dvh w-full">
         {/* 右侧固定目录 */}
         <div
           id="article-desktop-toc"
@@ -453,13 +466,14 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
           className={`blog-glass-float fixed top-0 right-0 w-[var(--blog-toc-width)] h-dvh bg-white shadow-lg transition-[transform,visibility] duration-300 motion-reduce:transition-none ${showSidebar ? "visible translate-x-0" : "invisible translate-x-full"
             }`}
         >
-          <div className="sticky top-0 h-screen overflow-y-auto custom-scrollbar-thin">
+          <div className="sticky top-0 h-dvh overflow-y-auto custom-scrollbar-thin">
             <div className="p-6 border-b flex items-center justify-between">
               <h2 className="text-lg font-medium text-gray-900">目录</h2>
               <button
                 onClick={() => setShowSidebar(false)}
+                tabIndex={showSidebar ? 0 : -1}
                 aria-label="关闭文章目录"
-                className="text-gray-500 hover:text-gray-700"
+                className="grid size-11 shrink-0 place-items-center rounded-full text-gray-500 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500"
               >
                 <svg
                   className="w-5 h-5"
@@ -479,7 +493,8 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
             <div className="p-6 border-b">
               <button
                 onClick={handleReturnToList}
-                className="flex items-center text-sm text-gray-600 hover:text-blue-600 transition-colors duration-150"
+                tabIndex={showSidebar ? 0 : -1}
+                className="flex min-h-11 items-center rounded-sm text-sm text-gray-600 hover:text-blue-600 transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
               >
                 <svg
                   className="w-4 h-4 mr-2"
@@ -503,6 +518,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
                     <button
                       key={index}
                       type="button"
+                      tabIndex={showSidebar ? 0 : -1}
                       className={`group flex min-h-9 w-full items-center rounded-sm py-1.5 text-left ${level === 1
                         ? "text-gray-900 font-medium"
                         : "text-gray-600"
@@ -523,8 +539,8 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
 
         {/* 主要内容区域 */}
         <div
-          className={`transition-[margin] duration-300 ${showSidebar ? "mr-[var(--blog-toc-width)]" : "mr-0"
-            } border-r h-screen overflow-y-auto custom-scrollbar-thin`}
+          className={`transition-[margin] duration-300 motion-reduce:transition-none ${showSidebar ? "mr-[var(--blog-toc-width)]" : "mr-0"
+            } border-r h-dvh overflow-y-auto custom-scrollbar-thin`}
         >
           <div className="blog-reading-column max-w-4xl mx-auto py-8 px-8 relative">
             {!showSidebar && (
@@ -533,7 +549,7 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
                 aria-label="打开文章目录"
                 aria-controls="article-desktop-toc"
                 aria-expanded={showSidebar}
-                className="blog-glass-float fixed right-4 top-4 bg-white p-2 rounded-full shadow-lg text-gray-500 hover:text-gray-700 transition-colors duration-150"
+                className="blog-glass-float fixed right-4 top-4 grid size-11 place-items-center bg-white rounded-full shadow-lg text-gray-500 hover:text-gray-700 transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
               >
                 <svg
                   className="w-5 h-5"
@@ -575,14 +591,14 @@ export default function ArticleReader({ id, note }: ArticleReaderProps) {
 
   if (!article) {
     return (
-      <div className="flex items-center justify-center h-full text-gray-500">
-        文章不存在
+      <div role={articleFailed ? "alert" : "status"} className="flex items-center justify-center h-full px-4 text-center text-gray-500">
+        {articleFailed ? "文章暂时无法加载，请稍后刷新重试。" : "文章不存在"}
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen w-full">
+    <div className="min-h-dvh w-full">
       {renderVerificationModal()}
       {isMobileView ? renderMobileView() : renderDesktopView()}
     </div>

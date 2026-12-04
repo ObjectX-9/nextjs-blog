@@ -17,7 +17,12 @@ export function FitnessRecordCard({ record }: FitnessRecordCardProps) {
         const modal = imageModalRef.current;
         if (!imageModalOpen || !modal) return;
         modal.showModal();
-        return () => modal.close();
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        return () => {
+            modal.close();
+            document.body.style.overflow = previousOverflow;
+        };
     }, [imageModalOpen]);
 
     const formatDate = (dateString: string) => {
@@ -196,7 +201,7 @@ export function FitnessRecordCard({ record }: FitnessRecordCardProps) {
                         <button
                             onClick={closeImageModal}
                             aria-label="关闭图片预览"
-                            className="absolute -top-12 right-0 text-white text-xl font-bold hover:text-gray-300 z-10"
+                            className="fixed top-4 right-4 grid size-11 place-items-center rounded-full bg-black/50 text-white text-xl font-bold hover:text-gray-300 z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                         >
                             ✕
                         </button>
@@ -206,7 +211,7 @@ export function FitnessRecordCard({ record }: FitnessRecordCardProps) {
                             width={800}
                             height={600}
                             className="max-w-full max-h-[80vh] object-contain rounded-lg"
-                            sizes="80vw"
+                            sizes="(min-width: 832px) 800px, calc(100vw - 32px)"
                         />
                         {record.images[expandedImages].caption && (
                             <p className="text-white text-center mt-4 text-sm">
@@ -223,7 +228,7 @@ export function FitnessRecordCard({ record }: FitnessRecordCardProps) {
                                         e.stopPropagation();
                                         setExpandedImages(expandedImages > 0 ? expandedImages - 1 : (record.images?.length || 1) - 1);
                                     }}
-                                    className="absolute left-4 top-1/2 -translate-y-1/2 text-white text-2xl font-bold hover:text-gray-300 bg-black bg-opacity-50 rounded-full w-10 h-10 flex items-center justify-center"
+                                    className="absolute left-4 top-1/2 -translate-y-1/2 text-white text-2xl font-bold hover:text-gray-300 bg-black bg-opacity-50 rounded-full size-11 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                                 >
                                     ‹
                                 </button>
@@ -233,11 +238,11 @@ export function FitnessRecordCard({ record }: FitnessRecordCardProps) {
                                         e.stopPropagation();
                                         setExpandedImages((expandedImages + 1) % (record.images?.length || 1));
                                     }}
-                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-white text-2xl font-bold hover:text-gray-300 bg-black bg-opacity-50 rounded-full w-10 h-10 flex items-center justify-center"
+                                    className="absolute right-4 top-1/2 -translate-y-1/2 text-white text-2xl font-bold hover:text-gray-300 bg-black bg-opacity-50 rounded-full size-11 flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                                 >
                                     ›
                                 </button>
-                                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex space-x-2">
+                                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex max-w-full flex-wrap justify-center gap-1">
                                     {record.images.map((_, index) => (
                                         <button
                                             key={index}
@@ -247,9 +252,10 @@ export function FitnessRecordCard({ record }: FitnessRecordCardProps) {
                                                 e.stopPropagation();
                                                 setExpandedImages(index);
                                             }}
-                                            className={`w-2 h-2 rounded-full transition-colors ${index === expandedImages ? 'bg-white' : 'bg-white bg-opacity-50'
-                                                }`}
-                                        />
+                                            className="grid size-6 shrink-0 place-items-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                                        >
+                                            <span aria-hidden="true" className={`size-2 rounded-full ${index === expandedImages ? 'bg-white' : 'bg-white/50'}`} />
+                                        </button>
                                     ))}
                                 </div>
                             </>

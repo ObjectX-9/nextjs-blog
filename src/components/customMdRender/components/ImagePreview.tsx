@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 
 interface ImagePreviewProps {
@@ -21,35 +21,36 @@ export const ImagePreview = ({
     onClose
 }: ImagePreviewProps) => {
     const [failedSrc, setFailedSrc] = useState<string>();
+    const dialogRef = useRef<HTMLDialogElement>(null);
 
-    // 支持键盘ESC关闭
-    useEffect(() => {
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') {
-                onClose();
-            }
-        };
-
-        document.addEventListener('keydown', handleKeyDown);
-        // 防止背景滚动
+    useLayoutEffect(() => {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        dialog.showModal();
         const previousOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
 
         return () => {
-            document.removeEventListener('keydown', handleKeyDown);
+            dialog.close();
             document.body.style.overflow = previousOverflow;
         };
-    }, [onClose]);
+    }, []);
 
     return (
-        <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-80 backdrop-blur-sm"
+        <dialog
+            ref={dialogRef}
+            aria-label="图片预览"
+            className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 p-0 z-50 flex items-center justify-center bg-black bg-opacity-80 backdrop-blur-sm backdrop:bg-transparent"
+            onCancel={(event) => {
+                event.preventDefault();
+                onClose();
+            }}
             onClick={onClose}
         >
             <div className="relative w-full h-full max-w-4xl max-h-[90vh] flex items-center justify-center p-4">
                 {/* 关闭按钮 */}
                 <button
-                    className="absolute top-4 right-4 text-white bg-black bg-opacity-50 rounded-full p-2 z-10 hover:bg-opacity-70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black motion-reduce:transition-none"
+                    className="absolute top-4 right-4 grid size-11 place-items-center text-white bg-black bg-opacity-50 rounded-full z-10 hover:bg-opacity-70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black motion-reduce:transition-none"
                     onClick={onClose}
                     aria-label="关闭图片预览"
                 >
@@ -91,7 +92,7 @@ export const ImagePreview = ({
                 {/* 图片信息 */}
                 {alt && (
                     <div className="absolute bottom-4 left-4 right-4 text-center">
-                        <div className="bg-black bg-opacity-50 text-white px-4 py-2 rounded-lg text-sm">
+                        <div className="bg-black bg-opacity-50 text-white px-4 py-2 rounded-lg text-sm [overflow-wrap:anywhere]">
                             {alt}
                         </div>
                     </div>
@@ -102,7 +103,7 @@ export const ImagePreview = ({
                     ESC 键关闭
                 </div>
             </div>
-        </div>
+        </dialog>
     );
 };
 

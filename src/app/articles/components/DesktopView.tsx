@@ -56,6 +56,7 @@ export const DesktopView = (props: DesktopViewProps) => {
               <h2 className="text-lg font-bold">{title ?? '技术文档'}</h2>
               {!title && <Link
                 href="/api/rss?type=articles"
+                prefetch={false}
                 target="_blank"
                 className="text-orange-500 hover:text-orange-600"
                 title="订阅全部文章"
@@ -64,11 +65,11 @@ export const DesktopView = (props: DesktopViewProps) => {
               </Link>}
             </div>
             {categories.map((category) => (
+              <div key={category.categoryId} className="relative group mt-2">
               <button
-                key={category.categoryId}
                 aria-pressed={selectedCategory === category.categoryId}
                 onClick={() => handleCategorySelect(category.categoryId)}
-                className={`w-full text-left pl-2 pr-2 pt-[2px] pb-[2px] mt-2 rounded-lg relative group focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500 ${selectedCategory === category.categoryId
+                className={`w-full text-left pl-2 ${selectedCategory === category.categoryId && category.sourceId ? 'pr-9' : 'pr-2'} pt-[2px] pb-[2px] rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500 ${selectedCategory === category.categoryId
                   ? "bg-black text-white"
                   : "hover:bg-gray-50"
                   }`}
@@ -101,20 +102,21 @@ export const DesktopView = (props: DesktopViewProps) => {
                       }`}>
                       {category.count} 篇
                     </span>
-                    {selectedCategory === category.categoryId && category.sourceId && (
-                      <Link
-                        href={`/api/rss?type=articles&categoryId=${category.sourceId}`}
-                        target="_blank"
-                        onClick={(e: React.MouseEvent<HTMLAnchorElement>) => e.stopPropagation()}
-                        className="text-orange-500 hover:text-orange-600 ml-2"
-                        title={`订阅 ${category.categoryName} 分类`}
-                      >
-                        <RssIcon className="w-3 h-3" isSelected={true} />
-                      </Link>
-                    )}
                   </div>
                 </div>
               </button>
+              {selectedCategory === category.categoryId && category.sourceId && (
+                <Link
+                  href={`/api/rss?type=articles&categoryId=${category.sourceId}`}
+                  prefetch={false}
+                  target="_blank"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 grid size-6 place-items-center rounded-sm text-orange-500 hover:text-orange-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-400"
+                  title={`订阅 ${category.categoryName} 分类`}
+                >
+                  <RssIcon className="w-3 h-3" isSelected={true} />
+                </Link>
+              )}
+              </div>
             ))}
           </nav>
         </div>
@@ -130,6 +132,7 @@ export const DesktopView = (props: DesktopViewProps) => {
               {activeCategory?.sourceId && (
                 <Link
                   href={`/api/rss?type=articles&categoryId=${activeCategory.sourceId}`}
+                  prefetch={false}
                   target="_blank"
                   className="text-black hover:text-orange-600"
                   title="订阅当前分类"
@@ -145,11 +148,17 @@ export const DesktopView = (props: DesktopViewProps) => {
                 {notesTitle && 'href' in article && article._id === activeCategory?.notes?.[0]?._id && (
                   <h3 className="mb-2 px-2 text-sm font-medium text-gray-600">{notesTitle}</h3>
                 )}
-                <button
-                  onClick={() => handleArticleClick(article)}
-                  className="w-full text-left p-2 rounded-lg mb-2 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
+                <div
+                  className="relative w-full text-left p-2 rounded-lg mb-2 hover:bg-gray-100"
                 >
-                  <div className="flex flex-col">
+                  <button
+                    type="button"
+                    aria-label={article.title}
+                    title={article.title}
+                    onClick={() => handleArticleClick(article)}
+                    className="absolute inset-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
+                  />
+                  <div className="pointer-events-none flex flex-col">
                     <span className="font-medium truncate" title={article.title}>{article.title}</span>
                     {'href' in article ? (
                       <span className="mt-1 truncate text-sm opacity-60">{article.summary}</span>
@@ -159,7 +168,7 @@ export const DesktopView = (props: DesktopViewProps) => {
                           {new Date(article.createdAt).toLocaleDateString()}
                         </span>
                         <div className="flex shrink-0 items-center text-gray-500 text-xs tabular-nums gap-4">
-                          <div className="flex min-w-8 items-center justify-center">
+                          <div className="pointer-events-auto relative z-10 flex min-w-8 items-center justify-center">
                             <LikeButton articleId={article._id?.toString() || ""} initialLikes={article.likes || 0} />
                           </div>
                           <div className="flex min-w-8 items-center justify-center">
@@ -169,7 +178,7 @@ export const DesktopView = (props: DesktopViewProps) => {
                       </div>
                     )}
                   </div>
-                </button>
+                </div>
               </Fragment>
             ))}
             {!loading && !filteredArticles.length && (

@@ -46,8 +46,8 @@ export default function GuestbookPage() {
     ];
 
     return (
-        <div className="h-screen w-full overflow-y-auto custom-scrollbar-thin">
-            <div className="max-w-4xl mx-auto px-6 py-8">
+        <div className="h-dvh w-full overflow-y-auto overscroll-contain custom-scrollbar-thin">
+            <div className="max-w-4xl mx-auto px-6 pt-8 pb-24 lg:pb-8">
                 {/* 页面标题 */}
                 <div className="flex items-center justify-between mb-8">
                     <h1 className="text-2xl font-bold">📝 留言板</h1>
@@ -57,8 +57,8 @@ export default function GuestbookPage() {
                 {/* 欢迎卡片 */}
                 <div className="bg-gradient-to-br from-gray-50 to-gray-100 rounded-2xl p-6 mb-8">
                     <div className="flex items-start gap-4">
-                        <div className="text-4xl">👋</div>
-                        <div className="flex-1">
+                        <div className="shrink-0 text-4xl" aria-hidden="true">👋</div>
+                        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                             <h2 className="text-lg font-semibold text-gray-900 mb-2">
                                 你好，欢迎来到留言板！
                             </h2>
@@ -73,9 +73,9 @@ export default function GuestbookPage() {
                                 {features.map((item, index) => (
                                     <span
                                         key={index}
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white rounded-full text-xs text-gray-600 shadow-sm"
+                                        className="inline-flex max-w-full items-center gap-1.5 px-3 py-1.5 bg-white rounded-full text-xs text-gray-600 shadow-sm"
                                     >
-                                        <item.icon size={12} />
+                                        <item.icon size={12} className="shrink-0" aria-hidden="true" />
                                         {item.text}
                                     </span>
                                 ))}

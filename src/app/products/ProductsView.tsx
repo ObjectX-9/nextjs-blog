@@ -123,10 +123,12 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
     const paint = () => {
       devices.forEach((device, slot) => {
         const placement = deviceFrame(slot, position.current, count);
+        if (placement.visibility === "hidden" && device.style.visibility === "hidden") return;
         device.style.setProperty("--device-offset", String(placement["--device-offset"]));
         device.style.setProperty("--device-distance", String(placement["--device-distance"]));
-        device.style.zIndex = String(placement.zIndex);
-        device.style.visibility = placement.visibility;
+        const zIndex = String(placement.zIndex);
+        if (device.style.zIndex !== zIndex) device.style.zIndex = zIndex;
+        if (device.style.visibility !== placement.visibility) device.style.visibility = placement.visibility;
       });
       const centeredSlot = wrapCarouselIndex(Math.round(position.current), count);
       if (centeredSlot !== lastCenterSlot.current) {
@@ -134,12 +136,20 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
         setCenterSlot(centeredSlot);
       }
     };
-    paintFrame.current = paint;
+    let dragFrame: number | undefined;
+    paintFrame.current = () => {
+      if (dragFrame !== undefined) return;
+      dragFrame = window.requestAnimationFrame(() => {
+        dragFrame = undefined;
+        paint();
+      });
+    };
 
     let frame: number | undefined;
     const cleanup = () => {
       paintFrame.current = null;
       if (frame !== undefined) window.cancelAnimationFrame(frame);
+      if (dragFrame !== undefined) window.cancelAnimationFrame(dragFrame);
     };
 
     if (!motionAllowed && targetSlot !== undefined) {
@@ -147,7 +157,7 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
       setTargetSlot(undefined);
     }
     paint();
-    if (!stageVisible || !motionAllowed || (!playing && targetSlot === undefined)) return cleanup;
+    if (isDragging || !stageVisible || !motionAllowed || (!playing && targetSlot === undefined)) return cleanup;
 
     const start = position.current;
     const distance = targetSlot === undefined ? 0 : carouselOffset(targetSlot, start, count);
@@ -175,7 +185,7 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
     };
     frame = window.requestAnimationFrame(advance);
     return cleanup;
-  }, [lineup.length, motionAllowed, playing, showingCover, stageVisible, targetSlot]);
+  }, [isDragging, lineup.length, motionAllowed, playing, showingCover, stageVisible, targetSlot]);
 
   function startDrag(event: PointerEvent<HTMLDivElement>) {
     if (!canDrag || !event.isPrimary || event.button !== 0 || drag.current) return;
@@ -350,7 +360,7 @@ function FitnessCatShowcase({ product, showcase }: { product: Product; showcase:
 
 function ProductCard({ product }: { product: Product }) {
   const { title, description, imageUrl } = product;
-  const [hasImageError, setHasImageError] = useState(false);
+  const [failedImage, setFailedImage] = useState<string>();
   const url = product.url?.trim();
   const experienceUrl = url && /^https?:\/\//i.test(url) ? url : undefined;
   const screenshotPlaceholder = (
@@ -364,7 +374,7 @@ function ProductCard({ product }: { product: Product }) {
     <article className={`${styles.productCard} blog-glass-card`}>
       <div className={styles.productImage}>
         <div className="absolute inset-3 sm:inset-5">
-          {imageUrl && !hasImageError ? (
+          {imageUrl && imageUrl !== failedImage ? (
             <Image
               src={imageUrl}
               alt={`${title}的产品截图`}
@@ -372,7 +382,7 @@ function ProductCard({ product }: { product: Product }) {
               sizes={screenshotSizes}
               unoptimized
               className="object-contain"
-              onError={() => setHasImageError(true)}
+              onError={() => setFailedImage(imageUrl)}
             />
           ) : experienceUrl ? (
             <SiteScreenshot url={experienceUrl} title={`${title}的网页预览`} sizes={screenshotSizes} className="absolute inset-0">
@@ -383,8 +393,8 @@ function ProductCard({ product }: { product: Product }) {
       </div>
 
       <div className={styles.productDetails}>
-        <h3 className="break-words text-xl font-semibold tracking-tight">{title}</h3>
-        {description && <p className="whitespace-pre-line break-words text-sm leading-relaxed text-gray-600">{description}</p>}
+        <h3 className="max-w-full text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">{title}</h3>
+        {description && <p className="max-w-full whitespace-pre-line text-sm leading-relaxed text-gray-600 [overflow-wrap:anywhere]">{description}</p>}
         {experienceUrl && (
           <Button asChild variant="outline" className="mt-auto min-h-10 gap-2 rounded-full">
             <a href={experienceUrl} target="_blank" rel="noopener noreferrer" aria-label={`立即体验 ${title}（在新窗口打开）`}>

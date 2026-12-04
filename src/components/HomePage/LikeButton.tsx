@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { memo, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { showMessage } from "@/components/showMessage";
 import { articlesService } from '@/app/business/articles';
 import { useNearViewport } from '@/hooks/useNearViewport';
@@ -43,7 +43,7 @@ const LikeIcon = ({ isLiked, isLiking }: { isLiked: boolean; isLiking: boolean }
     strokeWidth="2"
     strokeLinecap="round"
     strokeLinejoin="round"
-    className={`flex-shrink-0 ${isLiking ? "animate-pulse" : ""}`}
+    className={`flex-shrink-0 ${isLiking ? "motion-safe:animate-pulse" : ""}`}
     style={{ verticalAlign: 'baseline' }}
     aria-hidden="true"
   >
@@ -56,11 +56,11 @@ interface LikeButtonProps {
   initialLikes: number;
 }
 
-export default function LikeButton({ articleId, initialLikes }: LikeButtonProps) {
+function LikeButton({ articleId, initialLikes }: LikeButtonProps) {
   const [likes, setLikes] = useState(initialLikes);
   const [isLiking, setIsLiking] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
-  const { ref, nearViewport } = useNearViewport<HTMLSpanElement>();
+  const { ref, nearViewport } = useNearViewport<HTMLButtonElement>();
   const loadedArticleId = useRef<string>();
   const pendingLike = useRef(false);
 
@@ -80,7 +80,7 @@ export default function LikeButton({ articleId, initialLikes }: LikeButtonProps)
   }, [articleId, initialLikes, likedStorage, likesStorage, nearViewport]);
 
   // 处理点赞事件
-  const handleLike = useCallback(async (e: React.MouseEvent | React.KeyboardEvent) => {
+  const handleLike = useCallback(async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
 
@@ -108,21 +108,14 @@ export default function LikeButton({ articleId, initialLikes }: LikeButtonProps)
     }
   }, [articleId, isLiked, likedStorage, likes, likesStorage]);
 
-  // 处理键盘事件
-  const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      handleLike(e);
-    }
-  }, [handleLike]);
-
   return (
-    <span
+    <button
+      type="button"
       ref={ref}
-      className={`flex items-center gap-1 ${isLiking ? 'opacity-50' : 'cursor-pointer'}`}
+      className={`flex min-h-6 items-center gap-1 rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500 ${isLiking ? 'opacity-50' : 'cursor-pointer'}`}
       onClick={handleLike}
-      onKeyDown={handleKeyDown}
-      role="button"
-      tabIndex={0}
+      aria-disabled={isLiking}
+      aria-busy={isLiking}
       aria-pressed={isLiked}
       aria-label={isLiked ? "已点赞" : "点赞"}
       title={isLiked ? "您已经点过赞了" : "点赞支持"}
@@ -130,6 +123,8 @@ export default function LikeButton({ articleId, initialLikes }: LikeButtonProps)
     >
       <LikeIcon isLiked={isLiked} isLiking={isLiking} />
       <span>{likes}</span>
-    </span>
+    </button>
   );
 }
+
+export default memo(LikeButton);

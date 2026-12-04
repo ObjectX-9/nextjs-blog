@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 
 interface ImageGalleryProps {
@@ -16,6 +16,20 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState(() => new Set<string>());
   const [previewFailed, setPreviewFailed] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const previewOpen = Boolean(previewImage && images?.length);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!previewOpen || !dialog) return;
+    dialog.showModal();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [previewOpen]);
 
   if (!images || images.length === 0) return null;
 
@@ -82,8 +96,14 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
 
       {/* 图片预览弹窗 */}
       {previewImage && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-80"
+        <dialog
+          ref={dialogRef}
+          aria-label="图片预览"
+          className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 p-0 z-50 flex items-center justify-center bg-black bg-opacity-80 backdrop:bg-transparent"
+          onCancel={(event) => {
+            event.preventDefault();
+            closePreview();
+          }}
           onClick={closePreview}
         >
           <div className="relative w-full h-full max-w-4xl max-h-[90vh] flex items-center justify-center p-4">
@@ -116,7 +136,7 @@ export const ImageGallery: React.FC<ImageGalleryProps> = ({
               )}
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </>
   );

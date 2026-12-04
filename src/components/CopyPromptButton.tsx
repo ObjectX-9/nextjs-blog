@@ -5,20 +5,21 @@ import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export default function CopyPromptButton({ text, label = "复制 Prompt" }: { text: string; label?: string }) {
-  const [status, setStatus] = useState<"idle" | "copied" | "error">("idle");
+  const [feedback, setFeedback] = useState<{ status: "idle" | "copied" | "error" }>({ status: "idle" });
+  const { status } = feedback;
 
   useEffect(() => {
-    if (status === "idle") return;
-    const timer = setTimeout(() => setStatus("idle"), 2200);
+    if (feedback.status === "idle") return;
+    const timer = setTimeout(() => setFeedback({ status: "idle" }), 2200);
     return () => clearTimeout(timer);
-  }, [status]);
+  }, [feedback]);
 
   async function copyPrompt() {
     try {
       await navigator.clipboard.writeText(text);
-      setStatus("copied");
+      setFeedback({ status: "copied" });
     } catch {
-      setStatus("error");
+      setFeedback({ status: "error" });
     }
   }
 

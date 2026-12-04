@@ -24,7 +24,7 @@ export function BookmarksSkeleton({ isMobile = false }: { isMobile?: boolean }) 
   }
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-dvh">
       <SkeletonStatus>正在加载书签</SkeletonStatus>
       <aside className="blog-section-sidebar w-64 shrink-0 border-r bg-white p-4">
         <Skeleton className="mb-5 h-5 w-24" />
@@ -33,7 +33,7 @@ export function BookmarksSkeleton({ isMobile = false }: { isMobile?: boolean }) 
       <main className="blog-content-gutter min-w-0 flex-1 p-8">
         <div className="mb-6 flex items-center justify-between gap-3">
           <Skeleton className="h-7 w-36" />
-          <Skeleton className="size-9 rounded-lg" />
+          <Skeleton className="size-11 shrink-0 rounded-lg" />
         </div>
         <div className="blog-card-grid grid w-full grid-cols-2 gap-6">
           {Array.from({ length: 4 }, (_, index) => <MediaCardSkeleton key={index} />)}

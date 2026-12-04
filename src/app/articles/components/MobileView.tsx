@@ -50,6 +50,7 @@ export const MobileView = (props: MobileViewProps) => {
               <h2 className="text-lg font-bold">{title ?? '技术文档分类'}</h2>
               {!title && <Link
                 href="/api/rss?type=articles"
+                prefetch={false}
                 target="_blank"
                 className="text-orange-500 p-2 hover:bg-orange-50 rounded-lg transition-colors"
                 title="订阅全部文章"
@@ -129,21 +130,11 @@ export const MobileView = (props: MobileViewProps) => {
                   {category.sourceId && <div className="absolute right-4 top-1/2 transform -translate-y-1/2 z-20">
                     <Link
                       href={`/api/rss?type=articles&categoryId=${category.sourceId}`}
+                      prefetch={false}
                       target="_blank"
-                      onClick={(e: React.MouseEvent<HTMLAnchorElement>) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        window.open(`/api/rss?type=articles&categoryId=${category.sourceId}`, '_blank');
-                      }}
-                      onTouchStart={(e: React.TouchEvent<HTMLAnchorElement>) => {
-                        e.stopPropagation();
-                      }}
-                      onTouchEnd={(e: React.TouchEvent<HTMLAnchorElement>) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        window.open(`/api/rss?type=articles&categoryId=${category.sourceId}`, '_blank');
-                      }}
-                      className="p-3 text-orange-500 hover:bg-orange-50 rounded-lg transition-colors touch-manipulation"
+                      rel="noopener noreferrer"
+                      aria-label={`订阅 ${category.categoryName} 分类`}
+                      className="inline-flex size-11 items-center justify-center text-orange-500 hover:bg-orange-50 rounded-lg transition-colors touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500 motion-reduce:transition-none"
                       title={`订阅 ${category.categoryName} 分类`}
                       style={{ WebkitTapHighlightColor: 'transparent' }}
                     >
@@ -191,6 +182,7 @@ export const MobileView = (props: MobileViewProps) => {
               {activeCategory?.sourceId && (
                 <Link
                   href={`/api/rss?type=articles&categoryId=${activeCategory.sourceId}`}
+                  prefetch={false}
                   target="_blank"
                   className="text-orange-500 p-2 hover:bg-orange-50 rounded-lg transition-colors touch-manipulation"
                   title="订阅当前分类"
@@ -214,12 +206,17 @@ export const MobileView = (props: MobileViewProps) => {
                   {notesTitle && 'href' in article && article._id === activeCategory?.notes?.[0]?._id && (
                     <h3 className="px-4 py-3 text-sm font-medium text-gray-600">{notesTitle}</h3>
                   )}
-                  <button
-                    onClick={() => handleArticleClick(article)}
-                    className="w-full text-left p-4 bg-white hover:bg-gray-50 active:bg-gray-100 transition-colors duration-150 touch-manipulation"
+                  <div
+                    className="relative w-full text-left p-4 bg-white hover:bg-gray-50 active:bg-gray-100 transition-colors duration-150 touch-manipulation motion-reduce:transition-none"
                     style={{ WebkitTapHighlightColor: 'transparent' }}
                   >
-                    <div className="flex flex-col space-y-2">
+                    <button
+                      type="button"
+                      aria-label={article.title}
+                      onClick={() => handleArticleClick(article)}
+                      className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
+                    />
+                    <div className="pointer-events-none flex flex-col space-y-2">
                       <h3 className="font-medium text-gray-900 leading-5 line-clamp-2">
                         {article.title}
                       </h3>
@@ -229,26 +226,26 @@ export const MobileView = (props: MobileViewProps) => {
                         </p>
                       )}
                       {!('href' in article) && (
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs text-gray-400">
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                          <span className="shrink-0 text-xs text-gray-500 tabular-nums">
                             {new Date(article.createdAt).toLocaleDateString('zh-CN', {
                               year: 'numeric',
                               month: 'numeric',
                               day: 'numeric'
                             })}
                           </span>
-                          <div className="flex items-center space-x-3 text-xs text-gray-400">
-                            <div className="flex items-center justify-center w-8">
+                          <div className="flex shrink-0 items-center gap-3 text-xs text-gray-500 tabular-nums">
+                            <div className="pointer-events-auto relative z-10 flex min-w-8 items-center justify-center">
                               <LikeButton articleId={article._id?.toString() || ""} initialLikes={article.likes || 0} />
                             </div>
-                            <div className="flex items-center justify-center w-8">
+                            <div className="flex min-w-8 items-center justify-center">
                               <ViewCounter initialViews={article.views || 0} />
                             </div>
                           </div>
                         </div>
                       )}
                     </div>
-                  </button>
+                  </div>
                 </Fragment>
               ))}
               {!loading && !filteredArticles.length && (

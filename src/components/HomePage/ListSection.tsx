@@ -42,17 +42,22 @@ export const ListSection = memo(function ListSection({ title, titleLink, items, 
             const isSameYear = idx === 0 || date.getFullYear() !== new Date(items[idx - 1].createdAt!).getFullYear();
 
             return (
-              <Link
+              <div
                 key={item._id?.toString() || ""}
-                href={`/articles/${item._id?.toString() || ""}`}
-                prefetch={false}
-                className="col-span-6 min-w-0 rounded-sm transition-colors duration-150 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gray-500 motion-reduce:transition-none"
-                onClick={() => trackEvent('article_click', {
-                  category: 'click',
-                  properties: { articleId: item._id, title: item.title }
-                })}
+                className="relative col-span-6 min-w-0 rounded-sm transition-colors duration-150 hover:bg-gray-50 motion-reduce:transition-none"
               >
-                <div className="grid grid-cols-6">
+                <Link
+                  href={`/articles/${item._id?.toString() || ""}`}
+                  prefetch={false}
+                  aria-label={item.title}
+                  title={item.title}
+                  className="absolute inset-0 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gray-500"
+                  onClick={() => trackEvent('article_click', {
+                    category: 'click',
+                    properties: { articleId: item._id, title: item.title }
+                  })}
+                />
+                <div className="pointer-events-none grid grid-cols-6">
                   <div
                     className={`col-span-1 text-left py-4 tabular-nums${!isSameYear ? "" : " border-b border-gray-200"}`}
                   >
@@ -69,11 +74,11 @@ export const ListSection = memo(function ListSection({ title, titleLink, items, 
                       {
                         !isMobile && (
                           <div className="flex shrink-0 items-center gap-3 text-gray-500 text-xs tabular-nums">
-                            <div className="flex items-center justify-start">
-                              <LikeButton articleId={item._id?.toString() || ""} initialLikes={item.likes!} />
+                            <div className="pointer-events-auto relative z-10 flex items-center justify-start">
+                              <LikeButton articleId={item._id?.toString() || ""} initialLikes={item.likes ?? 0} />
                             </div>
                             <div className="flex items-center justify-start cursor-default pointer-events-none">
-                              <ViewCounter initialViews={item.views!} />
+                              <ViewCounter initialViews={item.views ?? 0} />
                             </div>
                           </div>
                         )
@@ -81,7 +86,7 @@ export const ListSection = memo(function ListSection({ title, titleLink, items, 
                     </div>
                   </div>
                 </div>
-              </Link>
+              </div>
             );
           })}
         </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Share2, Link, Check, X } from 'lucide-react';
 
@@ -16,9 +16,11 @@ export default function ShareButton({ title, description = '', url }: ShareButto
     const [qrCodeUrl, setQrCodeUrl] = useState('');
     const [showQrModal, setShowQrModal] = useState(false);
     const [isGeneratingQr, setIsGeneratingQr] = useState(false);
+    const [qrLinkCopied, setQrLinkCopied] = useState(false);
     const [canNativeShare, setCanNativeShare] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
     const shareButtonRef = useRef<HTMLButtonElement>(null);
+    const qrDialogRef = useRef<HTMLDialogElement>(null);
     const qrRequestVersion = useRef(0);
     const copyTimer = useRef<ReturnType<typeof setTimeout>>();
 
@@ -34,21 +36,34 @@ export default function ShareButton({ title, description = '', url }: ShareButto
         qrRequestVersion.current += 1;
     }, []);
 
+    useLayoutEffect(() => {
+        const dialog = qrDialogRef.current;
+        if (!showQrModal || !dialog) return;
+        const shareButton = shareButtonRef.current;
+        const previousOverflow = document.body.style.overflow;
+        dialog.showModal();
+        document.body.style.overflow = 'hidden';
+        return () => {
+            dialog.close();
+            document.body.style.overflow = previousOverflow;
+            shareButton?.focus({ preventScroll: true });
+        };
+    }, [showQrModal]);
+
     useEffect(() => {
-        if (!isOpen && !showQrModal) return;
+        if (!isOpen) return;
 
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key !== 'Escape') return;
             event.preventDefault();
             qrRequestVersion.current += 1;
             setIsOpen(false);
-            setShowQrModal(false);
             shareButtonRef.current?.focus({ preventScroll: true });
         };
 
         document.addEventListener('keydown', handleKeyDown);
         return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, showQrModal]);
+    }, [isOpen]);
 
     // 点击外部关闭菜单
     useEffect(() => {
@@ -86,10 +101,16 @@ export default function ShareButton({ title, description = '', url }: ShareButto
         if (isGeneratingQr) return;
         const requestVersion = ++qrRequestVersion.current;
         setIsGeneratingQr(true);
+        setQrLinkCopied(false);
         try {
-            // 同时复制链接
-            await navigator.clipboard.writeText(shareUrl);
-            if (requestVersion !== qrRequestVersion.current) return;
+            // 复制结果不阻塞二维码生成
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(shareUrl).then(() => {
+                    if (requestVersion === qrRequestVersion.current) setQrLinkCopied(true);
+                }).catch((err) => {
+                    console.error('复制失败:', err);
+                });
+            }
 
             const { default: QRCode } = await import('qrcode');
             if (requestVersion !== qrRequestVersion.current) return;
@@ -212,8 +233,14 @@ export default function ShareButton({ title, description = '', url }: ShareButto
 
             {/* 微信二维码弹窗 - 使用 Portal 渲染到 body */}
             {showQrModal && typeof document !== 'undefined' && createPortal(
-                <div
-                    className="fixed inset-0 bg-black/50 flex items-center justify-center z-[9999]"
+                <dialog
+                    ref={qrDialogRef}
+                    aria-label="微信扫码分享"
+                    className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 p-0 bg-black/50 flex items-center justify-center z-[9999] backdrop:bg-transparent"
+                    onCancel={(event) => {
+                        event.preventDefault();
+                        setShowQrModal(false);
+                    }}
                     onClick={() => setShowQrModal(false)}
                 >
                     <div
@@ -230,9 +257,11 @@ export default function ShareButton({ title, description = '', url }: ShareButto
                             {qrCodeUrl && <img src={qrCodeUrl} alt="分享二维码" className="w-48 h-48" />}
                         </div>
                         <p className="text-center text-sm text-gray-500 mb-2">打开微信扫一扫，分享给好友</p>
-                        <p className="text-center text-xs text-green-600">✓ 链接已复制到剪贴板</p>
+                        <p className={`text-center text-xs ${qrLinkCopied ? 'text-green-600' : 'text-gray-500'}`}>
+                            {qrLinkCopied ? '✓ 链接已复制到剪贴板' : '可直接扫描二维码分享'}
+                        </p>
                     </div>
-                </div>,
+                </dialog>,
                 document.body
             )}
         </div>

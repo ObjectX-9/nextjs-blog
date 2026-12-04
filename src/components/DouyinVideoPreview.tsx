@@ -60,6 +60,7 @@ function loadVideoInfo(url: string) {
 function useDouyinVideo(url: string) {
     const { ref, nearViewport } = useNearViewport<HTMLDivElement>();
     const [result, setResult] = useState<{ url: string; videoInfo?: DouyinVideoInfo; error?: string }>();
+    const [failedPlayback, setFailedPlayback] = useState<DouyinVideoInfo>();
 
     useEffect(() => {
         if (!nearViewport) return;
@@ -91,11 +92,16 @@ function useDouyinVideo(url: string) {
     }, [nearViewport, url]);
 
     const current = result?.url === url ? result : undefined;
-    return { ref, nearViewport, loading: !current, videoInfo: current?.videoInfo, error: current?.error };
+    const playbackFailed = current?.videoInfo !== undefined && failedPlayback === current.videoInfo;
+    return {
+        ref, nearViewport, loading: !current, videoInfo: current?.videoInfo,
+        error: current?.error || (playbackFailed ? '视频加载失败，请查看原视频' : undefined),
+        onPlaybackError: () => setFailedPlayback(current?.videoInfo),
+    };
 }
 
 export function DouyinVideoPreview({ url, className = '', autoPlay }: DouyinVideoPreviewProps) {
-    const { ref, nearViewport, loading, videoInfo, error } = useDouyinVideo(url);
+    const { ref, nearViewport, loading, videoInfo, error, onPlaybackError } = useDouyinVideo(url);
 
     if (loading) {
         return (
@@ -126,6 +132,7 @@ export function DouyinVideoPreview({ url, className = '', autoPlay }: DouyinVide
         <video
             src={proxyUrl}
             controls
+            onError={onPlaybackError}
             autoPlay={autoPlay}
             className={`w-full h-full object-contain bg-black rounded-lg ${className}`}
             poster={videoInfo.coverUrl}
@@ -137,7 +144,7 @@ export function DouyinVideoPreview({ url, className = '', autoPlay }: DouyinVide
 
 // 用于前端展示的抖音视频播放器
 export function DouyinVideoPlayer({ url, title, thumbnail }: { url: string; title?: string; thumbnail?: string }) {
-    const { ref, nearViewport, loading, videoInfo, error } = useDouyinVideo(url);
+    const { ref, nearViewport, loading, videoInfo, error, onPlaybackError } = useDouyinVideo(url);
 
     if (loading) {
         return (
@@ -154,7 +161,7 @@ export function DouyinVideoPlayer({ url, title, thumbnail }: { url: string; titl
         return (
             <div className="relative aspect-video overflow-hidden rounded-lg bg-gray-100 shadow-sm flex items-center justify-center">
                 <div className="text-center p-4">
-                    <p className="text-red-500 text-sm mb-2">视频解析失败</p>
+                    <p className="text-red-500 text-sm mb-2">{videoInfo ? '视频加载失败' : '视频解析失败'}</p>
                     <a
                         href={url}
                         target="_blank"
@@ -189,6 +196,7 @@ export function DouyinVideoPlayer({ url, title, thumbnail }: { url: string; titl
             <video
                 src={proxyUrl}
                 controls
+                onError={onPlaybackError}
                 className="w-full h-full object-contain bg-black"
                 poster={videoInfo.coverUrl || thumbnail}
                 preload="none"

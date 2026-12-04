@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight, Code, Download, ImageIcon, Search } from "lucide-react";
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { isMaterialVideo, materialsPath, type GenerationCategory } from "@/app/ai-practice/generation";
 import CopyPromptButton from "@/components/CopyPromptButton";
 import MaterialExamplePreview from "./MaterialExamplePreview";
@@ -24,7 +24,7 @@ export type Material = {
   exampleId?: MaterialExampleId;
 };
 
-function MaterialCard({ material, label, phonePreview }: {
+const MaterialCard = memo(function MaterialCard({ material, label, phonePreview }: {
   material: Material;
   label?: string;
   phonePreview: boolean;
@@ -107,17 +107,17 @@ function MaterialCard({ material, label, phonePreview }: {
           </a>}
         </div>
         {isMotion ? (
-          <pre id={promptId} hidden={!promptOpen} className={styles.motionPrompt}>{content}</pre>
+          <pre id={promptId} hidden={!promptOpen} tabIndex={0} className={styles.motionPrompt}>{content}</pre>
         ) : (
           <details className={styles.prompt}>
             <summary>查看 Prompt</summary>
-            <pre>{content}</pre>
+            <pre tabIndex={0}>{content}</pre>
           </details>
         )}
       </div>
     </article>
   );
-}
+});
 
 export default function MaterialsGallery({ title, sectionTitle, description, categoryId, overviewCategories, subcategories, materials }: {
   title: string;
@@ -131,13 +131,16 @@ export default function MaterialsGallery({ title, sectionTitle, description, cat
   const [query, setQuery] = useState("");
   const [subcategoryId, setSubcategoryId] = useState("");
   const mobileGallery = categoryId === "mobile-app";
-  const subcategoryNames = new Map(subcategories.map(({ id, name }) => [id, name]));
-  const subcategoryCounts = new Map<string, number>();
-  for (const material of materials) {
-    if (material.subcategoryId) {
-      subcategoryCounts.set(material.subcategoryId, (subcategoryCounts.get(material.subcategoryId) ?? 0) + 1);
+  const subcategoryNames = useMemo(() => new Map(subcategories.map(({ id, name }) => [id, name])), [subcategories]);
+  const subcategoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const material of materials) {
+      if (material.subcategoryId) {
+        counts.set(material.subcategoryId, (counts.get(material.subcategoryId) ?? 0) + 1);
+      }
     }
-  }
+    return counts;
+  }, [materials]);
   const keyword = query.trim().toLowerCase();
   const visible = materials.filter((material) =>
     (!subcategoryId || material.subcategoryId === subcategoryId) &&
@@ -152,11 +155,11 @@ export default function MaterialsGallery({ title, sectionTitle, description, cat
         </div>
         {!categoryId && (
           <nav aria-label="物料栏目" className={styles.categoryList}>
-            <Link href={materialsPath()} aria-current="page" className={styles.categoryLink}>
+            <Link href={materialsPath()} prefetch={false} aria-current="page" className={styles.categoryLink}>
               <span>全部物料</span><span className={styles.categoryCount}>{materials.length}</span>
             </Link>
             {overviewCategories.map(({ id, name, count }) => (
-              <Link key={id} href={materialsPath(id)} className={styles.categoryLink}>
+              <Link key={id} href={materialsPath(id)} prefetch={false} className={styles.categoryLink}>
                 <span>{name}</span><span className={styles.categoryCount}>{count}</span>
               </Link>
             ))}

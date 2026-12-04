@@ -10,13 +10,13 @@ export default function MaterialsLoading({ categoryId }: { categoryId?: string }
   return (
     <main className="flex min-h-dvh min-w-0 flex-1 flex-col bg-white sm:h-dvh sm:flex-row">
       <SkeletonStatus>正在加载物料</SkeletonStatus>
-      <aside className="blog-section-sidebar flex-none border-b border-gray-200 p-4 sm:w-64 sm:border-b-0 sm:border-r sm:p-8">
+      <aside className="blog-section-sidebar custom-scrollbar-thin max-h-[48dvh] flex-none overflow-y-auto border-b border-gray-200 p-4 sm:max-h-none sm:w-64 sm:border-b-0 sm:border-r sm:p-8">
         <p className="mb-2 text-2xl font-bold">{category?.name ?? "AI 物料"}</p>
         <Skeleton className="mb-2 h-3 w-full" />
         <Skeleton className="h-3 w-3/4" />
         <div className="mt-6 space-y-1">
           {[0, 1, 2, 3].map((index) => (
-            <div key={index} className="flex h-10 items-center justify-between gap-2 px-3">
+            <div key={index} className="flex h-11 items-center justify-between gap-2 px-3">
               <Skeleton className="h-4 w-24" />
               <Skeleton className="h-3 w-4" />
             </div>
@@ -28,7 +28,7 @@ export default function MaterialsLoading({ categoryId }: { categoryId?: string }
           <div className={styles.heading}>
             <h1>{category?.name ?? "全部物料"}</h1>
             <div className={styles.headingTools}>
-              <Skeleton className="h-9 w-64 rounded-lg" />
+              <Skeleton className="h-11 w-[17rem] max-w-full rounded-lg" />
               <Skeleton className="h-7 w-16 shrink-0 rounded-full" />
             </div>
           </div>

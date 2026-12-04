@@ -1,17 +1,20 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { IBookmark } from "../model/bookmark";
 import { bookmarksBusiness } from "@/app/business/bookmarks";
 
 interface SearchBoxProps {
     onSearchResults: (results: IBookmark[], isSearching: boolean, query: string) => void;
     placeholder?: string;
+    initialQuery?: string;
 }
 
-export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: SearchBoxProps) {
-    const [query, setQuery] = useState("");
+export function SearchBox({ onSearchResults, placeholder = "搜索书签...", initialQuery = "" }: SearchBoxProps) {
+    const [query, setQuery] = useState(initialQuery);
     const [isSearching, setIsSearching] = useState(false);
+    const [searchFailed, setSearchFailed] = useState(false);
+    const inputRef = useRef<HTMLInputElement>(null);
     const searchTimeoutRef = useRef<NodeJS.Timeout>();
     const pendingSearch = useRef<AbortController>();
     const composing = useRef(false);
@@ -21,6 +24,7 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
         const controller = new AbortController();
         pendingSearch.current = controller;
         setIsSearching(true);
+        setSearchFailed(false);
 
         try {
             const results = await bookmarksBusiness.searchBookmarks(searchQuery, controller.signal);
@@ -28,7 +32,7 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
         } catch (error) {
             if (controller.signal.aborted) return;
             console.error("Search error:", error);
-            onSearchResults([], true, searchQuery);
+            setSearchFailed(true);
         } finally {
             if (pendingSearch.current === controller) {
                 pendingSearch.current = undefined;
@@ -48,6 +52,7 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
         cancelSearch();
         setQuery(value);
         setIsSearching(false);
+        setSearchFailed(false);
 
         if (composing.current) return;
 
@@ -58,7 +63,7 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
 
         // 设置新的搜索计时器（防抖 300ms）
         searchTimeoutRef.current = setTimeout(() => {
-            performSearch(value);
+            performSearch(value.trim());
         }, 300);
     }, [cancelSearch, onSearchResults, performSearch]);
 
@@ -66,16 +71,24 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
     const clearSearch = useCallback(() => {
         composing.current = false;
         updateQuery("");
+        inputRef.current?.focus();
     }, [updateQuery]);
 
     // 组件卸载时清理计时器
     useEffect(() => cancelSearch, [cancelSearch]);
 
+    useLayoutEffect(() => {
+        inputRef.current?.focus({ preventScroll: true });
+    }, []);
+
     return (
         <div className="relative w-full max-w-md">
             <div className="relative">
                 <input
+                    ref={inputRef}
                     type="text"
+                    aria-label="搜索书签"
+                    aria-busy={isSearching}
                     value={query}
                     onChange={(event) => updateQuery(event.currentTarget.value)}
                     onCompositionStart={() => {
@@ -88,7 +101,7 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
                         updateQuery(event.currentTarget.value);
                     }}
                     placeholder={placeholder}
-                    className="w-full px-4 py-2 pl-10 pr-10 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-600 focus:border-transparent"
+                    className="min-h-11 w-full px-4 py-2 pl-10 pr-20 text-base lg:text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-600 focus:border-transparent"
                 />
 
                 {/* 搜索图标 */}
@@ -111,8 +124,10 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
                 {/* 清除按钮 */}
                 {query && (
                     <button
+                        type="button"
+                        aria-label="清除搜索"
                         onClick={clearSearch}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
+                        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-gray-500 hover:text-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-gray-500"
                     >
                         <svg
                             className="h-4 w-4"
@@ -132,11 +147,27 @@ export function SearchBox({ onSearchResults, placeholder = "搜索书签..." }: 
 
                 {/* 加载指示器 */}
                 {isSearching && (
-                    <div className="absolute inset-y-0 right-8 flex items-center">
-                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-gray-500"></div>
+                    <div role="status" aria-label="正在搜索书签" className="pointer-events-none absolute inset-y-0 right-12 flex items-center">
+                        <div aria-hidden="true" className="motion-safe:animate-spin rounded-full h-4 w-4 border-b-2 border-gray-500"></div>
                     </div>
                 )}
             </div>
+            {searchFailed && (
+                <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-red-600">
+                    搜索暂时失败
+                    <button
+                        type="button"
+                        className="min-h-6 rounded-sm underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                        onClick={() => {
+                            cancelSearch();
+                            inputRef.current?.focus();
+                            void performSearch(query.trim());
+                        }}
+                    >
+                        重试
+                    </button>
+                </p>
+            )}
         </div>
     );
 } 

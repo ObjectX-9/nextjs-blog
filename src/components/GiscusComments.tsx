@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { memo } from 'react';
 import { useNearViewport } from '@/hooks/useNearViewport';
 
 const Giscus = dynamic(() => import('@giscus/react').then((module) => module.default), { ssr: false });
@@ -14,7 +15,7 @@ interface GiscusCommentsProps {
     giscusCategoryId?: string;
 }
 
-export default function GiscusComments({
+function GiscusComments({
     className,
     isOpenGiscus,
     giscusRepo,
@@ -52,3 +53,5 @@ export default function GiscusComments({
         </div>
     );
 }
+
+export default memo(GiscusComments);

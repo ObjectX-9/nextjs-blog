@@ -21,7 +21,7 @@ export async function GET(request: Request) {
         },
       });
     }
-    const response = await fetch(imageUrl);
+    const response = await fetch(imageUrl, { signal: request.signal });
     if (!response.ok) {
       throw new Error(`Failed to fetch image from ${imageUrl}`);
     }

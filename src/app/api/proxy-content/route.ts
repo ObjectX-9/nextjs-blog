@@ -55,7 +55,7 @@ export const GET = withErrorHandler<[Request], ProxyContentResponse>(async (requ
     // 代理请求到OSS
     const response = await fetch(urlString, {
         // 添加请求超时
-        signal: AbortSignal.timeout(30000), // 30秒超时
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(30000)]), // 支持客户端取消和30秒超时
         headers: {
             'User-Agent': 'NextJS-Proxy/1.0',
         }

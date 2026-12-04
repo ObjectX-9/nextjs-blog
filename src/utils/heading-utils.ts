@@ -29,10 +29,13 @@ export function findHeadingElement(text: string): HTMLElement | null {
 
     // 如果还是找不到，尝试通过文本内容查找
     if (!element) {
-        const headings = document.querySelectorAll('h1, h2, h3, h4, h5, h6');
-        element = Array.from(headings).find(h =>
-            h.textContent?.trim() === text
-        ) as HTMLElement;
+        const headings = document.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6');
+        for (let index = 0; index < headings.length; index += 1) {
+            if (headings[index].textContent?.trim() === text) {
+                element = headings[index];
+                break;
+            }
+        }
     }
 
     return element;
@@ -47,7 +50,8 @@ export function scrollToHeading(text: string): boolean {
     const element = findHeadingElement(text);
 
     if (element) {
-        element.scrollIntoView({ behavior: "smooth" });
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        element.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
         return true;
     } else {
         console.warn('找不到标题元素:', text);
